@@ -132,6 +132,20 @@ function mockScript() {
       });
       const savedTags = new Set(['参考资料']);
       const tagNames = () => [...new Set([...items.flatMap(item => item.tags), ...savedTags])];
+      const demoDay = new Date(now);
+      const dayStart = (monthOffset = 0, day = demoDay.getDate()) =>
+        new Date(demoDay.getFullYear(), demoDay.getMonth() + monthOffset, day).getTime();
+      const monday = demoDay.getDate() - (demoDay.getDay() + 6) % 7;
+      const yearStart = new Date(demoDay.getFullYear(), 0, 1).getTime();
+      const timeRanges = new Map([
+        ['today', [dayStart(), Infinity]],
+        ['this_week', [dayStart(0, monday), Infinity]],
+        ['last_week', [dayStart(0, monday - 7), dayStart(0, monday)]],
+        ['this_month', [dayStart(0, 1), Infinity]],
+        ['last_month', [dayStart(-1, 1), dayStart(0, 1)]],
+        ['this_year', [yearStart, Infinity]],
+        ['older', [1, yearStart]],
+      ]);
       const changeTag = (from, to) => {
         const succeeded = [];
         const merged = to ? tagNames().includes(to) : false;
@@ -147,12 +161,14 @@ function mockScript() {
         '/api/preferences': ({ locale, ...patch }) => ({ ...Object.assign(preferences, patch) }),
         '/api/update-status': () => updateStatus(now - 3600_000),
         '/api/check-update': () => updateStatus(now),
-        '/api/conversations': ({ tab, query, tag, projectKey }) => {
+        '/api/conversations': ({ tab, query, tag, projectKey, timePreset }) => {
           const scope = tab === 'active' ? items.filter(item => !item.archived)
             : tab === 'archived' ? items.filter(item => item.archived)
             : tab === 'starred' ? items.filter(item => item.starred)
             : tab === 'all' ? items : [];
-          const filtered = scope.filter(item => (!tag || item.tags.includes(tag)) &&
+          const [start, end] = timeRanges.get(timePreset) || [-Infinity, Infinity];
+          const filtered = scope.filter(item => item.lastModifiedMs >= start && item.lastModifiedMs < end &&
+            (!tag || item.tags.includes(tag)) &&
             (!query || item.title.toLowerCase().includes(query.toLowerCase())));
           const scoped = projectKey ? filtered.filter(item => item.projectKey === projectKey) : filtered;
           const groupMap = new Map();
@@ -183,7 +199,7 @@ function mockScript() {
           tools: { totalCalls: 3, categories: [{ key: 'read', count: 2 }, { key: 'write', count: 1 }],
             byName: [{ name: 'read_file', category: 'read', count: 2 }, { name: 'write_file', category: 'write', count: 1 }] },
           files: { totalUnique: 0, workspaceCount: 0, artifactCount: 0, scratchCount: 0, items: [] },
-          telemetry: { source: 'transcript', stepCount: 15, inputTokens: 1400, cacheReadTokens: 2000,
+          telemetry: { source: 'transcript', ledgerStatus: 'unrecorded', stepCount: 15, inputTokens: 1400, cacheReadTokens: 2000,
             outputTokens: 1200, totalTokens: 4600, cacheHitRate: 2000 / 3400, models: [] },
         }),
         '/api/tags': ({ snapshotId }) => {

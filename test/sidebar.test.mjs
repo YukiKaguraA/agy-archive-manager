@@ -346,6 +346,7 @@ test('mounts a concise locale-aware sidebar entry and updates it on language swi
     ['en', 'Session Manager', '4 archived sessions'],
     ['zh-TW', '會話管理', '目前有 4 個已封存會話'],
     ['ja', '会話管理', 'アーカイブ済みの会話は 4 件です'],
+    ['ko', '세션 관리', '보관된 세션 4개'],
     ['unsupported', '会话管理', '当前有 4 条已归档会话'],
   ]) {
     currentLang = language;

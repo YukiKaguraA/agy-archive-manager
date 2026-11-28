@@ -870,6 +870,34 @@ function groupByWorkspace(items, collator, workspaceScope) {
   return { groups, summaries };
 }
 
+const VALID_TIME_PRESETS = new Set([
+  'today', 'this_week', 'last_week', 'this_month', 'last_month', 'this_year', 'older',
+]);
+
+function timePresetBounds(preset, now) {
+  const year = now.getFullYear();
+  const month = now.getMonth();
+  const day = now.getDate();
+  const monday = day - (now.getDay() + 6) % 7;
+  const thisMonth = new Date(year, month, 1).getTime();
+  const thisYear = new Date(year, 0, 1).getTime();
+  switch (preset) {
+    case 'today': return [new Date(year, month, day).getTime(), Infinity];
+    case 'this_week': return [new Date(year, month, monday).getTime(), Infinity];
+    case 'last_week': return [
+      new Date(year, month, monday - 7).getTime(), new Date(year, month, monday).getTime(),
+    ];
+    case 'this_month': return [thisMonth, Infinity];
+    case 'last_month': return [new Date(year, month - 1, 1).getTime(), thisMonth];
+    case 'this_year': return [thisYear, Infinity];
+    case 'older': return [1, thisYear];
+  }
+}
+
+function matchesTimePreset(timestamp, bounds) {
+  return !bounds || (Number.isFinite(timestamp) && timestamp > 0 && timestamp >= bounds[0] && timestamp < bounds[1]);
+}
+
 registerApi('/api/conversations', async (data) => {
   const tab = String(data.tab || 'archived');
   const query = String(data.query || '').trim().toLowerCase();
@@ -882,13 +910,21 @@ registerApi('/api/conversations', async (data) => {
   const tag = String(data.tag || '').trim();
   const sort = String(data.sort || 'updated');
   const staleDays = Math.max(1, Number(data.staleDays) || 7);
+  const requestedPreset = typeof data.timePreset === 'string' ? data.timePreset.trim() : '';
+  const timePreset = VALID_TIME_PRESETS.has(requestedPreset) ? requestedPreset : '';
+  const now = new Date();
+  const dayBucket = timePreset ? [
+    now.getFullYear(), String(now.getMonth() + 1).padStart(2, '0'), String(now.getDate()).padStart(2, '0'),
+  ].join('-') : '';
   const paged = grouped || data.page !== undefined || data.pageSize !== undefined;
   const signal = beginSearch(data.searchClientId, data.searchSequence);
   const cancelled = { cancelled: true, items: [] };
   if (signal?.aborted) return cancelled;
   const snapshot = await loadSnapshot(data, paged);
   if (signal?.aborted) return cancelled;
-  const key = JSON.stringify([tab, query, searchMode, filterProjectKey, groupKey, project, tag, sort, staleDays, grouped]);
+  const filters = [tab, query, searchMode, filterProjectKey, groupKey, project, tag, sort, staleDays, grouped];
+  if (timePreset) filters.push(timePreset, dayBucket);
+  const key = JSON.stringify(filters);
   let result = snapshot.results.get(key);
   if (!result) {
     const collator = new Intl.Collator(snapshot.locale);
@@ -906,10 +942,12 @@ registerApi('/api/conversations', async (data) => {
     }
     for (const c of scope) for (const value of c.tags) tags.add(value);
     if (tab !== 'trash') for (const value of getSavedTags(readMetaForDisplay().store)) tags.add(value);
+    const bounds = timePreset ? timePresetBounds(timePreset, now) : null;
     let filtered = (tab === 'stale' ? stale : scope).filter(c =>
       (tab !== 'archived' || c.archived) && (tab !== 'active' || !c.archived) && (tab !== 'starred' || c.starred) &&
       (!filterProjectKey || c.projectKey === filterProjectKey) && (filterProjectKey || !project || c.project === project) &&
-      (!groupKey || c.groupKey === groupKey) && (!tag || c.tags.includes(tag)));
+      (!groupKey || c.groupKey === groupKey) && (!tag || c.tags.includes(tag)) &&
+      matchesTimePreset(c.lastModifiedMs, bounds));
     const warnings = [...snapshot.warnings];
     if (query) {
       const search = await filterSearch(filtered, query, searchMode, SUMMARIES_DB, signal);
@@ -942,6 +980,7 @@ registerApi('/api/conversations', async (data) => {
   return {
     ...(grouped && projectKey ? {} : metadata),
     page, pageSize, total, snapshotId: snapshot.id,
+    ...(grouped && timePreset ? { timePresetDay: dayBucket } : {}),
     items: paged ? pageItems.slice((page - 1) * pageSize, page * pageSize) : pageItems,
     ...(grouped && !projectKey ? { groups: workspace.summaries } : {}),
     ...(tab === 'stale' && data.includeMatchingIds === true ? { matchingIds: (projectKey ? pageItems : items).map(c => c.id) } : {}),

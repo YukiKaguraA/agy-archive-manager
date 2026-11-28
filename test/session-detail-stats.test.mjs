@@ -156,7 +156,7 @@ test('limits existence checks to the first hundred sorted paths', async t => {
   assert.equal(files.items[100].exists, null);
 });
 
-function writeLedger(path, { version = '1', rows = [], missingSteps = false } = {}) {
+function writeLedger(path, { version = '1', rows = [], missingSteps = false, alter } = {}) {
   const db = new DatabaseSync(path);
   try {
     db.exec(`
@@ -170,6 +170,7 @@ function writeLedger(path, { version = '1', rows = [], missingSteps = false } = 
       const insert = db.prepare('INSERT INTO steps VALUES (?, ?, ?, ?)');
       rows.forEach(([accounting, detail], i) => insert.run(id, i, JSON.stringify(accounting), JSON.stringify(detail ?? {})));
     }
+    alter?.(db);
   } finally {
     db.close();
   }
@@ -194,6 +195,7 @@ test('uses matching SQLite ledger records and aggregates weighted rates, context
   const telemetry = result.telemetry;
   assert.equal(result.status, 'complete');
   assert.equal(telemetry.source, 'usage-monitor');
+  assert.equal(telemetry.ledgerStatus, 'ok');
   assert.equal(telemetry.totalTokens, 1265);
   assert.equal(telemetry.thinkingTokens, 25);
   assert.equal(telemetry.avgTokPerSec, 10);
@@ -204,23 +206,71 @@ test('uses matching SQLite ledger records and aggregates weighted rates, context
   assert.equal(telemetry.compactionCount, 1);
   assert.equal(telemetry.revertedStepCount, 1);
   assert.deepEqual(telemetry.models.map(model => [model.name, model.steps]), [['Model A', 3], ['Model B', 2]]);
-  assert.equal((await stats('different')).telemetry.source, 'none');
+  assert.deepEqual((await stats('different')).telemetry, { source: 'none', ledgerStatus: 'unrecorded' });
 });
 
-test('ledger schema mismatches, malformed tuples and database corruption fall back silently', async t => {
+test('missing and unrecorded ledgers use transcript telemetry with distinct statuses', async t => {
   const { stats, write, ledger } = await fixture(t);
   await write(full, jsonl(planner({ output_tokens: 12 })));
-  async function verifyFallback() {
+  const missing = await stats(id);
+  assert.equal(missing.telemetry.source, 'transcript');
+  assert.equal(missing.telemetry.ledgerStatus, 'missing');
+  assert.equal(missing.telemetry.totalTokens, 12);
+
+  for (const alter of [undefined, db => db.exec('DELETE FROM conversations')]) {
+    writeLedger(ledger, { alter });
+    const result = await stats(id);
+    assert.equal(result.telemetry.source, 'transcript');
+    assert.equal(result.telemetry.ledgerStatus, 'unrecorded');
+    assert.equal(result.telemetry.totalTokens, 12);
+    await rm(ledger);
+  }
+});
+
+test('invalid schemas, conversation matches, and ledger row data are incompatible', async t => {
+  const { stats, write, ledger } = await fixture(t);
+  await write(full, jsonl(planner({ output_tokens: 12 })));
+  const rows = [[accounting(0, 'Synthetic', 1, 2, 3, 0, 1, null)]];
+  for (const options of [
+    { version: '8' },
+    { alter: db => db.prepare('INSERT INTO conversations VALUES (?, ?, 1)').run('duplicate', id.toLowerCase()) },
+    { alter: db => db.prepare('UPDATE conversations SET cascade_id = ?').run('wrong-conversation') },
+    { rows: [[[1, 2]]] },
+    { rows: [[accounting('bad flags', 'Synthetic', 1, 2, 3, 0, 1, null)]] },
+    { rows, alter: db => db.prepare('UPDATE steps SET detail_json = ?').run('{broken') },
+    { rows, alter: db => db.prepare('UPDATE steps SET detail_json = ?').run('[]') },
+    { rows, alter: db => db.prepare('UPDATE steps SET accounting_json = ?').run('x'.repeat(1024 * 1024 + 1)) },
+  ]) {
+    writeLedger(ledger, options);
     const result = await stats(id);
     assert.equal(result.status, 'complete');
     assert.equal(result.telemetry.source, 'transcript');
+    assert.equal(result.telemetry.ledgerStatus, 'incompatible');
     assert.equal(result.telemetry.totalTokens, 12);
-  }
-  for (const options of [{ version: '8' }, { missingSteps: true }, { rows: [[[1, 2]]] }]) {
-    writeLedger(ledger, options);
-    await verifyFallback();
     await rm(ledger);
   }
+});
+
+test('database corruption, query failure and unsafe local paths are unreadable', async t => {
+  const { agy, root, stats, write, ledger } = await fixture(t);
+  await write(full, jsonl(planner({ output_tokens: 12 })));
+  async function assertUnreadable(inspect = stats) {
+    const { telemetry } = await inspect(id);
+    assert.equal(telemetry.source, 'transcript');
+    assert.equal(telemetry.ledgerStatus, 'unreadable');
+    assert.equal(telemetry.totalTokens, 12);
+  }
+  writeLedger(ledger, { missingSteps: true });
+  await assertUnreadable();
+  await rm(ledger);
   await write('fixture.sqlite', 'not sqlite');
-  await verifyFallback();
+  await assertUnreadable();
+  const linked = join(root, 'linked-ledger');
+  await symlink(agy, linked, 'junction');
+  await assertUnreadable(createSessionDetailStats(agy, { usageMonitorDbPath: join(linked, 'fixture.sqlite') }));
+  writeLedger(join(root, 'fixture.sqlite'), { rows: [[accounting(0, 'Synthetic', 1, 2, 3, 0, 1, null)]] });
+  await assertUnreadable(createSessionDetailStats(agy, { usageMonitorDbPath: linked.replaceAll('\\', '/') + '/../fixture.sqlite' }));
+  await rm(ledger);
+  await mkdir(ledger);
+  await assertUnreadable();
 });

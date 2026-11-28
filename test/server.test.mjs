@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { after, beforeEach, test } from 'node:test';
+import { runInNewContext } from 'node:vm';
 
 const home = mkdtempSync(join(tmpdir(), 'archive-manager-test-'));
 const agyDir = join(home, '.gemini', 'antigravity');
@@ -140,6 +141,79 @@ function call(path, input) {
 function mutationIds(method) {
   return requests.filter((request) => request.method === method).map((request) => request.input.conversationId);
 }
+
+test('time presets use local activity dates and half-open boundaries across a Sunday and a new year', async context => {
+  context.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 0, 11, 12) });
+  const entries = [
+    ['november', new Date(2025, 10, 30, 23, 59, 59, 999)],
+    ['december-start', new Date(2025, 11, 1)],
+    ['prior-monday', new Date(2025, 11, 29)],
+    ['prior-year-end', new Date(2025, 11, 31, 23, 59, 59, 999)],
+    ['new-year', new Date(2026, 0, 1)],
+    ['before-monday', new Date(2026, 0, 4, 23, 59, 59, 999)],
+    ['monday', new Date(2026, 0, 5)],
+    ['before-today', new Date(2026, 0, 10, 23, 59, 59, 999)],
+    ['today', new Date(2026, 0, 11)],
+    ['no-time', null],
+  ];
+  for (const [id, date] of entries) {
+    addConversation(id);
+    conversations.get(id).state.updateTime = date?.toISOString() ?? '';
+  }
+  const results = {
+    today: ['today'],
+    this_week: ['monday', 'before-today', 'today'],
+    last_week: ['prior-monday', 'prior-year-end', 'new-year', 'before-monday'],
+    this_month: ['new-year', 'before-monday', 'monday', 'before-today', 'today'],
+    last_month: ['december-start', 'prior-monday', 'prior-year-end'],
+    this_year: ['new-year', 'before-monday', 'monday', 'before-today', 'today'],
+    older: ['november', 'december-start', 'prior-monday', 'prior-year-end'],
+    unexpected: entries.map(([id]) => id),
+  };
+  for (const [timePreset, ids] of Object.entries(results)) {
+    const result = await call('conversations', { tab: 'all', timePreset, pageSize: 50 });
+    assert.deepEqual(result.items.map(({ id }) => id).sort(), ids.sort(), timePreset);
+    assert.equal(result.counts.all, entries.length);
+  }
+});
+
+test('time preset recomputes a retained snapshot after local midnight and composes with stale query IDs', async context => {
+  const beforeMidnight = new Date(2026, 7, 1, 23, 59, 59);
+  const atMidnight = new Date(2026, 7, 2);
+  context.mock.timers.enable({ apis: ['Date'], now: beforeMidnight });
+  const entries = [
+    ['needle-yesterday', new Date(2026, 7, 1, 10)],
+    ['needle-stale-month', new Date(2026, 6, 6)],
+    ['different-stale-month', new Date(2026, 6, 9)],
+    ['needle-stale-outside', new Date(2026, 5, 1)],
+  ];
+  for (const [id, date] of entries) {
+    addConversation(id);
+    conversations.get(id).state.updateTime = date.toISOString();
+  }
+  const options = { tab: 'all', timePreset: 'today', pageSize: 50 };
+  const before = await call('conversations', options);
+  assert.deepEqual(before.items.map(({ id }) => id), ['needle-yesterday']);
+  const beforeGroups = await call('conversations', { ...options, grouped: true, snapshotId: before.snapshotId });
+  assert.equal(beforeGroups.timePresetDay, '2026-08-01');
+  assert.deepEqual(beforeGroups.groups.map(({ key, total }) => [key, total]), [['unassigned', 1]]);
+  context.mock.timers.setTime(atMidnight.getTime());
+  const after = await call('conversations', { ...options, snapshotId: before.snapshotId });
+  assert.equal(after.total, 0);
+  const afterGroup = await call('conversations', {
+    ...options, grouped: true, projectKey: 'unassigned', snapshotId: before.snapshotId,
+  });
+  assert.equal(afterGroup.timePresetDay, '2026-08-02');
+  assert.equal(afterGroup.total, 0);
+  assert.equal(mutationIds('ListConversations').length, 1);
+  const stale = await call('conversations', {
+    tab: 'stale', staleDays: 7, snapshotId: before.snapshotId, pageSize: 50,
+    includeMatchingIds: true, query: 'needle', timePreset: 'last_month',
+  });
+  assert.deepEqual(stale.items.map(({ id }) => id), ['needle-stale-month']);
+  assert.deepEqual(stale.matchingIds, ['needle-stale-month']);
+  assert.equal(stale.counts.stale, 3);
+});
 
 test('tag inventory reuses the visible snapshot and excludes trashed conversations and subagents', async () => {
   addConversation('one');
@@ -481,7 +555,7 @@ test('language preference persists in a separate file and rejects unsupported va
   assert.equal((await call('preferences', {})).language, 'en');
   assert.equal((await call('preferences', { locale: 'en', language: 'zh-CN' })).language, 'zh-CN');
   assert.deepEqual(JSON.parse(readFileSync(preferencesFile, 'utf8')), { language: 'zh-CN' });
-  for (const language of ['zh-TW', 'ja']) {
+  for (const language of ['zh-TW', 'ja', 'ko']) {
     assert.equal((await call('preferences', { language })).language, language);
     assert.deepEqual(JSON.parse(readFileSync(preferencesFile, 'utf8')), { language });
     assert.equal((await call('preferences', { locale: 'en' })).language, language);
@@ -499,6 +573,20 @@ test('invalid preference data stays on disk until a valid language is saved', as
   assert.equal((await call('preferences', {})).language, 'en');
 });
 
+test('all five server dictionaries agree on keys, types, and translation function arity', () => {
+  const source = readFileSync(new URL('../sidecars/archive_manager/server-locale.mjs', import.meta.url), 'utf8');
+  const literal = source.slice(source.indexOf('const messages ='), source.indexOf('export function isSupportedLanguage'));
+  const dictionaries = runInNewContext(literal + '\nmessages;', { UNASSIGNED_PROJECT: '' });
+  const signature = dictionary => Object.keys(dictionary).sort().map(key => {
+    const value = dictionary[key];
+    return [key, typeof value, typeof value === 'function' ? value.length : null];
+  });
+  for (const locale of ['en', 'zh-TW', 'ja', 'ko']) {
+    assert.ok(dictionaries[locale], locale);
+    assert.deepEqual(signature(dictionaries[locale]), signature(dictionaries['zh-CN']), locale);
+  }
+});
+
 test('concurrent requests keep independent languages in archive and delete safety errors', async () => {
   addConversation('running', { runState: 'RUN_STATE_RUNNING' });
   addConversation('pinned', { pinned: true });
@@ -514,6 +602,7 @@ test('concurrent requests keep independent languages in archive and delete safet
     assert.rejects(call('delete', { conversationId: 'running', locale: 'zh-TW' }), /停止後再刪除/),
     assert.rejects(call('delete', { conversationId: 'running', locale: 'ja' }), /停止してから削除/),
     assert.rejects(call('delete', { conversationId: 'running', locale: 'en' }), /Stop it before deleting/),
+    assert.rejects(call('delete', { conversationId: 'running', locale: 'ko' }), /중지한 뒤 삭제해 주세요/),
     assert.rejects(call('delete', { conversationId: 'running' }), /请先停止后再删除/),
   ]);
   assert.deepEqual(english.failed, [
@@ -821,7 +910,7 @@ test('Markdown exports use custom role text and preserve each locale default aft
   addConversation(id);
   writeTranscript(id, 'transcript_full.jsonl', [user(0, 'Sample question'), reply(1, 'Sample reply')]);
   await call('preferences', { userDisplayName: 'Leader', assistantDisplayName: '🌿 Helper' });
-  const custom = await call('export', { conversationId: id, locale: 'ja' });
+  const custom = await call('export', { conversationId: id, locale: 'ko' });
   assert.deepEqual(custom.markdown.match(/^## .+$/gm), ['## Leader', '## 🌿 Helper']);
   assert.ok(custom.markdown.includes('Sample question\n') && custom.markdown.includes('Sample reply\n'));
 
@@ -835,6 +924,7 @@ test('Markdown exports use custom role text and preserve each locale default aft
     ['en', ['## 👤 User', '## 🤖 Assistant']],
     ['zh-TW', ['## 👤 使用者', '## 🤖 助理']],
     ['ja', ['## 👤 ユーザー', '## 🤖 アシスタント']],
+    ['ko', ['## 👤 사용자', '## 🤖 어시스턴트']],
   ]) {
     const result = await call('export', { conversationId: id, locale });
     assert.deepEqual(result.markdown.match(/^## .+$/gm), expected);

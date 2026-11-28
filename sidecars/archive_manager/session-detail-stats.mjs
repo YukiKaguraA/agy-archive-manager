@@ -12,6 +12,7 @@ const FLAG_COMPACTION = 1;
 const FLAG_IMAGE = 2;
 const FLAG_SPEED_SAMPLE = 8;
 const FLAG_REVERTED = 64;
+const LEDGER_NUMERIC_SLOTS = [9, 10, 11, 12, 13, 14, 16];
 const STAT_OPTIONS = { bigint: true };
 
 const CATEGORIES = {
@@ -205,7 +206,10 @@ function collectSteps(session) {
       const totalCalls = [...categories.values()].reduce((total, n) => total + n, 0);
       const items = [...paths.values()].sort((a, b) => KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind) ||
         b.totalOps - a.totalOps || a.path.localeCompare(b.path));
-      for (const item of items.slice(0, 100)) item.exists = await checkLocalFile(item.path);
+      for (const item of items.slice(0, 100)) {
+        const fileState = await checkLocalFile(item.path);
+        item.exists = fileState === 'unavailable' ? null : fileState === 'file';
+      }
       const files = { totalUnique: items.length, workspaceCount: 0, artifactCount: 0, scratchCount: 0, items };
       for (const item of items) files[item.kind + 'Count']++;
       return {
@@ -323,41 +327,50 @@ async function readTranscript(root, id, filename, add) {
 
 async function checkLocalFile(path) {
   // The log can contain foreign paths, UNC shares, device paths or redirections via symlink.
-  if (!isAbsolute(path) || /^[\\/]{2}/u.test(path) ||
+  if (typeof path !== 'string' || !isAbsolute(path) || /^[\\/]{2}/u.test(path) ||
       (process.platform === 'win32' && (!/^[A-Za-z]:[\\/]/u.test(path) || path.slice(2).includes(':')))) {
-    return null;
+    return 'unavailable';
   }
   const root = parse(path).root;
   let current = root;
-  const parts = path.slice(root.length).split(sep).filter(Boolean);
-  if (!parts.length) return false;
+  const separator = process.platform === 'win32' ? /[\\/]/u : sep;
+  const parts = path.slice(root.length).split(separator).filter(Boolean);
+  if (!parts.length) return 'not-file';
   try {
     for (const [index, part] of parts.entries()) {
       if (process.platform === 'win32' && /^(?:con|prn|aux|nul|com[0-9]|lpt[0-9])(?:[. ]|$)/iu.test(part)) {
-        return null;
+        return 'unavailable';
       }
       current = join(current, part);
       const stat = await lstat(current);
-      if (stat.isSymbolicLink()) return null;
-      if (index === parts.length - 1) return stat.isFile();
-      if (!stat.isDirectory()) return false;
+      if (stat.isSymbolicLink()) return 'unavailable';
+      if (index === parts.length - 1) return stat.isFile() ? 'file' : 'not-file';
+      if (!stat.isDirectory()) return 'not-file';
     }
   } catch (error) {
-    return error.code === 'ENOENT' ? false : null;
+    return error.code === 'ENOENT' ? 'missing' : 'unavailable';
   }
-  return null;
+  return 'unavailable';
 }
 
 async function readLedger(dbPath, id) {
-  if (!await checkLocalFile(dbPath)) return null;
+  const fileState = await checkLocalFile(dbPath);
+  if (fileState !== 'file') {
+    return { telemetry: null, ledgerStatus: fileState === 'missing' ? 'missing' : 'unreadable' };
+  }
+  const incompatible = { telemetry: null, ledgerStatus: 'incompatible' };
+  const unrecorded = { telemetry: null, ledgerStatus: 'unrecorded' };
   let db;
   try {
     db = new DatabaseSync(dbPath, { readOnly: true });
     db.exec('PRAGMA trusted_schema = OFF; PRAGMA query_only = ON; PRAGMA busy_timeout = 1000;');
     const schema = db.prepare('SELECT value FROM ledger_meta WHERE key = ?').get('schema_version');
-    if (schema?.value !== '1') return null;
-    const matching = db.prepare('SELECT cascade_id FROM conversations WHERE lower_id = ? LIMIT 2').all(id.toLowerCase());
-    if (matching.length !== 1 || matching[0].cascade_id?.toLowerCase() !== id.toLowerCase()) return null;
+    if (schema?.value !== '1') return incompatible;
+    const lowerId = id.toLowerCase();
+    const matching = db.prepare('SELECT cascade_id FROM conversations WHERE lower_id = ? LIMIT 2').all(lowerId);
+    if (!matching.length) return unrecorded;
+    const matchedId = matching[0].cascade_id;
+    if (matching.length !== 1 || typeof matchedId !== 'string' || matchedId.toLowerCase() !== lowerId) return incompatible;
 
     const ledger = telemetryAccumulator('usage-monitor');
     const summary = ledger.summary;
@@ -376,16 +389,18 @@ async function readLedger(dbPath, id) {
       FROM steps
       WHERE cascade_id = ?
       ORDER BY pos ASC LIMIT ?
-    `).iterate(MAX_LINE_BYTES, MAX_LINE_BYTES, matching[0].cascade_id, MAX_LEDGER_STEPS + 1);
+    `).iterate(MAX_LINE_BYTES, MAX_LINE_BYTES, matchedId, MAX_LEDGER_STEPS + 1);
     for (const { accounting_json, detail_json, detail_bytes } of rows) {
-      if (typeof accounting_json !== 'string' || detail_bytes > MAX_LINE_BYTES || summary.stepCount >= MAX_LEDGER_STEPS) return null;
+      if (typeof accounting_json !== 'string' || (detail_json != null && typeof detail_json !== 'string') ||
+        detail_bytes > MAX_LINE_BYTES || summary.stepCount >= MAX_LEDGER_STEPS) return incompatible;
       readBytes += Buffer.byteLength(accounting_json) + (detail_bytes ?? 0);
-      if (readBytes > MAX_SCAN_BYTES) return null;
+      if (readBytes > MAX_SCAN_BYTES) return incompatible;
       const a = JSON.parse(accounting_json);
-      if (!Array.isArray(a) || a.length < 19) return null;
-      const detail = detail_json ? JSON.parse(detail_json) : null;
-      if (detail != null && !record(detail)) return null;
-      const flags = Number.isSafeInteger(a[2]) ? a[2] : 0;
+      if (!Array.isArray(a) || a.length < 19 || !Number.isSafeInteger(a[2]) || a[2] < 0 ||
+        LEDGER_NUMERIC_SLOTS.some(index => a[index] != null && numeric(a[index]) === null)) return incompatible;
+      const detail = detail_json == null ? null : JSON.parse(detail_json);
+      if (detail != null && !record(detail)) return incompatible;
+      const flags = a[2];
       const compaction = Boolean(flags & FLAG_COMPACTION);
       const reverted = Boolean(flags & FLAG_REVERTED);
       const image = Boolean(flags & FLAG_IMAGE);
@@ -418,15 +433,15 @@ async function readLedger(dbPath, id) {
         if (context > 0) summary.peakContextTokens = Math.max(summary.peakContextTokens ?? 0, context);
       }
     }
-    if (!summary.stepCount) return null;
+    if (!summary.stepCount) return unrecorded;
     if (duration > 0) summary.avgTokPerSec = outputAtSpeed / duration;
     if (ttftCount > 0) summary.avgTtftSec = ttft / ttftCount;
     if (summary.peakContextTokens !== null && summary.contextLimitTokens > 0) {
       summary.peakContextRatio = summary.peakContextTokens / summary.contextLimitTokens;
     }
-    return ledger.result();
-  } catch {
-    return null;
+    return { telemetry: ledger.result(), ledgerStatus: 'ok' };
+  } catch (error) {
+    return error instanceof SyntaxError ? incompatible : { telemetry: null, ledgerStatus: 'unreadable' };
   } finally {
     try { db?.close(); } catch {}
   }
@@ -461,7 +476,7 @@ export function createSessionDetailStats(agyDir, { inspectConversation, usageMon
     const storage = await storageRequest;
     if (inspectConversation && storage?.storageStatus !== 'complete') warnings.push('detailStorageUnavailable');
     const result = await steps.result(available, storage);
-    const telemetry = await readLedger(dbPath, id);
+    const ledger = await readLedger(dbPath, id);
     return {
       conversationId: id,
       status: !available ? 'unavailable' : warnings.length ? 'partial' : 'complete',
@@ -469,7 +484,7 @@ export function createSessionDetailStats(agyDir, { inspectConversation, usageMon
       warnings,
       malformedLines: diagnostics.malformed,
       ...result,
-      telemetry: telemetry ?? result.telemetry,
+      telemetry: { ...(ledger.telemetry ?? result.telemetry), ledgerStatus: ledger.ledgerStatus },
     };
   }
 

@@ -247,6 +247,7 @@
       cursor: pointer;
     }
     select.ctrl-select:focus-visible { border-color: var(--am-accent); }
+    select.ctrl-select.is-filtered { border-color: var(--am-accent); color: var(--am-accent); }
     #languageSelect { flex: 0 0 auto; }
     #languageStatus { color: var(--am-danger-fg); font-size: var(--am-fs-md); }
 
@@ -1412,6 +1413,25 @@
     .stats-grid { display:grid; gap:8px; grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr)); }
     .stats-grid div, .file-row, .stat-row { padding:5px; overflow-wrap:anywhere; }
     .stats-grid strong { display:block; color:var(--am-accent); }
+    .telemetry-head { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-bottom:8px; }
+    .telemetry-pill.is-enhanced {
+      background: color-mix(in srgb, #16a34a 14%, transparent);
+      border: 1px solid color-mix(in srgb, #16a34a 36%, transparent);
+      color: var(--am-fg);
+    }
+    .telemetry-notice {
+      margin: 0 0 8px;
+      padding: 6px 10px;
+      border-radius: 7px;
+      font-size: var(--am-fs-sm);
+      line-height: 1.45;
+    }
+    .telemetry-notice.is-warn {
+      background: color-mix(in srgb, #d97706 14%, transparent);
+      border: 1px solid color-mix(in srgb, #d97706 34%, transparent);
+      color: var(--am-fg);
+    }
+    .telemetry-empty { margin: 0; font-size: var(--am-fs-md); color: var(--am-muted); }
     .stat-row progress { vertical-align:middle; width:28%; accent-color:var(--am-accent); }
     .tags-kpi-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
     @media (max-width: 520px) { .tags-kpi-grid { grid-template-columns: 1fr; } }
@@ -1515,6 +1535,16 @@
           </select>
           <select id="tagSelect" class="ctrl-select" data-i18n-title="filterTag" data-i18n-label="filterTag">
             <option value="" data-i18n="allTags">全部标签</option>
+          </select>
+          <select id="timePresetSelect" class="ctrl-select" data-i18n-title="filterTime" data-i18n-label="filterTime">
+            <option value="" data-i18n="allTime">全部时间</option>
+            <option value="today" data-i18n="timeToday">今天</option>
+            <option value="this_week" data-i18n="timeThisWeek">本周</option>
+            <option value="last_week" data-i18n="timeLastWeek">上周</option>
+            <option value="this_month" data-i18n="timeThisMonth">本月</option>
+            <option value="last_month" data-i18n="timeLastMonth">上月</option>
+            <option value="this_year" data-i18n="timeThisYear">今年</option>
+            <option value="older" data-i18n="timeOlder">更早</option>
           </select>
           <select id="sortSelect" class="ctrl-select" data-i18n-title="sortBy" data-i18n-label="sortBy">
             <option value="updated" data-i18n="recent">最近更新</option>
@@ -1633,6 +1663,7 @@
               <option value="en" lang="en">English</option>
               <option value="zh-TW" lang="zh-TW">繁體中文</option>
               <option value="ja" lang="ja">日本語</option>
+              <option value="ko" lang="ko">한국어</option>
             </select>
             <div id="languageStatus" class="settings-status" role="status" hidden></div>
           </div>
@@ -1920,6 +1951,19 @@
   <script>
     const messages = {
       'zh-CN': {
+        filterTime: "按活跃时间筛选",
+        allTime: "全部时间",
+        timeToday: "今天",
+        timeThisWeek: "本周",
+        timeLastWeek: "上周",
+        timeThisMonth: "本月",
+        timeLastMonth: "上月",
+        timeThisYear: "今年",
+        timeOlder: "更早",
+        ledgerUnrecordedHint: "此会话尚未收录于 Usage Monitor 账本，当前显示会话日志计数",
+        ledgerIncompatibleNotice: "本机 Usage Monitor 账本格式不兼容或记录异常。下方显示可用的会话日志计数。可检查 Usage Monitor 版本或数据。",
+        ledgerUnreadableNotice: "无法读取本机 Usage Monitor 数据文件。下方显示可用的会话日志计数。可检查文件权限或插件状态。",
+        noTokenTelemetry: "暂无可用的 Token 统计",
         roleNamesHeading: "消息卡片角色名称",
         roleNamesHint: "支持文字和 Emoji，自定义名称也用于 Markdown 导出。留空使用当前语言的默认名称。",
         userDisplayNameLabel: "用户卡片名称",
@@ -2073,6 +2117,19 @@
         languageFailed: '未能保存界面语言，请重试。',
       },
       en: {
+        filterTime: "Filter by activity time",
+        allTime: "All time",
+        timeToday: "Today",
+        timeThisWeek: "This week",
+        timeLastWeek: "Last week",
+        timeThisMonth: "This month",
+        timeLastMonth: "Last month",
+        timeThisYear: "This year",
+        timeOlder: "Earlier",
+        ledgerUnrecordedHint: "This session is not recorded in the Usage Monitor ledger. Showing transcript counts.",
+        ledgerIncompatibleNotice: "The local Usage Monitor ledger is incompatible or malformed. Transcript counts are shown when available. Check the Usage Monitor version or data.",
+        ledgerUnreadableNotice: "The local Usage Monitor database could not be read. Transcript counts are shown when available. Check file permissions or plugin status.",
+        noTokenTelemetry: "No Token telemetry available",
         roleNamesHeading: "Message Card Role Names",
         roleNamesHint: "Customize the sender labels using text or emoji. These names also appear in Markdown exports. Leave blank to use the current language defaults.",
         userDisplayNameLabel: "User card name",
@@ -2226,6 +2283,19 @@
         languageFailed: 'Could not save the display language. Please try again.',
       },
       'zh-TW': {
+        filterTime: "依活躍時間篩選",
+        allTime: "全部時間",
+        timeToday: "今天",
+        timeThisWeek: "本週",
+        timeLastWeek: "上週",
+        timeThisMonth: "本月",
+        timeLastMonth: "上月",
+        timeThisYear: "今年",
+        timeOlder: "更早",
+        ledgerUnrecordedHint: "此會話尚未收錄於 Usage Monitor 帳本，目前顯示會話記錄計數",
+        ledgerIncompatibleNotice: "本機 Usage Monitor 帳本格式不相容或記錄異常。下方會顯示可用的會話記錄計數。可檢查 Usage Monitor 版本或資料。",
+        ledgerUnreadableNotice: "無法讀取本機 Usage Monitor 資料檔案。下方會顯示可用的會話記錄計數。可檢查檔案權限或外掛狀態。",
+        noTokenTelemetry: "暫無可用的 Token 統計",
         roleNamesHeading: "訊息卡片角色名稱",
         roleNamesHint: "支援文字和 Emoji，自訂名稱也用於 Markdown 匯出。留空使用目前語言的預設名稱。",
         userDisplayNameLabel: "使用者卡片名稱",
@@ -2379,6 +2449,19 @@
         languageFailed: '無法儲存介面語言，請再試一次。',
       },
       ja: {
+        filterTime: "最終アクティブ日時で絞り込む",
+        allTime: "すべての期間",
+        timeToday: "今日",
+        timeThisWeek: "今週",
+        timeLastWeek: "先週",
+        timeThisMonth: "今月",
+        timeLastMonth: "先月",
+        timeThisYear: "今年",
+        timeOlder: "それ以前",
+        ledgerUnrecordedHint: "このセッションは Usage Monitor 台帳に未登録のため、会話ログの数値を表示しています。",
+        ledgerIncompatibleNotice: "ローカルの Usage Monitor 台帳の形式に互換性がないか、レコードが破損しています。利用可能な場合は会話ログの数値を表示します。バージョンやデータをご確認ください。",
+        ledgerUnreadableNotice: "ローカルの Usage Monitor データベースを読み込めませんでした。利用可能な場合は会話ログの数値を表示します。権限やプラグインの状態をご確認ください。",
+        noTokenTelemetry: "利用可能なトークン統計がありません",
         roleNamesHeading: "メッセージカード表示名",
         roleNamesHint: "表示名には文字や絵文字を使用できます。Markdown にも反映されます。空欄にすると現在の言語の既定値が使われます。",
         userDisplayNameLabel: "ユーザー側表示名",
@@ -2531,6 +2614,342 @@
         refreshed: '会話一覧を更新しました', noExports: '会話をエクスポートすると保存先のフォルダーが作成されます。',
         renamed: '会話の名前を変更しました',
         languageFailed: '表示言語を保存できませんでした。もう一度お試しください。',
+      },
+      ko: {
+        filterTime: "최근 활동 시간으로 필터링",
+        allTime: "전체 기간",
+        timeToday: "오늘",
+        timeThisWeek: "이번 주",
+        timeLastWeek: "지난주",
+        timeThisMonth: "이번 달",
+        timeLastMonth: "지난달",
+        timeThisYear: "올해",
+        timeOlder: "이전",
+        ledgerUnrecordedHint: "이 세션은 Usage Monitor 원장에 기록되지 않아 대화 로그 수치를 표시합니다.",
+        ledgerIncompatibleNotice: "로컬 Usage Monitor 원장 형식이 호환되지 않거나 기록이 손상되었습니다. 사용 가능한 대화 로그 수치를 표시합니다. Usage Monitor 버전 또는 데이터를 확인하세요.",
+        ledgerUnreadableNotice: "로컬 Usage Monitor 데이터베이스를 읽을 수 없습니다. 사용 가능한 대화 로그 수치를 표시합니다. 파일 권한이나 플러그인 상태를 확인하세요.",
+        noTokenTelemetry: "사용 가능한 토큰 통계가 없습니다.",
+        roleNamesHeading: "메시지 카드 표시 이름",
+        roleNamesHint: "보내는 사람의 표시 이름을 텍스트나 이모지로 설정할 수 있습니다. Markdown 내보내기에도 같은 이름이 표시됩니다. 비워 두면 현재 언어의 기본 이름을 사용합니다.",
+        userDisplayNameLabel: "사용자 카드 이름",
+        assistantDisplayNameLabel: "어시스턴트 카드 이름",
+        roleNamesPreviewLabel: "카드 머리글 미리보기",
+        saveRoleNames: "이름 저장",
+        resetRoleNames: "기본 이름 복원",
+        roleNameInvalid: "표시 이름은 제어 문자 없이 32자 이하여야 합니다.",
+        msgContextMenuLabel: "메시지 카드 작업",
+        ctxCopyMessageText: "메시지 전문 복사",
+        ctxCopyTurnText: "대화 턴 전체 복사",
+        copiedMessageText: "메시지 전문을 복사했습니다.",
+        copiedTurnText: "대화 턴 전체를 복사했습니다.",
+        copyFailed: "복사하지 못했습니다. 텍스트를 선택하여 직접 복사하세요.",
+        settingsLanguageHelp: "패널에 표시할 언어를 선택하세요.",
+        appearanceHeading: "인터페이스 및 모양",
+        themeAccent: "강조 색상",
+        accentHost: "호스트 설정 따르기",
+        accentBlue: "파란색",
+        accentEmerald: "에메랄드색",
+        accentAmber: "호박색",
+        accentViolet: "보라색",
+        accentCyan: "청록색",
+        accentRose: "장밋빛",
+        fontScale: "글자 크기",
+        fontSm: "작게",
+        fontMd: "표준",
+        fontLg: "크게",
+        fontXl: "아주 크게",
+        saving: "저장 중…",
+        saveFailed: "저장하지 못했습니다.",
+        updateHeading: "업데이트",
+        updateModeLabel: "업데이트 방식",
+        updateModeManual: "알림만 받고 직접 업데이트",
+        updateModeAuto: "새 버전이 나오면 자동 업데이트",
+        updateModeOff: "업데이트 확인 및 알림 끄기",
+        currentVersionLabel: "현재 버전",
+        latestVersionLabel: "최신 버전",
+        releaseNotes: "릴리스 노트",
+        checkUpdate: "↓ 업데이트 확인",
+        checkingUpdate: "확인 중…",
+        recheckUpdate: "↻ 다시 확인",
+        applyingUpdate: "업데이트 중…",
+        upgradeToVersion: (v) => `↓ v${v}(으)로 업데이트`,
+        updateLatestSub: (mode) => `최신 상태 (${mode})`,
+        updateAvailableSub: (ver, mode) => `v${ver} 사용 가능 (${mode})`,
+        updateOffSub: (mode) => `확인 꺼짐 (${mode})`,
+        updateModeGit: "Git",
+        updateModeArchive: "설치 파일",
+        updateRemoteChecked: (time) => `GitHub Releases · ${time}`,
+        updateNotChecked: "아직 확인하지 않았습니다.",
+        updateCheckingMsg: "GitHub Releases에서 업데이트를 확인하는 중…",
+        updateUpToDateMsg: (ver) => `이미 최신 버전입니다 (v${ver}).`,
+        updateCheckErrorMsg: "업데이트를 확인하지 못했습니다.",
+        updateApplyingMsg: "업데이트를 다운로드하고 적용하는 중…",
+        updateRestartingMsg: "업데이트를 적용했습니다. 패널을 다시 불러오는 중…",
+        exportDirHeading: "Markdown 내보내기 폴더",
+        exportDirHint: "절대 경로를 직접 입력하거나 폴더를 선택한 뒤 저장하세요.",
+        exportDirPath: "폴더 경로",
+        saveExportDir: "경로 저장",
+        pickExportDir: "📂 폴더 선택…",
+        openExportDir: "📂 폴더 열기",
+        resetExportDir: "기본값 복원",
+        exportPathInvalid: "비어 있지 않은 절대 경로를 입력하세요.",
+        pickerUnavailable: "시스템 폴더 선택기를 사용할 수 없습니다. 입력란에 경로를 붙여넣으세요.",
+        settingsSaved: "설정을 저장했습니다.",
+        settingsLoadFailed: "설정을 불러오지 못했습니다.",
+        trashSettingsHeading: "휴지통 및 자동 정리",
+        trashSettingsHint: "정기 점검 때 보관 기간이 지난 대화를 삭제합니다. 직접 정리할 수도 있습니다.",
+        trashRetentionLabel: "보관 기간 (1~365일)",
+        saveRetention: "보관 기간 저장",
+        retentionInvalid: "1에서 365 사이의 정수를 입력하세요.",
+        sweepTrash: "기간이 지난 대화 정리",
+        viewTrash: "휴지통 보기",
+        nothingToSweep: "보관 기간이 지난 대화가 없습니다.",
+        revealLogs: "📄 로그",
+        prevMatch: "↑ 이전 검색 결과",
+        nextMatch: "↓ 다음 검색 결과",
+        exportDirEffective: (v1, v2) => `현재 폴더: ${v1} (기본값: ${v2})`,
+        trashSummary: (v1, v2) => `휴지통 ${number(v1)}개 · 기간 만료 ${number(v2)}개`,
+        trashDue: (v1) => `대화 ${number(v1)}개의 보관 기간이 지났습니다. 다음 정기 점검 또는 직접 정리 시 삭제됩니다.`,
+        sweepConfirm: (v1) => `보관 기간이 지난 대화 ${number(v1)}개를 영구 삭제할까요? 이 작업은 되돌릴 수 없습니다.`,
+        sweepOutcome: (v1, v2, v3) => `삭제 ${number(v1)}개 · 건너뜀 ${number(v2)}개 · 실패 ${number(v3)}개`,
+        matchCount: (v1, v2) => `검색 결과 ${number(v1)} / ${number(v2)}`,
+        library: "대화 목록",
+        settings: "설정",
+        trashTab: "휴지통",
+        noTrash: "휴지통이 비어 있습니다.",
+        trashMove: "휴지통으로 이동",
+        trashRestore: "휴지통에서 복원",
+        trashPurge: "영구 삭제",
+        trashedAt: "휴지통으로 이동한 날짜",
+        purgeAt: "자동 정리 예정",
+        originalProject: "원래 작업 공간",
+        storageLabel: "세션 저장 용량",
+        statsPartial: "일부 통계",
+        bytes: "바이트",
+        storageScope: "세션별 데이터베이스 또는 이전 형식의 데이터, WAL, 주석, 첨부 파일, 임시 파일 및 로그",
+        selectVisible: "불러온 대화 모두 선택",
+        trashConfirm: n => `선택한 대화 ${number(n)}개를 휴지통으로 옮길까요?`,
+        purgeConfirm: n => `대화 ${number(n)}개와 메시지 기록을 영구 삭제할까요? 이 작업은 되돌릴 수 없습니다.`,
+        turns: n => `${number(n)}턴`,
+        atLeastTurns: n => `최소 ${t('turns', n)}`,
+        files: n => `파일 ${number(n)}개`,
+        trashResult: (d, f) => `성공 ${number(d)}개 · 실패 ${number(f)}개`,
+        brand: "세션 관리",
+        nativeApi: "네이티브 API",
+        language: "표시 언어",
+        nativeApiHelp: "Antigravity의 ConversationService를 통해 대화를 관리합니다.",
+        batch: "☑ 일괄 작업",
+        batchHelp: "여러 대화 선택 모드 전환",
+        exportDir: "📂 내보낸 파일",
+        exportDirHelp: "Markdown 내보내기 폴더 열기",
+        refresh: "↻ 새로고침",
+        refreshHelp: "대화 목록 새로고침",
+        archivedTab: "📦 보관함",
+        activeTab: "💬 활성",
+        starredTab: "⭐ 즐겨찾기",
+        staleTab: "🧹 비활성",
+        allTab: "📚 전체",
+        search: "대화 검색",
+        searchPlaceholder: "제목, 프로젝트, 본문 또는 태그 검색…",
+        clearSearch: "검색어 지우기",
+        allTags: "전체 태그",
+        filterTag: "태그로 필터링",
+        sortBy: "정렬 기준",
+        recent: "최근 활동순",
+        mostSteps: "단계 수가 많은 순",
+        byTitle: "제목순",
+        idleFor: "비활성 기간",
+        idleThreshold: "비활성 일수",
+        idleHelp: "(실행 중, 고정 및 즐겨찾기 대화 제외)",
+        days: n => `${number(n)}일`,
+        archiveIdle: "📦 비활성 대화 보관",
+        searchMode: "검색 방식",
+        literal: "정확히 일치",
+        keywords: "키워드",
+        filterGroup: "기본 그룹으로 필터링",
+        allGroups: "전체 그룹",
+        pages: "대화 페이지",
+        prevPage: "이전",
+        nextPage: "다음",
+        pageOf: (p, pages, total) => `${number(p)} / ${number(pages)}페이지 · 대화 ${number(total)}개`,
+        failedItem: (title, reason) => `실패 · ${title} · ${reason}`,
+        useNative: "호스트 태그 사용",
+        useLocal: "로컬 태그를 호스트에 동기화",
+        emptyTags: "없음",
+        conflictLabels: (local, native) => `저장된 로컬 태그: ${local} · 호스트 태그: ${native}`,
+        selected: n => `${number(n)}개 선택됨`,
+        restoreAll: "♻️ 선택 항목 복원",
+        archiveAll: "📦 선택 항목 보관",
+        done: "완료",
+        connecting: "ConversationService에 연결 중…",
+        previewHint: "대화를 선택하면 미리보기, 이름 변경, 태그 추가 또는 Markdown 내보내기를 할 수 있습니다.",
+        back: "← 뒤로",
+        conversationTitle: "대화 제목",
+        rename: "✏️ 이름 변경",
+        renameHelp: "이 대화의 이름 변경",
+        save: "✓ 저장",
+        openChat: "↗ 대화 열기",
+        restoreButton: "♻️ 복원",
+        archiveButton: "📦 보관",
+        exportMarkdown: "📥 .md 내보내기",
+        raw: "원문",
+        formatted: "Markdown",
+        rawHelp: "Markdown과 원문 보기 전환",
+        expandAll: "⊞ 모두 펼치기",
+        foldAll: "⊟ 모두 접기",
+        expandLongHelp: "긴 메시지 모두 펼치기",
+        foldLongHelp: "긴 메시지 모두 접기",
+        expandAllHelp: "메시지 모두 펼치기",
+        foldAllHelp: "메시지 본문 모두 접기",
+        top: "⬆ 맨 위로",
+        topHelp: "대화의 맨 위로 이동",
+        bottom: "⬇ 맨 아래로",
+        bottomHelp: "대화의 맨 아래로 이동",
+        addTag: "태그 추가",
+        tagPlaceholder: "+ 태그 입력 후 Enter",
+        removeTag: tag => `#${tag} 태그 삭제`,
+        note: "개인 메모",
+        notePlaceholder: "개인 메모 추가 (자동 저장)…",
+        cancel: "취소",
+        justNow: "방금 전",
+        unknownTime: "알 수 없는 시간",
+        loadFailed: error => `불러오지 못했습니다 · ${error}`,
+        noMatches: query => `“${query}”에 해당하는 대화가 없습니다.`,
+        noArchived: "보관된 대화가 없습니다.",
+        noStarred: "즐겨찾기 대화가 없습니다. 대화의 ☆을 클릭하여 추가하세요.",
+        noStale: days => `${t('days', days)} 넘게 비활성 상태인 대화가 없습니다.`,
+        noSessions: "해당하는 대화가 없습니다.",
+        running: "실행 중",
+        archived: "보관됨",
+        active: "활성",
+        steps: n => `${number(n)}단계`,
+        restoreHelp: "Antigravity에서 이 대화의 보관 해제",
+        archiveHelp: "Antigravity에서 이 대화 보관",
+        runningHelp: "실행 중인 대화는 보관할 수 없습니다.",
+        selectChat: title => `대화 “${title}” 선택`,
+        pin: "대화 고정",
+        unpin: "대화 고정 해제",
+        star: "즐겨찾기에 추가",
+        unstar: "즐겨찾기에서 제거",
+        pinned: "대화를 고정했습니다.",
+        unpinned: "대화 고정을 해제했습니다.",
+        starred: "즐겨찾기에 추가했습니다.",
+        unstarred: "즐겨찾기에서 제거했습니다.",
+        hostOpened: "기본 창에서 대화를 열었습니다.",
+        hostUnavailable: "대화를 열려면 Antigravity가 필요합니다.",
+        updateFailed: error => `업데이트하지 못했습니다 · ${error}`,
+        archive: "보관",
+        restore: "복원",
+        undo: "실행 취소",
+        working: verb => `${verb} 중…`,
+        archiveSuccess: (verb, n) => `대화 ${number(n)}개 ${verb} 완료`,
+        archiveUnchanged: n => `변경 없음 ${number(n)}개`,
+        archiveFailures: (n, details) => `실패 ${number(n)}개${details ? ` (${details})` : ''}`,
+        archiveError: (verb, error) => `${verb}하지 못했습니다 · ${error}`,
+        moreReasons: " 등",
+        reasonSeparator: ", ",
+        summarySeparator: " · ",
+        noticeSeparator: " · ",
+        loading: "불러오는 중…",
+        loadingMessages: "메시지 기록을 읽는 중…",
+        previewMismatch: "다른 대화에 대한 응답을 받았습니다.",
+        previewFailed: "미리보기를 불러오지 못했습니다.",
+        source: label => `출처 · ${label}`,
+        fullLog: "전체 대화 로그",
+        compactLog: "요약된 대화 로그",
+        mergedLog: "전체 및 요약된 대화 로그",
+        indexLog: "검색 색인 발췌",
+        noSource: "사용할 수 있는 텍스트 없음",
+        unknownSource: "알 수 없음",
+        noMessages: "미리 볼 텍스트가 없습니다. 대화 열기를 선택하세요.",
+        userRole: "👤 사용자",
+        assistantRole: "🤖 어시스턴트",
+        expandMessage: "전체 텍스트 보기 ▾",
+        foldMessage: "접기 ▴",
+        tagsFailed: error => `태그를 저장하지 못했습니다 · ${error}`,
+        noteFailed: error => `메모를 저장하지 못했습니다 · ${error}`,
+        exported: filename => `내보낸 파일 · ${filename}`,
+        revealFile: "파일 보기",
+        revealFailed: error => `내보낸 파일을 표시하지 못했습니다 · ${error}`,
+        exportFailed: error => `내보내지 못했습니다 · ${error}`,
+        refreshed: "대화 목록을 새로고침했습니다.",
+        noExports: "대화를 내보내면 내보내기 폴더가 생성됩니다.",
+        renamed: "대화의 이름을 변경했습니다.",
+        languageFailed: "표시 언어를 저장하지 못했습니다. 다시 시도하세요.",
+        metaEditorToggle: "태그 및 메모",
+        tagCreate: "+ 새 태그",
+        tagCreateHint: "재사용할 수 있는 태그를 만듭니다 (최대 64자).",
+        tagCreated: name => `#${name} 태그를 만들었습니다.`,
+        tagExists: name => `#${name} 태그가 이미 있습니다.`,
+        existingTags: "기존 태그",
+        tagsTitle: "태그",
+        tagsScope: "활성, 보관, 즐겨찾기 대화를 포함합니다. 하위 에이전트 대화와 휴지통 항목은 제외합니다.",
+        tagsSearch: "태그 검색",
+        clearTagSearch: "검색어 지우기",
+        tagsSort: "태그 정렬",
+        tagsMost: "대화 수가 많은 순",
+        tagsRecent: "최근 사용순",
+        tagsName: "태그 이름순",
+        tagged: "태그 있음",
+        untagged: "태그 없음",
+        tagConflicts: "대화 미리보기에서 태그 충돌을 해결하세요.",
+        tagRemove: "태그 삭제",
+        tagRename: "태그 이름 변경",
+        tagMerge: "기존 태그로 병합",
+        tagRemoveHint: "다음 대화에서 태그를 제거합니다. 대화는 그대로 유지됩니다.",
+        tagEmpty: "해당하는 태그가 없습니다.",
+        tagSuccess: "변경됨",
+        tagSkipped: "건너뜀",
+        tagFailed: "실패",
+        pvContent: "메시지",
+        pvStats: "통계",
+        previewViews: "미리보기 모드",
+        detailOverview: "개요",
+        userTurns: "사용자 턴 수",
+        assistantReplies: "어시스턴트 답변 수",
+        userChars: "사용자 글자 수",
+        assistantChars: "어시스턴트 글자 수",
+        activeSpanMs: "활동 기간",
+        fileCount: "세션 파일",
+        sizeBytes: "저장 용량",
+        plannerSteps: "플래너 단계",
+        errorSteps: "오류 단계",
+        detailPartial: "일부 통계",
+        detailTokens: "토큰 및 모델",
+        transcriptLabel: "대화 로그",
+        ledgerLabel: "로컬 읽기 전용 원장",
+        inputTokens: "입력",
+        cacheReadTokens: "캐시 읽기",
+        outputTokens: "출력",
+        totalTokens: "전체 토큰",
+        thinkingTokens: "추론",
+        responseTokens: "응답",
+        cacheHitRate: "캐시 적중률",
+        avgTokPerSec: "평균 토큰/초",
+        avgTtftSec: "첫 토큰까지 평균 시간 (초)",
+        peakContextTokens: "최대 컨텍스트 사용량",
+        contextLimitTokens: "컨텍스트 한도",
+        compactionCount: "요약 압축 횟수",
+        revertedStepCount: "되돌린 단계",
+        detailTools: "도구 호출",
+        toolNames: "도구별 호출 수",
+        read: "읽기",
+        write: "쓰기",
+        terminal: "터미널",
+        searchCategory: "검색",
+        subagent: "하위 에이전트",
+        other: "기타",
+        detailFiles: "생성 및 수정된 파일",
+        workspace: "작업 공간",
+        artifact: "작업 결과물",
+        scratch: "임시 파일",
+        writes: "쓰기",
+        edits: "수정",
+        missingFile: "파일 없음",
+        allFiles: "전체",
+        statSteps: "단계",
+        starredTag: "즐겨찾기",
+        detailRetry: "다시 시도",
       },
     };
 
@@ -2849,6 +3268,7 @@
         return 'en';
       }
       if (locale.language === 'ja') return 'ja';
+      if (locale.language === 'ko') return 'ko';
       if (locale.language !== 'zh') return 'en';
       if (locale.script) return locale.script === 'Hant' ? 'zh-TW' : 'zh-CN';
       return ['TW', 'HK', 'MO'].includes(locale.region) ? 'zh-TW' : 'zh-CN';
@@ -2869,6 +3289,8 @@
       searchOpened: new Map(),
       groupPages: new Map(),
       groupKey: '',
+      timePreset: '',
+      timePresetDay: null,
       searchMode: 'literal',
       pageSize: 50,
       snapshotId: null,
@@ -3300,6 +3722,7 @@
         query: state.query,
         groupKey: state.groupKey,
         searchMode: state.searchMode,
+        timePreset: state.timePreset,
         pageSize: state.pageSize,
         tag: state.tag,
         sort: state.sort,
@@ -3309,6 +3732,11 @@
 
     async function loadList({ refresh = false, retrySnapshot = true } = {}) {
       if (refresh) invalidateDetailCache();
+      const timeSelect = $('timePresetSelect');
+      if (timeSelect) {
+        timeSelect.value = state.timePreset;
+        timeSelect.classList?.toggle?.('is-filtered', Boolean(state.timePreset));
+      }
       const requestId = invalidateList();
       try {
         const data = await apiPost('/api/conversations', {
@@ -3319,6 +3747,7 @@
         state.groups = data.groups ?? [];
         state.groupPages.clear();
         state.snapshotId = data.snapshotId ?? null;
+        state.timePresetDay = data.timePresetDay ?? null;
         state.staleIds = data.matchingIds ?? (state.tab === 'stale' ? (data.items || []).map(item => item.id) : []);
         state.items = data.items || [];
         showDataStatus('listWarning', (data.warnings || []).join(t('noticeSeparator')));
@@ -3360,12 +3789,14 @@
 
         let initialGroup;
         if (state.groups.length && !state.query && (!state.openedByTab.has(state.tab) ||
-          (state.openTaggedGroup && !state.groups.some(group => groupIsOpen(group.key))))) {
+          ((state.openTaggedGroup || state.timePreset) && !state.groups.some(group => groupIsOpen(group.key))))) {
           const assigned = state.groups.filter(group => group.key !== 'unassigned');
           const modified = group => group.lastModifiedMs || Date.parse(group.lastModified) || 0;
           const latest = (assigned.length ? assigned : state.groups).reduce((a, b) => modified(b) > modified(a) ? b : a);
           initialGroup = latest.key;
-          state.openedByTab.set(state.tab, new Set([initialGroup]));
+          const open = state.openedByTab.get(state.tab) || new Set();
+          open.add(initialGroup);
+          state.openedByTab.set(state.tab, open);
         }
         state.openTaggedGroup = false;
         state.listReady = true;
@@ -3465,7 +3896,8 @@
           ...listOptions(), projectKey: key, page, snapshotId,
         });
         if (requestId !== listRequestId || state.groupPages.get(key) !== request) return;
-        if (data.snapshotId && snapshotId && data.snapshotId !== snapshotId) {
+        const newDay = data.timePresetDay && state.timePresetDay && data.timePresetDay !== state.timePresetDay;
+        if (newDay || (data.snapshotId && snapshotId && data.snapshotId !== snapshotId)) {
           if (!retrySnapshot) throw new Error(t('refreshHelp'));
           await loadList({ refresh: true, retrySnapshot: false });
           return 'resynced';
@@ -4848,10 +5280,18 @@
     }
 
     function telemetryHtml(telemetry) {
-      if (!telemetry || !['usage-monitor', 'transcript'].includes(telemetry.source)) return '';
+      const status = telemetry?.ledgerStatus;
+      const warning = status === 'incompatible' ? 'ledgerIncompatibleNotice'
+        : status === 'unreadable' ? 'ledgerUnreadableNotice' : '';
+      const notice = warning ? '<p class="telemetry-notice is-warn">' + safe(t(warning)) + '</p>' : '';
+      if (!['usage-monitor', 'transcript'].includes(telemetry?.source)) {
+        return sectionHtml(t('detailTokens'), notice + '<p class="telemetry-empty">' + safe(t('noTokenTelemetry')) + '</p>');
+      }
       const enhanced = telemetry.source === 'usage-monitor';
       const source = enhanced ? 'Usage Monitor' : t('transcriptLabel');
-      let body = '<span class="pill" title="' + safe(enhanced ? t('ledgerLabel') : source) + '">' + safe(source) + '</span><div class="stats-grid">';
+      const title = enhanced ? t('ledgerLabel') : status === 'unrecorded' ? t('ledgerUnrecordedHint') : source;
+      let body = '<div class="telemetry-head"><span class="pill telemetry-pill' + (enhanced ? ' is-enhanced' : '') +
+        '" title="' + safe(title) + '">' + safe(source) + '</span></div>' + notice + '<div class="stats-grid">';
       for (const key of ['totalTokens', 'inputTokens', 'cacheReadTokens', 'outputTokens', 'cacheHitRate', 'avgTokPerSec', 'avgTtftSec', 'peakContextTokens', 'contextLimitTokens', 'compactionCount', 'revertedStepCount']) {
         if (Number.isFinite(telemetry[key])) body += metric(key, key === 'cacheHitRate' ? number(telemetry[key] * 100) + '%' : number(telemetry[key]));
       }
@@ -4986,6 +5426,7 @@
       clearTimeout(searchTimer);
       state.query = '';
       state.groupKey = '';
+      state.timePreset = '';
       $('searchInput').value = '';
       $('groupSelect').value = '';
       $('clearSearchBtn').classList.remove('show');
@@ -5174,7 +5615,7 @@
     });
 
     for (const [id, key] of [['groupSelect', 'groupKey'], ['searchModeSelect', 'searchMode'],
-      ['tagSelect', 'tag'], ['sortSelect', 'sort'], ['staleDaysSelect', 'staleDays']]) {
+      ['tagSelect', 'tag'], ['timePresetSelect', 'timePreset'], ['sortSelect', 'sort'], ['staleDaysSelect', 'staleDays']]) {
       $(id).addEventListener('change', e => {
         clearTimeout(searchTimer);
         state[key] = key === 'staleDays' ? Number(e.target.value) || 7 : e.target.value;

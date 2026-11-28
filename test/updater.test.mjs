@@ -41,6 +41,9 @@ test('compareSemver, isValidSemver, and URL trust filter handle edge cases stric
   assert.ok(compareSemver('2.5.0', '2.3.4') > 0);
   assert.ok(compareSemver('2.3.1', '2.3.4') < 0);
   assert.ok(compareSemver('2.5.0', '2.5.0-rc.1') > 0);
+  assert.equal(isValidSemver('2.4.1-rc1'), true);
+  assert.ok(compareSemver('2.4.1-rc1', '2.4.0') > 0);
+  assert.ok(compareSemver('2.4.1', '2.4.1-rc1') > 0);
   assert.equal(isTrustedHttpsUrl('https://github.com/YukiKaguraA/agy-archive-manager/releases'), true);
   assert.equal(isTrustedHttpsUrl('https://objects.githubusercontent.com/file.tar.gz'), true);
   assert.equal(isTrustedHttpsUrl('http://github.com/insecure'), false);

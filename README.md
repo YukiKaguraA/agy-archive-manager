@@ -6,16 +6,16 @@
 
 **为 Google Antigravity 打造的会话归档 / 检索 / 预览 / 导出面板**
 
-工作区浏览 · 全文检索 · 免恢复预览 · 回收站 · 标签管理 · Markdown 导出 · 四种界面语言
+工作区浏览 · 全文检索 · 免恢复预览 · 回收站 · 标签管理 · Markdown 导出 · 五种界面语言
 
-[**简体中文**](./README.md) · [**English**](./README.en.md) · [**繁體中文**](./README.zh-TW.md) · [**日本語**](./README.ja.md) · [**更新日志**](./CHANGELOG.md) · [**版本发布**](https://github.com/YukiKaguraA/agy-archive-manager/releases) · [**问题反馈**](https://github.com/YukiKaguraA/agy-archive-manager/issues)
+[**简体中文**](./README.md) · [**English**](./README.en.md) · [**繁體中文**](./README.zh-TW.md) · [**日本語**](./README.ja.md) · [**한국어**](./README.ko.md) · [**更新日志**](./CHANGELOG.md) · [**版本发布**](https://github.com/YukiKaguraA/agy-archive-manager/releases) · [**问题反馈**](https://github.com/YukiKaguraA/agy-archive-manager/issues)
 
 <p>
   <a href="https://github.com/YukiKaguraA/agy-archive-manager/releases"><img src="https://img.shields.io/github/v/release/YukiKaguraA/agy-archive-manager?style=flat-square&color=3186ff&label=Release" alt="Latest Release" /></a>
   <img src="https://img.shields.io/badge/Antigravity-%E2%89%A5%202.35.0-0f172a?style=flat-square" alt="Antigravity 2.35.0+" />
   <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-1e293b?style=flat-square" alt="Platform" />
   <img src="https://img.shields.io/badge/Node.js-22.13%2B%20%7C%2024%20LTS-339933?style=flat-square&logo=nodedotjs&logoColor=white" alt="Node.js 22.13+ or 24 LTS" />
-  <img src="https://img.shields.io/badge/i18n-4_languages-8b5cf6?style=flat-square" alt="简体中文 | English | 繁體中文 | 日本語" />
+  <img src="https://img.shields.io/badge/i18n-5_languages-8b5cf6?style=flat-square" alt="简体中文 | English | 繁體中文 | 日本語 | 한국어" />
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-2563eb?style=flat-square" alt="License: MIT" /></a>
 </p>
 
@@ -38,14 +38,14 @@
 ## ✨ 亮点
 
 - **工作区列表**：会话库包含活跃、已归档、收藏、全部、闲置、回收站。默认进入活跃视图并展开最近更新的工作区。每个工作区每次加载最多 50 条。
-- **组合搜索框**：输入文字后可从右侧切换原文片段或多关键词。支持按原生分组和标签筛选，命中处高亮。
+- **组合搜索框**：输入文字后可从右侧切换原文片段或多关键词。支持按活跃时间、原生分组和标签筛选，命中处高亮。
 - **会话统计**：卡片显示用户轮次、步数、文件数和占用大小。「详情统计」还可查看工具调用、文件改动和可用的 Token 计数。
 - **回收站**：删除时先归档，支持恢复到原先的归档状态。默认保留七天，可在设置调整为 1–365 天。缩短期限会提示到期数量，清理由例行检查或手动确认触发。
 - **不恢复也能看**：直接预览历史对话，超长消息自动折叠，排版视图和原文视图一键切换。
 - **归档后悔了？撤回**：支持批量归档 / 恢复、按闲置天数一键归档，操作都能撤回。
 - **会话整理**：置顶 📌、星标 ★、备注及原地重命名。独立「标签」页支持新建、筛选、重命名、合并和移除标签。
 - **一键导出 Markdown**：连同会话信息、标签和备注一起导出到 `~/Documents/Antigravity-Exports`。
-- **外观与角色名称**：可在「设置」选择简体中文、English、繁體中文或日本語，调整配色、字号与消息卡片角色名称。
+- **外观与角色名称**：可在「设置」选择简体中文、English、繁體中文、日本語或한국어，调整配色、字号与消息卡片角色名称。
 - **安全兜底**：运行中的会话禁止删除，SQLite 只读打开，本地备注原子保存。
 
 ---
@@ -75,6 +75,7 @@
 | 场景 | 操作 | 入口 |
 | :--- | :--- | :--- |
 | 找旧会话 | 原文片段 / 多关键词检索，配合工作区折叠、分组 / 标签筛选与排序 | 面板顶部 |
+| 按活跃时间筛选 | 按最后活跃时间选择今天、本周、上周、本月、上月、今年或更早。本周从周一开始 | 「全部时间」下拉框 |
 | 归档 / 恢复 | 琥珀色「归档」/ 绿色「恢复」，可撤回 | 会话卡片、预览工具栏 |
 | 批量处理 | 多选后归档或恢复，在已归档视图可将所选会话移入回收站 | 「批量」按钮 |
 | 恢复或彻底删除 | 在回收站选择单条或多条会话，彻底删除需确认 | 回收站 |
@@ -91,7 +92,7 @@
 
 工作区优先按宿主项目栏顺序排列，未归属固定在末尾。预览中可按 `F3` 和 `Shift+F3` 循环跳转并展开命中的折叠消息，也可打开原始日志目录。
 
-预览可切换到「详情统计」，核对轮次、工具调用和日志记录的文件改动，并定位仍存在的文件。Token 优先读取本机 Usage Monitor 账本，否则使用会话日志中已有的计数。
+预览的「详情统计」显示轮次、工具调用与文件改动，并可定位仍存在的文件。Token 优先使用本机 Usage Monitor 账本。账本缺失或会话未收录时使用可用的会话日志计数。账本不兼容或无法读取时会显示提示。
 
 标签按会话状态统计，批量操作会跳过本地与宿主标签存在冲突的会话。右键已选中的文字或消息内链接时，仍可使用宿主菜单。
 
@@ -123,7 +124,7 @@ chmod +x scripts/install.sh
 将以下文件复制到 `~/.gemini/config/plugins/archive-manager/`（Windows 为 `%USERPROFILE%\.gemini\config\plugins\archive-manager\`）：
 
 - `plugin.json`、`logo.svg`、`LICENSE`
-- `README.md`、`README.en.md`、`README.zh-TW.md`、`README.ja.md`、`CHANGELOG.md`
+- `README.md`、`README.en.md`、`README.zh-TW.md`、`README.ja.md`、`README.ko.md`、`CHANGELOG.md`
 - `docs/screenshots/`（文档预览图）
 - `skills/`、`sidecars/`
 
@@ -148,11 +149,11 @@ node -e "import('node:sqlite').then(m => console.log(typeof m.DatabaseSync))"
 
 ---
 
-## 🆕 v2.4.0
+## 🆕 v2.4.1-rc1
 
-- 工作区折叠列表、可恢复的回收站和统一设置页。
-- 标签目录、会话详情统计，以及有数据时的 Usage Monitor 遥测。
-- 可自定义消息角色名称，支持从消息卡片右键复制全文或配对的整轮对话。
+- 会话库新增按最后活跃时间筛选的七个预设。
+- 详情统计区分会话未收录与 Usage Monitor 账本异常。
+- 新增韩语界面、Markdown 导出文案和使用说明。
 
 [查看完整更新日志](./CHANGELOG.md)
 
@@ -217,7 +218,7 @@ agy-archive-manager/
 ├── plugin.json                         # 插件清单与元信息
 ├── agy-market.json                     # AGY Market 市场伴随配置
 ├── logo.svg                            # 插件图标
-├── README*.md                          # 四语说明文档
+├── README*.md                          # 五语说明文档
 ├── CHANGELOG.md                        # 更新日志
 ├── LICENSE                             # MIT 开源协议
 ├── docs/

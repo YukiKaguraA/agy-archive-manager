@@ -2,14 +2,14 @@
 
 **在 Google Antigravity 中搜尋、預覽、封存及匯出會話。**
 
-[**简体中文**](./README.md) · [**English**](./README.en.md) · [**繁體中文**](./README.zh-TW.md) · [**日本語**](./README.ja.md)
+[**简体中文**](./README.md) · [**English**](./README.en.md) · [**繁體中文**](./README.zh-TW.md) · [**日本語**](./README.ja.md) · [**한국어**](./README.ko.md)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/hero-dark.png" />
   <img src="docs/screenshots/hero-light.png" width="100%" alt="會話管理面板預覽，預設顯示活躍會話" />
 </picture>
 
-這是獨立社群外掛。Google Antigravity 用於說明相容性。面板支援簡體中文、English、繁體中文和日本語，並會記住所選語言。會話標題、訊息、標籤及備註依原文顯示。
+這是獨立社群外掛。Google Antigravity 用於說明相容性。面板支援簡體中文、English、繁體中文、日本語和한국어，並會記住所選語言。會話標題、訊息、標籤及備註依原文顯示。
 
 ## 使用方式
 
@@ -18,6 +18,7 @@
 | 要做的事 | 操作 |
 | --- | --- |
 | 找到舊會話 | 在搜尋框右側選擇「原文片段」或「多關鍵字」，搭配工作區清單、原生群組或標籤篩選。搜尋命中處會反白。 |
+| 依活躍時間篩選 | 在「全部時間」依最後活躍時間選擇今天、本週、上週、本月、上月、今年或更早。每週從週一開始。 |
 | 封存與還原 | 使用會話卡片或預覽工具列。批次封存、批次還原和閒置清理均可復原。 |
 | 使用資源回收筒 | 移入資源回收筒時先封存。還原時會回到原本的封存狀態，也可在資源回收筒內確認永久刪除。預設保留七天，可在設定選擇 1–365 天。縮短保留期會顯示到期數量，清理由例行檢查或手動確認觸發。 |
 | 清理閒置會話 | 在「閒置」選擇 3、7、14 或 30 天。執行時會重新確認會話狀態。 |
@@ -32,15 +33,15 @@
 
 工作區優先採用宿主專案順序，未歸屬會話排在最後。在預覽使用 `F3` 或 `Shift+F3` 可循環跳轉並展開命中的摺疊訊息，也可開啟原始記錄資料夾。
 
-預覽的「詳細統計」可查看輪次、工具呼叫及記錄中的檔案變更，並定位仍存在的檔案。Token 優先使用本機 Usage Monitor 帳本，其次使用會話記錄的實際數值。
+預覽的「詳細統計」可查看輪次、工具呼叫及檔案變更，並定位仍存在的檔案。Token 優先使用本機 Usage Monitor 帳本。帳本缺失或會話未收錄時，會顯示可用的會話記錄數值。帳本格式不相容或無法讀取時會顯示提示。
 
 標籤依會話狀態計數。若本機與宿主標籤不同，批次操作會略過該會話。對已選取的文字或訊息中的連結按右鍵，可使用宿主選單。
 
-## 🆕 v2.4.0
+## 🆕 v2.4.1-rc1
 
-- 工作區可展開或收合，資源回收筒支援還原，偏好設定集中在同一頁。
-- 新增標籤目錄與會話詳細統計。有 Usage Monitor 資料時可查看增強統計。
-- 可自訂訊息角色名稱，並從卡片右鍵複製訊息全文或配對的整輪對話。
+- 依最後活躍時間提供七個快速篩選選項。
+- 詳細統計區分會話未收錄和 Usage Monitor 帳本異常。
+- 新增韓語介面、Markdown 匯出用語與使用說明。
 
 [完整更新日誌](./CHANGELOG.md)
 
@@ -65,7 +66,7 @@ chmod +x scripts/install.sh
 ./scripts/install.sh
 ```
 
-如要手動安裝，將 `plugin.json`、`logo.svg`、四份 README、`CHANGELOG.md`、`LICENSE`、`docs/screenshots/`、`skills/` 與 `sidecars/` 複製到 `~/.gemini/config/plugins/archive-manager/`。Windows 位置為 `%USERPROFILE%\.gemini\config\plugins\archive-manager\`。
+如要手動安裝，將 `plugin.json`、`logo.svg`、五份 README（含 `README.ko.md`）、`CHANGELOG.md`、`LICENSE`、`docs/screenshots/`、`skills/` 與 `sidecars/` 複製到 `~/.gemini/config/plugins/archive-manager/`。Windows 位置為 `%USERPROFILE%\.gemini\config\plugins\archive-manager\`。
 
 在 Antigravity 的 **Customizations → Plugins** 啟用 **会话管理 (Session Manager)**，再從右側外掛選單開啟。可在面板的「設定」切換語言，也可在對話中請助理開啟會話管理面板。從本機原始碼更新時，重新執行同一個安裝指令即可。
 

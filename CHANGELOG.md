@@ -6,6 +6,20 @@ All notable changes to **Session Manager (`archive-manager`)** are documented he
 
 ## [Unreleased]
 
+## [2.4.1-rc1] - 2026-11-29（预发布 / Pre-release）
+
+### 新增 / Added
+
+- 会话库可按最后活跃时间快速筛选今天、本周、上周、本月、上月、今年或更早的会话。
+- 新增韩语界面、操作提示、左侧栏入口及 Markdown 导出文案，文档与安装脚本同步支持五种语言。
+- Filter conversations by last activity from Today, This week, Last week, This month, Last month, This year, or Earlier.
+- Added Korean for the interface, operation messages, sidebar entry, and Markdown exports. Documentation and install scripts now cover five languages.
+
+### 变更 / Changed
+
+- 详情统计区分 Usage Monitor 账本缺失、会话未收录、数据不兼容和文件无法读取。未收录的会话使用可用的日志计数，只有账本异常时才提示告警。
+- Statistics distinguishes a missing Usage Monitor ledger, unrecorded sessions, incompatible data, and unreadable files. Unrecorded sessions use available transcript counts. Warnings are reserved for ledger errors.
+
 ## [2.4.0] - 2026-11-28
 
 ### 新增 / Added

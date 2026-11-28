@@ -264,7 +264,9 @@ test('the first list request uses the saved language or the WebView default', as
     ['ja', 'zh-CN', 'ja', 'zh-CN'],
     ['en-US', 'ja', 'en', 'ja'],
     ['en-US', 'zh-TW', 'en', 'zh-TW'],
-    ['ko-KR', null, 'en', 'en'],
+    ['ko-KR', null, 'ko', 'ko'],
+    ['ko', null, 'ko', 'ko'],
+    ['en-US', 'ko', 'en', 'ko'],
     ['en-US', null, 'en', 'en'],
     [undefined, null, 'zh-CN', 'zh-CN'],
   ]) {
@@ -309,7 +311,7 @@ test('switching language reloads the current filters and preview without accepti
   const list = requests.find(([path, body]) => path === '/api/conversations' && body.locale === 'en');
   assert.deepEqual(list?.[1], {
     grouped: true, tab: 'all', query: '术语', groupKey: '', tag: '标签',
-    sort: 'updated', staleDays: 7, searchMode: 'literal', page: 1, pageSize: 50,
+    sort: 'updated', staleDays: 7, searchMode: 'literal', timePreset: '', page: 1, pageSize: 50,
     includeMatchingIds: false, snapshotId: null, searchClientId: run('searchClientId'), searchSequence: 2, locale: 'en',
   });
   const option = element('groupSelect').children[0];
@@ -531,13 +533,58 @@ test('Active is the first tab and the default list query keeps unarchived chats'
   assert.match(run("t('activeTab')"), /活跃/);
 });
 
-test('the four panel dictionaries fully cover the same set of strings and functions', () => {
+test('the five panel dictionaries share keys, value types, and function arities', () => {
   const { run } = createPanel(() => ({}));
-  assert.deepEqual(Array.from(run('Object.keys(messages)')), ['zh-CN', 'en', 'zh-TW', 'ja']);
-  for (const locale of ['en', 'zh-TW', 'ja']) {
+  assert.deepEqual(Array.from(run('Object.keys(messages)')), ['zh-CN', 'en', 'zh-TW', 'ja', 'ko']);
+  for (const locale of ['en', 'zh-TW', 'ja', 'ko']) {
     assert.equal(run("Object.keys(messages['zh-CN']).sort().join()"), run("Object.keys(messages['" + locale + "']).sort().join()"));
     assert.equal(run("Object.entries(messages['" + locale + "']).every(([key,value]) => typeof value === typeof messages['zh-CN'][key] && !!value)"), true);
+    assert.equal(run("Object.entries(messages['" + locale + "']).every(([key,value]) => typeof value !== 'function' || value.length === messages['zh-CN'][key].length)"), true);
   }
+});
+
+test('time presets open a matching workspace and travel with its grouped request', async () => {
+  const calls = [];
+  const groups = [
+    { key: 'new', label: 'Recent', total: 1, lastModifiedMs: 200 },
+    { key: 'old', label: 'Old', total: 1, lastModifiedMs: 100 },
+  ];
+  const { run, element } = createPanel((path, body) => {
+    if (path !== '/api/conversations') return {};
+    calls.push(body);
+    return body.projectKey ? { items: [] } : { groups: body.timePreset ? [groups[1]] : groups };
+  }, 'en', { renderCards: true });
+  const filter = element('timePresetSelect');
+  let filtered = false;
+  filter.classList.toggle = (name, enabled) => { if (name === 'is-filtered') filtered = enabled; };
+  await run('loadList()');
+  assert.equal(calls.at(-1).projectKey, 'new');
+  assert.equal(calls.at(-1).timePreset, '');
+  filter.value = 'older';
+  await filter.handlers.change({ target: filter });
+  assert.equal(calls.at(-1).projectKey, 'old');
+  assert.equal(calls.at(-1).timePreset, 'older');
+  assert.equal(filtered, true);
+  assert.equal(element('listPane').children[0].children[0]['aria-expanded'], true);
+  filter.value = '';
+  await filter.handlers.change({ target: filter });
+  assert.equal(calls.at(-1).timePreset, '');
+  assert.equal(filtered, false);
+});
+
+test('a scoped time preset response from the next day reloads workspace headers before rendering', async () => {
+  const calls = [];
+  const group = { key: 'recent', label: 'Recent', total: 1, lastModifiedMs: 200 };
+  const { run } = createPanel((path, body) => {
+    if (path !== '/api/conversations') return {};
+    calls.push(body);
+    const base = { snapshotId: 'same-snapshot' };
+    if (body.projectKey) return { ...base, timePresetDay: '2026-12-01', items: [] };
+    return { ...base, timePresetDay: calls.length === 1 ? '2026-11-30' : '2026-12-01', groups: [group] };
+  }, 'en', { renderCards: true });
+  await run("state.timePreset='today'; loadList()");
+  assert.deepEqual(calls.map(({ projectKey }) => projectKey), [undefined, 'recent', undefined, 'recent']);
+  assert.equal(calls[2].snapshotId, null);
 });
 
 test('switching to a new locale keeps the selected archive view on refresh', async () => {
@@ -1119,6 +1166,20 @@ test('statistics load lazily, discard superseded responses, remember the subview
   assert.equal(requests.filter(([path,id]) => path.endsWith('detail-stats') && id === 'B').length, 2);
 });
 
+test('telemetry shows enhanced, fallback, warning, and empty ledger states without inventing counts', () => {
+  const { run } = createPanel(() => ({}), 'en');
+  const render = value => run('telemetryHtml(' + JSON.stringify(value) + ')');
+  assert.match(render({ source: 'usage-monitor', ledgerStatus: 'ok', totalTokens: 0 }), /is-enhanced.*Usage Monitor/);
+  const unrecorded = render({ source: 'transcript', ledgerStatus: 'unrecorded', totalTokens: 142 });
+  assert.match(unrecorded, /not recorded.*142/);
+  assert.doesNotMatch(unrecorded, /is-warn/);
+  assert.doesNotMatch(render({ source: 'transcript', ledgerStatus: 'missing' }), /is-warn/);
+  assert.match(render({ source: 'transcript', ledgerStatus: 'incompatible', totalTokens: 12 }), /is-warn.*incompatible.*12/);
+  assert.match(render({ source: 'none', ledgerStatus: 'unreadable' }), /is-warn.*could not be read.*No Token telemetry available/);
+  assert.match(render({ source: 'none', ledgerStatus: 'missing' }), /telemetry-empty.*No Token telemetry available/);
+  assert.doesNotMatch(render({ source: 'none', ledgerStatus: 'missing' }), /stats-grid|is-warn/);
+});
+
 test('tag navigation uses counts, clears incompatible filters and can select an archived-only tag', async () => {
   const tag = { name: 'archive-only', activeCount: 0, archivedCount: 1, totalCount: 1, starredCount: 0 };
   const { run, element } = createPanel((path, data) => {
@@ -1129,10 +1190,12 @@ test('tag navigation uses counts, clears incompatible filters and can select an 
   await run("showSurface('tags')");
   assert.equal(element('mainSplit').hidden, true);
   assert.equal(element('tagsPane').hidden, false);
-  run("state.query='unrelated'; state.groupKey='other';");
+  run("state.query='unrelated'; state.groupKey='other'; state.timePreset='older';");
   await run("selectInventoryTag(state.tagInventory.tags[0])");
   assert.equal(run('state.tab'), 'all');
   assert.equal(run('state.query + state.groupKey'), '');
+  assert.equal(run('state.timePreset'), '');
+  assert.equal(element('timePresetSelect').value, '');
   assert.equal(run('state.surface'), 'library');
   assert.equal(element('tagSelect').value, tag.name);
   run("state.tab='archived'");

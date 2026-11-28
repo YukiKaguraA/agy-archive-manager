@@ -6,16 +6,16 @@
 
 **Archive, search, preview, and export your Google Antigravity conversations**
 
-Workspace browsing · Full-text search · Preview without restoring · Trash · Tag management · Markdown export · Four interface languages
+Workspace browsing · Full-text search · Preview without restoring · Trash · Tag management · Markdown export · Five interface languages
 
-[**简体中文**](./README.md) · [**English**](./README.en.md) · [**繁體中文**](./README.zh-TW.md) · [**日本語**](./README.ja.md) · [**Changelog**](./CHANGELOG.md) · [**Releases**](https://github.com/YukiKaguraA/agy-archive-manager/releases) · [**Issues**](https://github.com/YukiKaguraA/agy-archive-manager/issues)
+[**简体中文**](./README.md) · [**English**](./README.en.md) · [**繁體中文**](./README.zh-TW.md) · [**日本語**](./README.ja.md) · [**한국어**](./README.ko.md) · [**Changelog**](./CHANGELOG.md) · [**Releases**](https://github.com/YukiKaguraA/agy-archive-manager/releases) · [**Issues**](https://github.com/YukiKaguraA/agy-archive-manager/issues)
 
 <p>
   <a href="https://github.com/YukiKaguraA/agy-archive-manager/releases"><img src="https://img.shields.io/github/v/release/YukiKaguraA/agy-archive-manager?style=flat-square&color=3186ff&label=Release" alt="Latest Release" /></a>
   <img src="https://img.shields.io/badge/Antigravity-%E2%89%A5%202.35.0-0f172a?style=flat-square" alt="Antigravity 2.35.0+" />
   <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-1e293b?style=flat-square" alt="Platform" />
   <img src="https://img.shields.io/badge/Node.js-22.13%2B%20%7C%2024%20LTS-339933?style=flat-square&logo=nodedotjs&logoColor=white" alt="Node.js 22.13+ or 24 LTS" />
-  <img src="https://img.shields.io/badge/i18n-4_languages-8b5cf6?style=flat-square" alt="简体中文 | English | 繁體中文 | 日本語" />
+  <img src="https://img.shields.io/badge/i18n-5_languages-8b5cf6?style=flat-square" alt="简体中文 | English | 繁體中文 | 日本語 | 한국어" />
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-2563eb?style=flat-square" alt="License: MIT" /></a>
 </p>
 
@@ -38,14 +38,14 @@ Workspace browsing · Full-text search · Preview without restoring · Trash · 
 ## ✨ Highlights
 
 - **Workspace browsing**. Library contains Active, Archived, Starred, All, Idle, and Trash. Active opens first and expands the most recently updated workspace. Load up to 50 sessions at a time per workspace.
-- **Combined search field**. Type your query and use the dropdown on its right to switch between Exact text and Keywords. Filter by host group or tag and see highlighted matches.
+- **Combined search field**. Type your query and use the dropdown on its right to switch between Exact text and Keywords. Filter by last activity, host group, or tag, and see highlighted matches.
 - **Session statistics**. Cards show user turns, steps, file count, and storage size. The Statistics tab shows tool calls, file changes, and token counts when available.
 - **Trash**. Moving a session to Trash archives it. Restoring brings back its previous archive status. Trash keeps sessions for seven days by default. Set a retention period from 1 to 365 days in Settings. Shortening it shows the eligible count before scheduled or manually confirmed cleanup.
 - **Read without restoring**: Preview past conversations directly. Long replies collapse automatically, and you can switch between formatted and raw views.
 - **Changed your mind? Undo**: Archive or restore in batches, archive idle conversations by days inactive, and undo the result.
 - **Stay organized**. Pin 📌, star ★, keep notes, and rename sessions inline. The Tags page lets you create, filter by, rename, merge, and remove tags.
 - **One-click Markdown export**: Export conversations with their metadata, tags, and notes to `~/Documents/Antigravity-Exports`.
-- **Appearance and role names**. In Settings, choose Simplified Chinese, English, Traditional Chinese, or Japanese, and adjust the accent color, font size, and message card role names.
+- **Appearance and role names**. In Settings, choose Simplified Chinese, English, Traditional Chinese, Japanese, or Korean, and adjust the accent color, font size, and message card role names.
 - **Safe by default**: Running conversations cannot be deleted, SQLite is opened read-only, and local notes are saved atomically.
 
 ---
@@ -75,6 +75,7 @@ Use the top navigation to switch between Library, Tags, and Settings.
 | Task | Action | Where |
 | :--- | :--- | :--- |
 | Find an old conversation | Exact text or Keywords search, expandable workspaces, group / tag filters, and sorting | Top of the panel |
+| Filter by activity | Choose Today, This week, Last week, This month, Last month, This year, or Earlier. Weeks start on Monday | All time dropdown |
 | Archive / restore | Amber **Archive** / green **Restore**, with undo | Cards, preview toolbar |
 | Work in bulk | Select chats to archive or restore. Archived chats can also be moved to Trash | **Batch** button |
 | Restore or delete permanently | Select one or more conversations in Trash. Permanent deletion requires confirmation | Trash |
@@ -91,7 +92,7 @@ Use the top navigation to switch between Library, Tags, and Settings.
 
 Workspace order follows the host when available, with unassigned sessions last. In a preview, use `F3` or `Shift+F3` to cycle through search matches and open folded messages. Use **Logs** to open the raw log folder.
 
-Switch the preview to **Statistics** to see turns, tool calls, and file changes recorded in the transcript. You can reveal files that still exist. Token data comes from the local Usage Monitor ledger when available, or from the recorded transcript counts.
+Switch the preview to **Statistics** to see turns, tool calls, and recorded file changes. You can reveal files that still exist. Token counts come from the local Usage Monitor ledger when available. Sessions absent from the ledger use transcript counts when available. Statistics shows a warning if the ledger is incompatible or unreadable.
 
 The Tags page shows counts by conversation status. Bulk actions skip unresolved local tag conflicts. Right-click selected text or a link to use the host's context menu.
 
@@ -123,7 +124,7 @@ Run the same script again to update to the latest version in your clone.
 Copy these files into `~/.gemini/config/plugins/archive-manager/` (`%USERPROFILE%\.gemini\config\plugins\archive-manager\` on Windows):
 
 - `plugin.json`, `logo.svg`, `LICENSE`
-- `README.md`, `README.en.md`, `README.zh-TW.md`, `README.ja.md`, `CHANGELOG.md`
+- `README.md`, `README.en.md`, `README.zh-TW.md`, `README.ja.md`, `README.ko.md`, `CHANGELOG.md`
 - `docs/screenshots/` (images used in the READMEs)
 - `skills/`, `sidecars/`
 
@@ -148,11 +149,11 @@ Then remind the user to enable the plugin under **Customizations → Plugins**.
 
 ---
 
-## 🆕 What's New in v2.4.0
+## 🆕 What's New in v2.4.1-rc1
 
-- Collapsible workspace groups, a recoverable Trash, and a unified Settings page.
-- A tag catalog, detailed conversation statistics, and Usage Monitor telemetry when available.
-- Custom message role names and right-click actions to copy a full message or a paired conversation turn.
+- Seven presets filter conversations by last activity.
+- Statistics distinguishes sessions absent from the Usage Monitor ledger from problems reading the ledger.
+- Added a Korean interface, Markdown export labels, and documentation.
 
 [See the full changelog](./CHANGELOG.md)
 
@@ -217,7 +218,7 @@ agy-archive-manager/
 ├── plugin.json                         # Plugin manifest and metadata
 ├── agy-market.json                     # AGY Market companion metadata
 ├── logo.svg                            # Plugin icon
-├── README*.md                          # Documentation in four languages
+├── README*.md                          # Documentation in five languages
 ├── CHANGELOG.md                        # Release notes
 ├── LICENSE                             # MIT License
 ├── docs/
