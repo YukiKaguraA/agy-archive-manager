@@ -7,6 +7,7 @@
   <script src="/preload.js"></script>
   <style>
     :root {
+      color-scheme: light dark;
       --am-bg: var(--background, #f8fafc);
       --am-card: var(--card, #ffffff);
       --am-sidebar: var(--sidebar, #f1f5f9);
@@ -63,7 +64,18 @@
     :root[data-font-scale="lg"] { --am-font-scale: 1.14; }
     :root[data-font-scale="xl"] { --am-font-scale: 1.28; }
 
-    * { box-sizing: border-box; }
+    :root[data-host-color-scheme="light"] { color-scheme: light; }
+    :root[data-host-color-scheme="dark"] { color-scheme: dark; }
+
+    * {
+      box-sizing: border-box;
+      scrollbar-color: var(--am-border) transparent;
+      scrollbar-width: thin;
+    }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: var(--am-border); border-radius: 999px; }
+    ::-webkit-scrollbar-thumb:hover { background: var(--am-muted); }
     html, body {
       height: 100%;
       margin: 0;
@@ -6182,6 +6194,43 @@
     $('noteInput').addEventListener('keydown', (e) => {
       if (e.key === 'Enter') { e.preventDefault(); $('noteInput').blur(); }
     });
+
+    // The Antigravity preload writes its theme tokens to the root inline style.
+    if (typeof MutationObserver === 'function') {
+      const root = document.documentElement;
+      let lastHostBackground;
+      let colorSample;
+      const syncHostColorScheme = () => {
+        const background = root.style.getPropertyValue('--background').trim();
+        if (background === lastHostBackground) return;
+        lastHostBackground = background;
+        if (!background) {
+          root.removeAttribute('data-host-color-scheme');
+          return;
+        }
+
+        colorSample ??= document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+        if (!colorSample) return;
+        colorSample.clearRect(0, 0, 1, 1);
+        colorSample.fillStyle = 'transparent';
+        colorSample.fillStyle = background;
+        colorSample.fillRect(0, 0, 1, 1);
+        const [r, g, b, alpha] = colorSample.getImageData(0, 0, 1, 1).data;
+        if (alpha !== 255) {
+          root.removeAttribute('data-host-color-scheme');
+          return;
+        }
+
+        const [red, green, blue] = [r, g, b].map(component => {
+          const value = component / 255;
+          return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+        });
+        const luminance = 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+        root.setAttribute('data-host-color-scheme', luminance < 0.179 ? 'dark' : 'light');
+      };
+      new MutationObserver(syncHostColorScheme).observe(root, { attributes: true, attributeFilter: ['style'] });
+      syncHostColorScheme();
+    }
 
     // Initial load & auto-refresh on focus
     initializePanel();

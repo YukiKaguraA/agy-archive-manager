@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { after, beforeEach, test } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { runInNewContext } from 'node:vm';
 
 const home = mkdtempSync(join(tmpdir(), 'archive-manager-test-'));
@@ -27,6 +28,7 @@ let ignoredUpdates;
 let sparseUpdates;
 let deleteReply;
 let getReply;
+let beforeRpc;
 
 const testBindings = Symbol.for('archive-manager-test');
 globalThis[testBindings] = {
@@ -73,6 +75,7 @@ globalThis.fetch = async (url, request) => {
   const method = new URL(url).pathname.split('/').at(-1);
   const input = JSON.parse(request.body);
   requests.push({ method, input });
+  if (beforeRpc) await beforeRpc(method, input);
   if (failures.has(`${method}:${input.conversationId || ''}`)) {
     return Response.json({ message: 'request rejected' }, { status: 500 });
   }
@@ -111,6 +114,7 @@ beforeEach(() => {
   afterUpdate = null;
   deleteReply = null;
   getReply = null;
+  beforeRpc = null;
   invalidations = 0;
   explorerCalls.length = 0;
   commandOutput = '';
@@ -231,6 +235,54 @@ test('tag inventory reuses the visible snapshot and excludes trashed conversatio
   assert.deepEqual(inventory.summary, { totalTags: 1, taggedCount: 2, untaggedCount: 1, totalCount: 3, conflictSessions: 0 });
   assert.deepEqual(inventory.tags.map(row => [row.name, row.activeCount, row.archivedCount, row.starredCount]), [['tag', 1, 1, 1]]);
   assert.equal(mutationIds('ListConversations').length, 1);
+});
+
+test('concurrent list and tag requests share one fresh snapshot even when an unpaged reader starts first', async () => {
+  addConversation('shared');
+  conversations.get('shared').annotations.tags = ['topic'];
+  const [unpaged, paged, inventory] = await Promise.all([
+    call('conversations', { tab: 'all' }),
+    call('conversations', { tab: 'all', grouped: true }),
+    call('tags', {}),
+  ]);
+  assert.equal(unpaged.snapshotId, paged.snapshotId);
+  assert.equal(inventory.snapshotId, paged.snapshotId);
+  assert.equal((await call('tags', { snapshotId: paged.snapshotId })).tags[0].name, 'topic');
+  assert.equal(mutationIds('ListConversations').length, 1);
+});
+
+test('snapshot flights are locale-scoped and cleared when a shared load fails', async () => {
+  failures.add('ListConversations:');
+  const failed = await Promise.allSettled([
+    call('tags', { locale: 'en' }), call('tags', { locale: 'en' }), call('tags', { locale: 'ja' }),
+  ]);
+  assert.ok(failed.every(result => result.status === 'rejected'));
+  assert.equal(failed[0].reason, failed[1].reason);
+  assert.notEqual(failed[0].reason.message, failed[2].reason.message);
+  assert.equal(mutationIds('ListConversations').length, 2);
+  failures.clear();
+  const retried = await call('tags', { locale: 'en' });
+  assert.ok(retried.snapshotId);
+  assert.equal(mutationIds('ListConversations').length, 3);
+});
+
+test('an invalidated snapshot flight cannot replace or remove the new generation', async () => {
+  const releases = [];
+  beforeRpc = method => {
+    if (method === 'ListConversations') return new Promise(resolve => releases.push(resolve));
+  };
+  const old = call('tags', {});
+  onProjectOrder(['New project order']);
+  const fresh = call('tags', {});
+  releases[0]();
+  const outdated = await old;
+  const joined = call('tags', { snapshotId: outdated.snapshotId });
+  const pending = releases.length;
+  for (const release of releases.slice(1)) release();
+  const [first, second] = await Promise.all([fresh, joined]);
+  assert.equal(pending, 2);
+  assert.notEqual(outdated.snapshotId, first.snapshotId);
+  assert.equal(second.snapshotId, first.snapshotId);
 });
 
 test('bulk tag operations check native reads, preserve local conflicts and merge tags without truncation', async () => {
@@ -717,6 +769,46 @@ test('archive serializes concurrent requests so only one records the same transi
   assert.equal(invalidations, 1);
 });
 
+for (const operation of ['archive', 'archive with a Trash marker', 'tag rename', 'trash']) {
+  test(`${operation} bounds concurrent writes and returns results in input order`, async () => {
+    const ids = Array.from({ length: 7 }, (_, index) => `job-${index}`);
+    for (const id of ids) {
+      addConversation(id);
+      conversations.get(id).annotations.tags = ['old'];
+    }
+    const stored = Object.fromEntries(ids.map(id => [id, { tags: ['old'], note: id }]));
+    const reconcilesTrash = operation === 'archive with a Trash marker';
+    if (reconcilesTrash) stored[ids[1]].trash = { trashedAt: Date.now(), previousArchived: false };
+    writeFileSync(metaFile, JSON.stringify({ conversations: stored }));
+    const completed = [];
+    let active = 0;
+    let peak = 0;
+    beforeRpc = async (method, input) => {
+      if (method !== 'UpdateConversation') return;
+      peak = Math.max(peak, ++active);
+      await delay(input.conversationId === ids[0] ? 60 : 5);
+      completed.push(input.conversationId);
+      active--;
+    };
+    const result = operation.startsWith('archive') ? await call('set-archived', { conversationIds: ids, archived: true })
+      : operation === 'tag rename' ? await call('tags/rename', { oldTag: 'old', newTag: 'replacement' })
+      : await call('trash', { conversationIds: ids });
+    const serial = operation === 'trash' || reconcilesTrash;
+    assert.equal(peak, serial ? 1 : 4);
+    if (serial) assert.deepEqual(completed, ids);
+    else assert.notEqual(completed[0], ids[0]);
+    assert.deepEqual(result.succeeded, ids);
+    if (operation === 'tag rename') {
+      assert.deepEqual(JSON.parse(readFileSync(metaFile, 'utf8')).conversations,
+        Object.fromEntries(ids.map(id => [id, { note: id }])));
+    }
+    if (reconcilesTrash) {
+      delete stored[ids[1]].trash;
+      assert.deepEqual(JSON.parse(readFileSync(metaFile, 'utf8')).conversations, stored);
+    }
+  });
+}
+
 test('undo restores each recorded prior state, skips already-restored IDs and rejects invalid records', async () => {
   addConversation('restore', { archived: true, runState: 'RUN_STATE_RUNNING' });
   addConversation('rearchive');
@@ -958,6 +1050,24 @@ test('preview merges compatible partial transcripts without repeating text or le
   assert.ok(exp.markdown.includes(preview.source));
   for (const warning of preview.warnings) assert.ok(exp.markdown.includes(warning));
   assert.ok(!exp.markdown.includes('secret'));
+});
+
+test('transcript merge builds its text index only for missing step indices and rejects duplicated text', () => {
+  const source = readFileSync(new URL('../sidecars/archive_manager/server.mjs', import.meta.url), 'utf8');
+  const mergeCode = source.slice(source.indexOf('const COMPACT_TRUNCATION_RE'), source.indexOf('function loadFtsPreview'));
+  const serialized = [];
+  const merge = runInNewContext(mergeCode + '\nmergeTranscripts;', {
+    JSON: { stringify(value) { serialized.push(value); return JSON.stringify(value); } },
+  });
+  const first = { role: 'user', content: 'First', stepIndex: 0 };
+  const last = { role: 'assistant', content: 'End', stepIndex: 3 };
+  const full = { indexable: true, messages: [first, last] };
+  assert.deepEqual(Array.from(merge(full, full)), full.messages);
+  assert.equal(serialized.length, 0);
+  const extra = { role: 'assistant', content: 'Recovered', stepIndex: 1 };
+  assert.deepEqual(Array.from(merge(full, { indexable: true, messages: [first, extra, last] })), [first, extra, last]);
+  assert.equal(serialized.length, 3);
+  assert.equal(merge(full, { indexable: true, messages: [first, { ...last, stepIndex: 1 }] }), null);
 });
 
 test('preview keeps readable full transcript text when overlapping indexes conflict', async () => {

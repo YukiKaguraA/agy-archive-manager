@@ -530,10 +530,12 @@ async function loadConversationData(id) {
 
 // A client passes its snapshot token between pages. Legacy unpaged calls always load fresh data.
 const snapshots = new Map();
+const snapshotFlights = new Map();
 let snapshotGeneration = 0;
 function invalidateSnapshots() {
   snapshotGeneration++;
   snapshots.clear();
+  snapshotFlights.clear();
 }
 
 async function loadSnapshot(data, paged) {
@@ -541,10 +543,20 @@ async function loadSnapshot(data, paged) {
   const prior = snapshots.get(data.snapshotId);
   if (paged && !data.refresh && prior?.locale === locale) return prior;
   const generation = snapshotGeneration;
-  const { items, warnings, savedTags } = await loadConversationData();
-  const visible = items.filter(c => !c.isSubagent);
-  const snapshot = { id: randomUUID(), locale, items: visible, ids: new Set(visible.map(c => c.id)), warnings, savedTags, results: new Map() };
-  if (paged && generation === snapshotGeneration) {
+  let flight = snapshotFlights.get(locale);
+  if (!flight) {
+    const pending = loadConversationData().then(({ items, warnings, savedTags }) => {
+      const visible = items.filter(c => !c.isSubagent);
+      return { id: randomUUID(), locale, items: visible, ids: new Set(visible.map(c => c.id)), warnings, savedTags, results: new Map() };
+    }).finally(() => {
+      if (snapshotFlights.get(locale) === pending) snapshotFlights.delete(locale);
+    });
+    snapshotFlights.set(locale, pending);
+    flight = pending;
+  }
+  const snapshot = await flight;
+  // A paged reader may join a flight started by an unpaged reader.
+  if (paged && generation === snapshotGeneration && !snapshots.has(snapshot.id)) {
     snapshots.set(snapshot.id, snapshot);
     if (snapshots.size > 6) snapshots.delete(snapshots.keys().next().value);
   }
@@ -614,12 +626,13 @@ function isCompatibleCompactText(fullText, compactText) {
 function mergeTranscripts(full, compact) {
   if (!full.indexable || !compact.indexable) return null;
   const indexed = new Map(full.messages.map((message) => [message.stepIndex, message]));
-  const fullText = new Set(full.messages.map(({ role, content }) => JSON.stringify([role, content])));
+  let fullText;
   let shared = false;
   for (const message of compact.messages) {
     const original = indexed.get(message.stepIndex);
     if (!original) {
       // Repeated text with a different index may mean the compact log was reindexed.
+      fullText ??= new Set(full.messages.map(({ role, content }) => JSON.stringify([role, content])));
       if (fullText.has(JSON.stringify([message.role, message.content]))) return null;
       indexed.set(message.stepIndex, message);
       continue;
@@ -1173,13 +1186,34 @@ function requireIdle(status, operation) {
   }
 }
 
+const NATIVE_BATCH_CONCURRENCY = 4;
+
+async function mapConcurrent(items, concurrency, run) {
+  const results = new Array(items.length);
+  let next = 0;
+  const workers = Array.from({ length: Math.min(concurrency, items.length) }, async () => {
+    while (next < items.length) {
+      const index = next++;
+      results[index] = await run(items[index]);
+    }
+  });
+  // Keep the mutation queue occupied until all workers have stopped, even on an unexpected exception.
+  const settled = await Promise.allSettled(workers);
+  const failure = settled.find(worker => worker.status === 'rejected');
+  if (failure) throw failure.reason;
+  return results;
+}
+
 // Single or batch native archive / restore via ConversationService.UpdateConversation.
 registerApi('/api/set-archived', serializeMutation(async (data) => {
   const { ops, archived, staleDays } = parseArchiveRequest(data);
   const result = { ok: true, archived, succeeded: [], unchanged: [], failed: [], changes: [] };
   const store = readMetaStore();
   const { conversations } = store;
-  for (const op of ops) {
+  // Idle cleanup rechecks candidates in order. A batch that can reconcile Trash metadata also stays serial.
+  const concurrency = staleDays !== undefined || ops.some(({ id }) => conversations[id]?.trash)
+    ? 1 : NATIVE_BATCH_CONCURRENCY;
+  const outcomes = await mapConcurrent(ops, concurrency, async op => {
     const { id, expectedArchived } = op;
     try {
       if (conversations[id]?.trash?.phase) throw new Error(t('restoreFromTrash'));
@@ -1196,8 +1230,7 @@ registerApi('/api/set-archived', serializeMutation(async (data) => {
         if (exclusion) throw new Error(exclusion);
       }
       if (previousArchived === op.archived) {
-        result.unchanged.push(id);
-        continue;
+        return { type: 'unchanged', id };
       }
       if (expectedArchived !== undefined && previousArchived !== expectedArchived) {
         throw new Error(t('undoStateChanged'));
@@ -1209,11 +1242,15 @@ registerApi('/api/set-archived', serializeMutation(async (data) => {
         // Even an error can follow a successful host write.
         invalidateSnapshots();
       }
-      result.succeeded.push(id);
-      result.changes.push({ id, previousArchived, archived: op.archived });
+      return { type: 'succeeded', id, change: { id, previousArchived, archived: op.archived } };
     } catch (err) {
-      result.failed.push({ id, error: err.message });
+      return { type: 'failed', id, error: err.message };
     }
+  });
+  for (const { type, id, change, error } of outcomes) {
+    if (type === 'failed') result.failed.push({ id, error });
+    else result[type].push(id);
+    if (change) result.changes.push(change);
   }
   if (result.changes.length) {
     invalidateCount();
@@ -1330,23 +1367,20 @@ async function relocateTag(oldTag, newTag) {
   const candidates = snapshot.items.filter(item => item.trashedAt === null && item.tags.includes(oldTag));
   const merged = Boolean(newTag && (snapshot.items.some(item => item.trashedAt === null && item.tags.includes(newTag)) || saved.includes(newTag)));
   const result = { ok: true, succeeded: [], unchanged: [], skipped: [], failed: [] };
-  for (const { id } of candidates) {
+  const outcomes = await mapConcurrent(candidates, NATIVE_BATCH_CONCURRENCY, async ({ id }) => {
     try {
       const native = await getNativeConversation(id);
       const nativeTags = verifyConversationTags(native, id);
       const status = getConversationStatus(native);
       const previous = store.conversations[id];
       if (status.isSubagent || (previous?.trash && (status.archived || previous.trash.phase))) {
-        result.skipped.push({ id, code: 'tag_unavailable', error: t('tagSessionUnavailable') });
-        continue;
+        return { type: 'skipped', id, code: 'tag_unavailable', error: t('tagSessionUnavailable') };
       }
       if (previous?.tags && !sameTags(normalizeTags(previous.tags), nativeTags)) {
-        result.skipped.push({ id, code: 'tag_conflict', error: t('tagConflictSkipped') });
-        continue;
+        return { type: 'skipped', id, code: 'tag_conflict', error: t('tagConflictSkipped') };
       }
       if (!nativeTags.includes(oldTag)) {
-        result.unchanged.push(id);
-        continue;
+        return { type: 'unchanged', id };
       }
       const next = normalizeTags(nativeTags.map(tag => tag === oldTag ? newTag : tag));
       if (next.length > 20) throw new Error(t('tagLimitExceeded'));
@@ -1363,10 +1397,13 @@ async function relocateTag(oldTag, newTag) {
       } finally {
         invalidateSnapshots();
       }
-      result.succeeded.push(id);
+      return { type: 'succeeded', id };
     } catch (err) {
-      result.failed.push({ id, error: err.message });
+      return { type: 'failed', id, error: err.message };
     }
+  });
+  for (const { type, id, ...details } of outcomes) {
+    result[type].push(type === 'failed' || type === 'skipped' ? { id, ...details } : id);
   }
   result.ok = result.skipped.length === 0 && result.failed.length === 0;
   if (saved.includes(oldTag)) {

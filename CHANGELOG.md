@@ -6,6 +6,17 @@ All notable changes to **Session Manager (`archive-manager`)** are documented he
 
 ## [Unreleased]
 
+## [2.4.1-rc3] - 2026-12-01（预发布 / Pre-release）
+
+### 变更 / Changed
+
+- 滚动条与原生表单控件适配 Antigravity 的亮色和暗色主题。
+- 同一语言下的并发加载共用会话快照。预览仅在两份日志的步骤编号有缺口时构建正文去重索引。
+- 普通批量归档、取消归档和标签批处理最多同时处理四条会话，结果按输入顺序返回。闲置清理及回收站操作继续逐条执行。
+- Scrollbars and native form controls follow Antigravity's light and dark themes.
+- Concurrent loads in the same language share a conversation snapshot. Preview builds a duplicate-text index only when a step is missing from the full transcript.
+- Standard bulk archive, unarchive, and tag operations handle up to four chats at once and report results in input order. Idle cleanup and Trash operations remain serial.
+
 ## [2.4.1-rc2] - 2026-11-30（预发布 / Pre-release）
 
 ### 变更 / Changed
