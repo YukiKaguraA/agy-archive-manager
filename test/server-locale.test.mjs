@@ -1,0 +1,56 @@
+import assert from 'node:assert/strict';
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import { runInNewContext } from 'node:vm';
+import * as locale from '../sidecars/archive_manager/server-locale.mjs';
+
+test('regional locale resolution interoperates with Chinese scripts and stored base languages', () => {
+  for (const [input, expected] of [
+    ['en-US', 'en'], ['zh-HK', 'zh-TW'], ['zh-Hans-TW', 'zh-CN'], ['zh-Hant-CN', 'zh-TW'],
+    ['ja-JP', 'ja'], ['ko-KR', 'ko'], ['  ko-kr  ', 'ko'], ['fr-FR', 'en'],
+    [undefined, 'zh-CN'], ['bad_locale', 'zh-CN'],
+  ]) {
+    assert.equal(locale.resolveLanguage(input), expected);
+  }
+  assert.equal(locale.isSupportedLanguage('ko-KR'), false);
+  assert.equal(locale.isSupportedLanguage('ko'), true);
+});
+
+test('bound translators render localized messages and reject prototype names', () => {
+  const translate = locale.createTranslator('ko-KR');
+  assert.equal(translate('sidebarArchivedCount', 4), '보관된 세션 4개');
+  assert.equal(locale.createTranslator('en-US')('exportUser'), 'User');
+  for (const key of ['constructor', 'toString', '__proto__', 'missing:test']) {
+    assert.equal(translate(key), undefined);
+    assert.equal(locale.t(key), undefined);
+    assert.equal(locale.translateForLocale('zh-HK', key), undefined);
+  }
+});
+
+test('a missing localized entry falls back to the Simplified Chinese dictionary', () => {
+  const source = readFileSync(new URL('../sidecars/archive_manager/server-locale.mjs', import.meta.url), 'utf8');
+  const script = source.replace(/^import [^\r\n]+$/gm, '').replace(/^export /gm, '');
+  const translate = runInNewContext(script + "\ndelete messages.ko.exportUser; createTranslator('ko-KR');", {
+    AsyncLocalStorage,
+  });
+  assert.equal(translate('exportUser'), '用户');
+  assert.equal(translate('exportAssistant'), '어시스턴트');
+});
+
+test('request and background locale contexts stay separate across awaited work', async () => {
+  const background = locale.runWithLocale('ja-JP', async () => {
+    const translate = locale.createTranslator();
+    await Promise.resolve();
+    return [locale.getRequestLanguage(), locale.t('exportUser'), translate('exportAssistant')];
+  });
+  const request = locale.withRequestLocale(async () => {
+    await Promise.resolve();
+    return [locale.getRequestLanguage(), locale.t('exportUser'), locale.t('exportAssistant')];
+  })({ locale: 'ko-KR' });
+  assert.deepEqual(await Promise.all([background, request]), [
+    ['ja', 'ユーザー', 'アシスタント'],
+    ['ko', '사용자', '어시스턴트'],
+  ]);
+  assert.equal(locale.getRequestLanguage(), 'zh-CN');
+});

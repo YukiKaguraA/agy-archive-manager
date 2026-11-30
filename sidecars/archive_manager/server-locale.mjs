@@ -50,9 +50,9 @@ const messages = {
     updatePackageInvalid: '更新包校验未通过，已保留当前版本',
     updateDowngradeBlocked: (remote, current) => `远端包版本 (v${remote}) 不高于当前版本 (v${current})，已拒绝覆盖`,
     updateAppliedRestart: (ver) => `已升级至 v${ver}，正在重启服务…`,
-    preferencesRead: '无法读取语言偏好文件 preferences.json',
-    preferencesInvalid: '语言偏好文件 preferences.json 格式无效',
-    preferencesWrite: '无法保存语言偏好文件 preferences.json',
+    preferencesRead: '无法读取偏好设置文件 preferences.json',
+    preferencesInvalid: '偏好设置文件 preferences.json 格式无效',
+    preferencesWrite: '无法保存偏好设置文件 preferences.json',
     staleSubagent: '子代理会话不参与闲置归档',
     staleArchived: '会话已归档',
     stalePinned: '会话已置顶',
@@ -167,9 +167,9 @@ const messages = {
     updatePackageInvalid: 'Update package validation failed; current version preserved',
     updateDowngradeBlocked: (remote, current) => `Package version (v${remote}) is not newer than v${current}; blocked downgrade`,
     updateAppliedRestart: (ver) => `Updated to v${ver}. Restarting sidecar…`,
-    preferencesRead: 'Could not read language preferences from preferences.json',
-    preferencesInvalid: 'Invalid language preferences in preferences.json',
-    preferencesWrite: 'Could not save language preferences to preferences.json',
+    preferencesRead: 'Could not read the preferences file preferences.json',
+    preferencesInvalid: 'Invalid format in the preferences file preferences.json',
+    preferencesWrite: 'Could not save the preferences file preferences.json',
     staleSubagent: 'Subagent conversations are excluded from idle archiving',
     staleArchived: 'The conversation is already archived',
     stalePinned: 'The conversation is pinned',
@@ -284,9 +284,9 @@ const messages = {
     updatePackageInvalid: '更新套件驗證未通過，已保留目前版本',
     updateDowngradeBlocked: (remote, current) => `遠端版本 (v${remote}) 未高於目前版本 (v${current})，已拒絕覆寫`,
     updateAppliedRestart: (ver) => `已升級至 v${ver}，正在重啟服務…`,
-    preferencesRead: '無法讀取語言偏好檔案 preferences.json',
-    preferencesInvalid: '語言偏好檔案 preferences.json 格式無效',
-    preferencesWrite: '無法儲存語言偏好檔案 preferences.json',
+    preferencesRead: '無法讀取偏好設定檔案 preferences.json',
+    preferencesInvalid: '偏好設定檔案 preferences.json 格式無效',
+    preferencesWrite: '無法儲存偏好設定檔案 preferences.json',
     staleSubagent: '子代理程式的會話不會納入閒置封存',
     staleArchived: '這個會話已封存',
     stalePinned: '這個會話已置頂',
@@ -401,9 +401,9 @@ const messages = {
     updatePackageInvalid: '更新パッケージの検証に失敗したため、現在のバージョンを保持しました',
     updateDowngradeBlocked: (remote, current) => `リモート版 (v${remote}) が現在版 (v${current}) より新しくないため上書きを中止しました`,
     updateAppliedRestart: (ver) => `v${ver} に更新しました。再起動しています…`,
-    preferencesRead: '言語設定ファイル preferences.json を読み込めませんでした',
-    preferencesInvalid: '言語設定ファイル preferences.json の形式が正しくありません',
-    preferencesWrite: '言語設定ファイル preferences.json を保存できませんでした',
+    preferencesRead: '設定ファイル preferences.json を読み込めませんでした',
+    preferencesInvalid: '設定ファイル preferences.json の形式が正しくありません',
+    preferencesWrite: '設定ファイル preferences.json を保存できませんでした',
     staleSubagent: 'サブエージェントの会話は長期未使用アーカイブの対象外です',
     staleArchived: '会話はすでにアーカイブされています',
     stalePinned: '会話はピン留めされています',
@@ -518,9 +518,9 @@ const messages = {
     updatePackageInvalid: '업데이트 패키지 검증에 실패했습니다. 현재 버전을 유지했습니다.',
     updateDowngradeBlocked: (remote, current) => `원격 패키지(v${remote})가 현재 버전(v${current})보다 높지 않아 업데이트를 건너뛰었습니다`,
     updateAppliedRestart: (ver) => `v${ver}로 업데이트했습니다. 서비스를 다시 시작하는 중입니다…`,
-    preferencesRead: '설정 파일(preferences.json)을 읽을 수 없습니다',
-    preferencesInvalid: '설정 파일(preferences.json)의 형식이 올바르지 않습니다',
-    preferencesWrite: '설정 파일(preferences.json)을 저장할 수 없습니다',
+    preferencesRead: '환경설정 파일(preferences.json)을 읽을 수 없습니다',
+    preferencesInvalid: '환경설정 파일(preferences.json)의 형식이 올바르지 않습니다',
+    preferencesWrite: '환경설정 파일(preferences.json)을 저장할 수 없습니다',
     staleSubagent: '하위 에이전트 세션은 미사용 세션 보관 대상에서 제외됩니다',
     staleArchived: '이미 보관된 세션입니다',
     stalePinned: '고정된 세션입니다',
@@ -596,23 +596,50 @@ export function isSupportedLanguage(value) {
   return typeof value === 'string' && Object.hasOwn(messages, value);
 }
 
-export function withRequestLocale(handler) {
-  return (data) => {
-    const locale = isSupportedLanguage(data?.locale) ? data.locale : DEFAULT_LANGUAGE;
-    return requestLocale.run(locale, () => handler(data ?? {}));
-  };
+const DEFAULT_DICT = messages[DEFAULT_LANGUAGE];
+
+export function resolveLanguage(value) {
+  if (isSupportedLanguage(value)) return value;
+  if (typeof value !== 'string' || !value.trim()) return DEFAULT_LANGUAGE;
+  try {
+    const { language, script, region } = new Intl.Locale(value.trim());
+    if (language === 'ja' || language === 'ko') return language;
+    if (language !== 'zh') return 'en';
+    if (script) return script === 'Hant' ? 'zh-TW' : 'zh-CN';
+    return ['TW', 'HK', 'MO'].includes(region) ? 'zh-TW' : 'zh-CN';
+  } catch {
+    return DEFAULT_LANGUAGE;
+  }
 }
 
 export function getRequestLanguage() {
   return requestLocale.getStore() ?? DEFAULT_LANGUAGE;
 }
 
-export function translateForLocale(locale, key, ...args) {
-  const language = isSupportedLanguage(locale) ? locale : DEFAULT_LANGUAGE;
-  const template = messages[language][key];
+function translate(dict, key, args) {
+  if (typeof key !== 'string') return undefined;
+  const template = Object.hasOwn(dict, key) ? dict[key]
+    : dict !== DEFAULT_DICT && Object.hasOwn(DEFAULT_DICT, key) ? DEFAULT_DICT[key] : undefined;
   return typeof template === 'function' ? template(...args) : template;
 }
 
+export function createTranslator(locale = getRequestLanguage()) {
+  const dict = messages[resolveLanguage(locale)];
+  return (key, ...args) => translate(dict, key, args);
+}
+
+export function translateForLocale(locale, key, ...args) {
+  return translate(messages[resolveLanguage(locale)], key, args);
+}
+
 export function t(key, ...args) {
-  return translateForLocale(getRequestLanguage(), key, ...args);
+  return translate(messages[getRequestLanguage()], key, args);
+}
+
+export function runWithLocale(locale, fn) {
+  return requestLocale.run(resolveLanguage(locale), fn);
+}
+
+export function withRequestLocale(handler) {
+  return (data) => runWithLocale(data?.locale, () => handler(data ?? {}));
 }

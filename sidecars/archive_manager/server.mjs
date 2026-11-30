@@ -7,7 +7,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { SidecarApp } from 'sidecar_sdk';
-import { DEFAULT_LANGUAGE, getRequestLanguage, isSupportedLanguage, t, UNASSIGNED_PROJECT, withRequestLocale } from './server-locale.mjs';
+import { createTranslator, DEFAULT_LANGUAGE, getRequestLanguage, isSupportedLanguage, runWithLocale, t, UNASSIGNED_PROJECT, withRequestLocale } from './server-locale.mjs';
 import { filterSearch, beginSearch } from './search.mjs';
 import { createConversationStats, isSafeConversationId } from './conversation-stats.mjs';
 import { createSessionDetailStats } from './session-detail-stats.mjs';
@@ -115,11 +115,37 @@ function inTrash(entry) {
   return Boolean(entry?.trash && entry.trash.phase !== 'moving');
 }
 
-function readMetaStore() {
+let metaCache;
+let preferencesCache;
+
+function fileRevision(stat) {
+  return `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}`;
+}
+
+function cacheWrittenJson(file, data) {
+  try {
+    return { revision: fileRevision(statSync(file)), data };
+  } catch {
+    return undefined;
+  }
+}
+
+function copyMetaStore(store) {
+  return { ...store, conversations: Object.assign(Object.create(null), store.conversations) };
+}
+
+function readMetaStore({ writable = true } = {}) {
+  let revision;
   let raw;
   try {
+    revision = fileRevision(statSync(META_FILE));
+    if (revision === metaCache?.revision) {
+      return writable ? copyMetaStore(metaCache.data) : metaCache.data;
+    }
+    metaCache = undefined;
     raw = readFileSync(META_FILE, 'utf8');
   } catch (err) {
+    metaCache = undefined;
     if (err.code === 'ENOENT') return { conversations: Object.create(null) };
     throw new Error(t('metaRead'), { cause: err });
   }
@@ -139,7 +165,9 @@ function readMetaStore() {
         throw new Error(t('metaInvalidEntry'));
       }
     }
-    return { ...store, conversations: Object.assign(Object.create(null), store.conversations) };
+    const data = copyMetaStore(store);
+    metaCache = { revision, data };
+    return writable ? copyMetaStore(data) : data;
   } catch (err) {
     throw new Error(t('metaInvalid'), { cause: err });
   }
@@ -147,7 +175,7 @@ function readMetaStore() {
 
 function readMetaForDisplay() {
   try {
-    return { store: readMetaStore(), warnings: [] };
+    return { store: readMetaStore({ writable: false }), warnings: [] };
   } catch (err) {
     return { store: { conversations: Object.create(null) }, warnings: [err.message] };
   }
@@ -177,6 +205,7 @@ function writeSidecarJson(file, store) {
 function writeMetaStore(store) {
   try {
     writeSidecarJson(META_FILE, store);
+    metaCache = cacheWrittenJson(META_FILE, copyMetaStore(store));
   } catch (err) {
     throw new Error(t('metaWrite'), { cause: err });
   }
@@ -205,10 +234,15 @@ function validExportPath(value) {
 }
 
 function readPreferences() {
+  let revision;
   let raw;
   try {
+    revision = fileRevision(statSync(PREFERENCES_FILE));
+    if (revision === preferencesCache?.revision) return preferencesCache.data;
+    preferencesCache = undefined;
     raw = readFileSync(PREFERENCES_FILE, 'utf8');
   } catch (err) {
+    preferencesCache = undefined;
     if (err.code === 'ENOENT') return {};
     throw new Error(t('preferencesRead'), { cause: err });
   }
@@ -229,6 +263,7 @@ function readPreferences() {
       ROLE_NAME_FIELDS.some(field => normalizeRoleDisplayName(store[field]) === null)) {
     throw new Error(t('preferencesInvalid'));
   }
+  preferencesCache = { revision, data: store };
   return store;
 }
 
@@ -258,10 +293,16 @@ function summarizeTrash(retention, now = Date.now()) {
   };
 }
 
+let projectMapCache;
+
 function loadProjectMap() {
   const byId = new Map();
   const byUri = new Map();
+  const map = { byId, byUri };
   try {
+    const revision = fileRevision(statSync(PROJECTS_DIR));
+    const now = Date.now();
+    if (revision === projectMapCache?.revision && now < projectMapCache.expiresAt) return projectMapCache.map;
     for (const file of readdirSync(PROJECTS_DIR)) {
       if (!file.endsWith('.json')) continue;
       try {
@@ -282,8 +323,11 @@ function loadProjectMap() {
         }
       } catch {}
     }
-  } catch {}
-  return { byId, byUri };
+    projectMapCache = { revision, map, expiresAt: now + 30_000 };
+  } catch {
+    projectMapCache = undefined;
+  }
+  return map;
 }
 
 function normalizeWorkspaceUri(uri) {
@@ -356,21 +400,52 @@ function stripUserPromptWrappers(raw) {
   return text.trim();
 }
 
+let summaryDb;
+let summaryDbIdleTimer;
+
+export function closeSummaryDb() {
+  clearTimeout(summaryDbIdleTimer);
+  const previous = summaryDb;
+  summaryDb = undefined;
+  previous?.db.close();
+}
+
 function openReadOnlyDb() {
-  if (!existsSync(SUMMARIES_DB)) return null;
-  return new DatabaseSync(SUMMARIES_DB, { readOnly: true });
+  let stat;
+  try {
+    stat = statSync(SUMMARIES_DB);
+  } catch (err) {
+    closeSummaryDb();
+    if (err.code === 'ENOENT') return null;
+    throw err;
+  }
+  const identity = `${stat.dev}:${stat.ino}:${stat.birthtimeMs}`;
+  if (summaryDb?.identity !== identity) {
+    closeSummaryDb();
+    summaryDb = { db: new DatabaseSync(SUMMARIES_DB, { readOnly: true }), identity };
+  }
+  if (process.platform === 'win32') {
+    // A Windows read handle prevents the host from replacing the DB while held.
+    clearTimeout(summaryDbIdleTimer);
+    summaryDbIdleTimer = setTimeout(closeSummaryDb, 100).unref();
+  }
+  return summaryDb;
 }
 
 // Read step_count and workspace fallback from read-only SQLite summary index
 function loadDbStatsMap(id) {
   const map = new Map();
-  let db;
   try {
-    db = openReadOnlyDb();
-    if (!db) return map;
-    const columns = db.prepare('PRAGMA table_info(conversation_summaries)').all();
-    const groupColumn = columns.some(column => column.name === 'group_id') ? ', group_id' : '';
-    const sql = 'SELECT conversation_id, step_count, workspace_uris, preview' + groupColumn + ' FROM conversation_summaries';
+    const index = openReadOnlyDb();
+    if (!index) return map;
+    const { db } = index;
+    const { schema_version: schemaVersion } = db.prepare('PRAGMA schema_version').get();
+    if (index.schemaVersion !== schemaVersion) {
+      const columns = db.prepare('PRAGMA table_info(conversation_summaries)').all();
+      index.groupColumn = columns.some(column => column.name === 'group_id') ? ', group_id' : '';
+      index.schemaVersion = schemaVersion;
+    }
+    const sql = 'SELECT conversation_id, step_count, workspace_uris, preview' + index.groupColumn + ' FROM conversation_summaries';
     const rows = id === undefined ? db.prepare(sql).iterate() : db.prepare(sql + ' WHERE conversation_id = ?').iterate(id);
     for (const r of rows) {
       map.set(r.conversation_id, {
@@ -380,8 +455,8 @@ function loadDbStatsMap(id) {
         preview: (r.preview || '').trim(),
       });
     }
-  } catch {} finally {
-    db?.close();
+  } catch {
+    closeSummaryDb();
   }
   return map;
 }
@@ -400,7 +475,7 @@ function sameTags(left, right) {
   return left.length === right.length && left.every(tag => right.includes(tag));
 }
 
-function conversationItem(c, projectMap, dbInfo, localMeta, nowMs, trashRetentionMs) {
+function conversationItem(c, projectMap, dbInfo, localMeta, nowMs, trashRetentionMs, trans) {
   const md = c.metadata || {};
   const ann = c.annotations || {};
   const st = c.state || {};
@@ -420,17 +495,17 @@ function conversationItem(c, projectMap, dbInfo, localMeta, nowMs, trashRetentio
     : null;
   return {
     id: c.id,
-    title: (ann.title || st.summary || dbInfo.preview || t('untitled')).trim(),
+    title: (ann.title || st.summary || dbInfo.preview || trans('untitled')).trim(),
     summary: (st.summary || dbInfo.preview || '').trim(),
     stepCount: dbInfo.stepCount || 0,
     createTime: md.createTime || '',
     ...status,
     project: projectName || UNASSIGNED_PROJECT,
-    projectLabel: projectName || t('unassignedProject'),
+    projectLabel: projectName || trans('unassignedProject'),
     projectId, projectKey,
     projectCreatedAtMs: knownProject?.createdAtMs ?? null,
     groupId, groupKey: groupId ? 'group:' + groupId : 'ungrouped',
-    groupLabel: groupId || t('ungrouped'),
+    groupLabel: groupId || trans('ungrouped'),
     tags: localTags ?? nativeTags,
     nativeTags, localTags,
     tagConflict: localTags !== null && !sameTags(localTags, nativeTags),
@@ -448,8 +523,9 @@ async function loadConversationData(id) {
   const { store, warnings } = readMetaForDisplay();
   const nowMs = Date.now();
   const trashRetentionMs = getTrashRetentionMs();
-  const items = nativeList.map(c => conversationItem(c, projectMap, dbStats.get(c.id) || {}, store.conversations[c.id] || {}, nowMs, trashRetentionMs));
-  return { items, warnings };
+  const trans = createTranslator();
+  const items = nativeList.map(c => conversationItem(c, projectMap, dbStats.get(c.id) || {}, store.conversations[c.id] || {}, nowMs, trashRetentionMs, trans));
+  return { items, warnings, savedTags: getSavedTags(store) };
 }
 
 // A client passes its snapshot token between pages. Legacy unpaged calls always load fresh data.
@@ -465,9 +541,9 @@ async function loadSnapshot(data, paged) {
   const prior = snapshots.get(data.snapshotId);
   if (paged && !data.refresh && prior?.locale === locale) return prior;
   const generation = snapshotGeneration;
-  const { items, warnings } = await loadConversationData();
+  const { items, warnings, savedTags } = await loadConversationData();
   const visible = items.filter(c => !c.isSubagent);
-  const snapshot = { id: randomUUID(), locale, items: visible, ids: new Set(visible.map(c => c.id)), warnings, results: new Map() };
+  const snapshot = { id: randomUUID(), locale, items: visible, ids: new Set(visible.map(c => c.id)), warnings, savedTags, results: new Map() };
   if (paged && generation === snapshotGeneration) {
     snapshots.set(snapshot.id, snapshot);
     if (snapshots.size > 6) snapshots.delete(snapshots.keys().next().value);
@@ -560,10 +636,10 @@ function mergeTranscripts(full, compact) {
 
 function loadFtsPreview(conversationId, warnings) {
   const messages = [];
-  let db;
   try {
-    db = openReadOnlyDb();
-    if (db) {
+    const index = openReadOnlyDb();
+    if (index) {
+      const { db } = index;
       const chunks = db.prepare(`
         SELECT chunk_index, user_body, agent_body
         FROM conversations_fts
@@ -578,9 +654,8 @@ function loadFtsPreview(conversationId, warnings) {
       }
     }
   } catch {
+    closeSummaryDb();
     warnings.push(t('ftsUnreadable'));
-  } finally {
-    db?.close();
   }
   warnings.push(t(messages.length ? 'ftsOnly' : 'transcriptMissing'));
   return { source: messages.length ? 'fts' : 'none', messages };
@@ -795,7 +870,10 @@ registerApi('/api/preferences', serializeMutation(async data => {
   } else if (writesExport) {
     delete next.exportDir;
   }
-  try { writeSidecarJson(PREFERENCES_FILE, next); }
+  try {
+    writeSidecarJson(PREFERENCES_FILE, next);
+    preferencesCache = cacheWrittenJson(PREFERENCES_FILE, next);
+  }
   catch (err) { throw new Error(t('preferencesWrite'), { cause: err }); }
 
   invalidateTrashViews();
@@ -941,7 +1019,7 @@ registerApi('/api/conversations', async (data) => {
       if (!projectLabels.has(c.project) || c.project === c.projectLabel) projectLabels.set(c.project, c.projectLabel);
     }
     for (const c of scope) for (const value of c.tags) tags.add(value);
-    if (tab !== 'trash') for (const value of getSavedTags(readMetaForDisplay().store)) tags.add(value);
+    if (tab !== 'trash') for (const value of snapshot.savedTags) tags.add(value);
     const bounds = timePreset ? timePresetBounds(timePreset, now) : null;
     let filtered = (tab === 'stale' ? stale : scope).filter(c =>
       (tab !== 'archived' || c.archived) && (tab !== 'active' || !c.archived) && (tab !== 'starred' || c.starred) &&
@@ -1076,7 +1154,7 @@ async function getNativeConversation(id) {
 
 async function updateNativeAnnotations(id, annotations) {
   const reply = await callConversationService('UpdateConversation', { conversationId: id, annotations });
-  if (!Object.hasOwn(annotations, 'archived')) return;
+  if (!Object.hasOwn(annotations, 'archived')) return reply;
 
   const repliedAnnotations = (reply.conversation ?? reply).annotations;
   const hasArchiveState = isRecord(repliedAnnotations) && Object.hasOwn(repliedAnnotations, 'archived') &&
@@ -1085,6 +1163,7 @@ async function updateNativeAnnotations(id, annotations) {
   if (getKnownArchiveState(updated) !== annotations.archived) {
     throw new Error(t('unexpectedArchiveState'));
   }
+  return reply;
 }
 
 function requireIdle(status, operation) {
@@ -1163,6 +1242,19 @@ async function verifiedNativeTags(id) {
   return verifyConversationTags(await getNativeConversation(id), id);
 }
 
+async function verifyTagUpdate(id, expected, reply) {
+  const conversation = reply?.conversation ?? reply;
+  if (Array.isArray(conversation?.annotations?.tags) && isRecord(conversation.metadata)) {
+    try {
+      const tags = verifyConversationTags(conversation, id);
+      if (sameTags(normalizeTags(conversation.annotations.tags), expected) && sameTags(tags, expected)) return tags;
+    } catch {
+      // A sparse or malformed update response still gets the normal readback.
+    }
+  }
+  return verifiedNativeTags(id);
+}
+
 function getSavedTags(store) {
   return normalizeTags(Array.isArray(store?.savedTags) ? store.savedTags : []);
 }
@@ -1208,8 +1300,7 @@ function tagInventory(items, savedTags = []) {
 
 registerApi('/api/tags', async data => {
   const snapshot = await loadSnapshot(data, true);
-  const savedTags = getSavedTags(readMetaForDisplay().store);
-  return { snapshotId: snapshot.id, ...tagInventory(snapshot.items, savedTags), warnings: snapshot.warnings };
+  return { snapshotId: snapshot.id, ...tagInventory(snapshot.items, snapshot.savedTags), warnings: snapshot.warnings };
 });
 
 function tagLabel(value) {
@@ -1260,13 +1351,14 @@ async function relocateTag(oldTag, newTag) {
       const next = normalizeTags(nativeTags.map(tag => tag === oldTag ? newTag : tag));
       if (next.length > 20) throw new Error(t('tagLimitExceeded'));
       let updateError;
+      let reply;
       try {
-        await updateNativeAnnotations(id, { tags: next });
+        reply = await updateNativeAnnotations(id, { tags: next });
       } catch (err) {
         updateError = err;
       }
       try {
-        if (!sameTags(await verifiedNativeTags(id), next)) throw updateError ?? new Error(t('unconfirmedTags'));
+        if (!sameTags(await verifyTagUpdate(id, next, reply), next)) throw updateError ?? new Error(t('unconfirmedTags'));
         removeSynchronizedTagOverride(store, id, previous);
       } finally {
         invalidateSnapshots();
@@ -1337,11 +1429,13 @@ registerApi('/api/meta/update', serializeMutation(async (data) => {
   }
   const managesTags = Array.isArray(data.tags) || resolution !== undefined;
   const writesNote = typeof data.note === 'string';
-  const { store, warnings } = managesTags || writesNote ? { store: readMetaStore(), warnings: [] } : readMetaForDisplay();
+  const needsWritableStore = managesTags || writesNote;
+  const { store, warnings } = needsWritableStore ? { store: readMetaStore(), warnings: [] } : readMetaForDisplay();
   const prev = store.conversations[id] || {};
   const next = { ...prev };
   const nativeAnn = {};
   let nativeTags;
+  let updateReply;
   if (typeof data.title === 'string' && data.title.trim()) nativeAnn.title = data.title.trim().slice(0, 160);
   if (typeof data.starred === 'boolean') nativeAnn.starred = data.starred;
   if (typeof data.pinned === 'boolean') nativeAnn.pinned = data.pinned;
@@ -1373,14 +1467,14 @@ registerApi('/api/meta/update', serializeMutation(async (data) => {
   }
   if (Object.keys(nativeAnn).length) {
     try {
-      await updateNativeAnnotations(id, nativeAnn);
+      updateReply = await updateNativeAnnotations(id, nativeAnn);
     } finally {
       invalidateSnapshots();
     }
     if (Object.hasOwn(nativeAnn, 'archived')) invalidateCount();
   }
   if (Object.hasOwn(nativeAnn, 'tags')) {
-    nativeTags = await verifiedNativeTags(id);
+    nativeTags = await verifyTagUpdate(id, nativeAnn.tags, updateReply);
     if (!sameTags(nativeTags, nativeAnn.tags)) throw new Error(t('unconfirmedTags'));
   }
   if (managesTags) delete next.tags;
@@ -1389,9 +1483,10 @@ registerApi('/api/meta/update', serializeMutation(async (data) => {
     if (!next.note) delete next.note;
   }
   if (JSON.stringify(next) !== JSON.stringify(prev)) {
-    if (Object.keys(next).length) store.conversations[id] = next;
-    else delete store.conversations[id];
-    writeMetaStore(store);
+    const writable = needsWritableStore ? store : copyMetaStore(store);
+    if (Object.keys(next).length) writable.conversations[id] = next;
+    else delete writable.conversations[id];
+    writeMetaStore(writable);
     invalidateSnapshots();
   }
   return {
@@ -1621,7 +1716,7 @@ registerApi('/api/sweep-trash', async data => {
 });
 
 function scheduleTrashSweep() {
-  sweepTrash()
+  runWithLocale(getSidebarLanguage(), async () => sweepTrash())
     .catch(err => console.warn('[archive-manager] ' + err.message))
     .finally(() => setTimeout(scheduleTrashSweep, TRASH_SWEEP_INTERVAL_MS).unref());
 }
@@ -1635,21 +1730,20 @@ registerApi('/api/export', async (data) => {
   const stem = `${dateTag}_${sanitizeFilename(previewData.title)}_${sanitizeFilename(id.slice(0, 8))}`;
 
   if (data.saveToDisk) {
-    return { ok: true, ...saveMarkdownSnapshot(stem, markdown), markdown };
+    return { ok: true, ...saveMarkdownSnapshot(stem, markdown) };
   }
   return { ok: true, filename: `${stem}.md`, markdown };
 });
 
 async function openInSystemExplorer(target, isFile) {
   if (process.platform === 'win32') {
-    const psCmd = isFile
-      ? 'Start-Process -FilePath explorer.exe -ArgumentList (\'/select,"\' + $env:AGY_REVEAL_PATH + \'"\')'
-      : 'Start-Process -FilePath explorer.exe -ArgumentList (\'"\' + $env:AGY_REVEAL_PATH + \'"\')';
-    await execFileAsync('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', psCmd], {
-      env: { ...process.env, AGY_REVEAL_PATH: target },
-      windowsHide: true,
-      timeout: 15000,
-    });
+    // Explorer parses the comma as a switch separator. Quote only the path.
+    const args = [isFile ? `/select,"${target}"` : `"${target}"`];
+    try {
+      await execFileAsync('explorer.exe', args, { windowsVerbatimArguments: true, windowsHide: true, timeout: 15000 });
+    } catch (err) {
+      if (err.code !== 1) throw err;
+    }
   } else if (process.platform === 'darwin') {
     await execFileAsync('open', isFile ? ['-R', target] : [target], { timeout: 15000 });
   } else {
@@ -1765,18 +1859,21 @@ scheduleTrashSweep();
 
 if (process.env.ANTIGRAVITY_LS_ADDRESS) {
   const runBackgroundUpdateCheck = () => {
-    if ((readPreferencesOrDefault().pluginUpdateMode ?? 'manual') === 'off') return;
-    void pluginUpdater.checkForUpdate({ force: false }).catch(() => {});
+    const preferences = readPreferencesOrDefault();
+    if ((preferences.pluginUpdateMode ?? 'manual') === 'off') return;
+    void runWithLocale(preferences.language, () => pluginUpdater.checkForUpdate({ force: false })).catch(() => {});
   };
   setTimeout(runBackgroundUpdateCheck, 60_000).unref?.();
   setInterval(runBackgroundUpdateCheck, 6 * 60 * 60 * 1000).unref?.();
 }
 
 process.on('SIGTERM', async () => {
+  closeSummaryDb();
   await cleanupSidebar();
   process.exit(0);
 });
 process.on('SIGINT', async () => {
+  closeSummaryDb();
   await cleanupSidebar();
   process.exit(0);
 });

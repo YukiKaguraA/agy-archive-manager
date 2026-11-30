@@ -1,7 +1,7 @@
 {
   "name": "archive-manager",
   "displayName": "会话管理 (Session Manager)",
-  "version": "2.4.1-rc1",
+  "version": "2.4.1-rc2",
   "description": "按工作区和活跃时间浏览、检索与归档 Antigravity 会话，支持回收站、详情统计、独立标签页、自定义外观和角色名称、消息复制与 Markdown 导出，提供五语界面。 Browse, search, and archive Antigravity sessions by workspace and activity time. Includes Trash, statistics, a Tags page, customizable appearance and role names, message copy, and Markdown export. Available in five languages.",
   "author": {
     "name": "YukiKagura",

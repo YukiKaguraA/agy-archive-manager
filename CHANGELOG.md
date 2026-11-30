@@ -6,6 +6,17 @@ All notable changes to **Session Manager (`archive-manager`)** are documented he
 
 ## [Unreleased]
 
+## [2.4.1-rc2] - 2026-11-30（预发布 / Pre-release）
+
+### 变更 / Changed
+
+- 减少会话列表和预览的重复磁盘读取，复用索引连接。保存 Markdown 到磁盘时，响应只返回文件信息。
+- 编辑备注、标签或收藏时局部更新会话卡片。窗口重新获焦时按五秒间隔同步，并保留已有统计。
+- 后端识别带地区后缀的语言，统一五语的偏好设置提示。
+- Reuse cached session metadata, workspace mappings, and the summary database connection. Markdown exports saved to disk return file information only.
+- Update conversation cards in place after editing notes, tags, or favorites. Focus refreshes are limited to once every five seconds and keep cached statistics.
+- Recognize regional locale codes and standardize preferences messages across all five languages.
+
 ## [2.4.1-rc1] - 2026-11-29（预发布 / Pre-release）
 
 ### 新增 / Added

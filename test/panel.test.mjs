@@ -79,6 +79,74 @@ function deferred() {
   return { promise, resolve, reject };
 }
 
+test('focus checks a fresh snapshot at most once per five seconds and keeps equivalent cards and stats', async () => {
+  const requests = [];
+  let token = 0;
+  let note = 'Original note';
+  const { run, element, windowHandlers } = createPanel((path, body) => {
+    requests.push([path, body]);
+    if (body.projectKey) return { snapshotId: body.snapshotId, items: [{ id: 'chat', title: 'Chat', note }] };
+    return { snapshotId: String(++token), groups: [{ key: 'p', label: 'Project', total: 1 }] };
+  }, 'en', { renderCards: true });
+  await run('loadList()');
+  const card = element('listPane').children[0].children[1].children[0];
+  run("Date.now = () => 10000; cardStats.set('chat', { turnCount: 2 });");
+  await windowHandlers.focus();
+  await windowHandlers.focus();
+  assert.equal(requests.length, 4);
+  assert.equal(requests[2][1].snapshotId, null);
+  assert.equal(requests[2][1].refresh, undefined);
+  assert.equal(element('listPane').children[0].children[1].children[0], card);
+  assert.equal(run("cardStats.get('chat').turnCount"), 2);
+  note = 'Changed in host';
+  run('Date.now = () => 15000');
+  await windowHandlers.focus();
+  assert.equal(run('state.items[0].note'), note);
+});
+
+test('note, tags and star edit a rendered card in place and remove unused filters', async () => {
+  const requests = [];
+  const { run, element } = createPanel((path, body) => {
+    requests.push(path);
+    if (path === '/api/meta/update') return { meta: { note: body.note, tags: body.tags } };
+    if (path === '/api/tags') return { tags: [{ name: 'remain' }] };
+    if (body.projectKey) return { items: [{ id: 'chat', title: 'Chat', tags: ['old', 'remain'] }] };
+    return { groups: [{ key: 'p', label: 'Project', total: 1 }], counts: { starred: 0 }, allTags: ['old', 'remain'] };
+  }, 'en', { renderCards: true });
+  await run('loadList()');
+  const card = element('listPane').children[0].children[1].children[0];
+  run("cardStats.set('chat', { turnCount: 2 });");
+  await run("saveNote('chat', 'Revised')");
+  await run("saveTags('chat', ['remain'])");
+  await run("updateNativeAnnotation('chat', { starred: true }, 'starred')");
+  assert.equal(element('listPane').children[0].children[1].children[0], card);
+  assert.match(card.querySelector('.card-note').innerHTML, /Revised/);
+  assert.doesNotMatch(card.querySelector('.card-tags').innerHTML, /#old/);
+  assert.equal(card.querySelector('.js-star').textContent, '★');
+  assert.equal(element('cnt-starred').textContent, '1');
+  assert.equal(run("cardStats.get('chat').turnCount"), 2);
+  assert.equal(run("state.groupPages.get('p').items[0].note"), 'Revised');
+  assert.equal(run('state.allTags.join()'), 'remain');
+  assert.equal(requests.filter(path => path === '/api/conversations').length, 2);
+});
+
+test('preview metadata owns explicit empty values and supplies fallback only for missing fields', async () => {
+  const { run, element } = createPanel(() => ({ id: 'chat', title: 'Current', tags: [], starred: false, nativeTags: null }));
+  run("state.items = [{ id: 'chat', title: 'Old', note: 'Fallback', starred: true, tags: ['old'], nativeTags: ['old'] }];");
+  await run("openPreview('chat')");
+  assert.equal(run('state.previewData.title'), 'Current');
+  assert.equal(run('state.previewData.starred'), false);
+  assert.equal(run('state.previewData.tags.length'), 0);
+  assert.equal(run('state.previewData.nativeTags'), null);
+  assert.equal(element('noteInput').value, 'Fallback');
+});
+
+test('hidden glider does not measure its active tab', () => {
+  const { run } = createPanel(() => ({}));
+  assert.doesNotThrow(() => run(`syncGlider({ offsetParent: null, classList: {} }, {},
+    { get offsetWidth() { throw new Error('hidden tab measured'); } })`));
+});
+
 test('opening another preview clears previous data and disables the delete button', async () => {
   const response = deferred();
   const { element, run } = createPanel(() => response.promise);
@@ -1102,12 +1170,13 @@ test('card tags move below actions, search input drops inner double outline, and
 
   await run('initializePanel()');
   run("renderCard($('listPane'), { id: 'c1', title: 'Tagged', archived: false, tags: ['alpha', 'beta'] });");
-  const taggedHtml = element('listPane').children.at(-1).innerHTML;
+  const card = element('listPane').children.at(-1);
+  const taggedHtml = card.innerHTML;
   const metaIdx = taggedHtml.indexOf('class="card-meta"');
   const actionsIdx = taggedHtml.indexOf('class="card-actions"');
   const tagsIdx = taggedHtml.indexOf('class="card-tags"');
-  const tagPillIdx = taggedHtml.indexOf('#alpha');
-  assert.ok(metaIdx >= 0 && actionsIdx > metaIdx && tagsIdx > actionsIdx && tagPillIdx > tagsIdx);
+  assert.ok(metaIdx >= 0 && actionsIdx > metaIdx && tagsIdx > actionsIdx);
+  assert.match(card.querySelector('.card-tags').innerHTML, /#alpha/);
 
   await element('themeAccentPicker').handlers.click({
     target: { closest: () => ({ dataset: { accent: 'emerald' }, disabled: false }) },

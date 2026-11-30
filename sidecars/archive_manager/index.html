@@ -3285,6 +3285,7 @@
       query: '',
       surface: 'library',
       groups: [],
+      counts: {},
       openedByTab: new Map(),
       searchOpened: new Map(),
       groupPages: new Map(),
@@ -3328,6 +3329,9 @@
     let toastTimer = null;
     let toastContent;
     let listRequestId = 0;
+    let listLoading = false;
+    let metadataRevision = 0;
+    let lastFocusSyncTime = -Infinity;
     const detailStatsCache = new Map();
     let detailStatsRequestId = 0;
     let tagsRequestId = 0;
@@ -3367,7 +3371,7 @@
     }
 
     function syncGlider(track, glider, activeEl) {
-      if (!track || !glider || !track.classList) return;
+      if (!track || !glider || !track.classList || track.offsetParent === null) return;
       const w = Number(activeEl?.offsetWidth || 0);
       const h = Number(activeEl?.offsetHeight || 0);
       if (!(w > 0 && h > 0)) {
@@ -3475,19 +3479,24 @@
         .replace(/"/g, '&quot;');
     }
 
+    let highlightCache;
+
     function highlightText(htmlSafe, q) {
       const trimmed = String(q || '').trim();
       if (!trimmed) return htmlSafe;
-      const terms = state.searchMode === 'keywords'
-        ? [...new Set(trimmed.split(/\s+/u).filter(Boolean))].sort((a, b) => b.length - a.length)
-        : [trimmed];
-      if (!terms.length) return htmlSafe;
-      const pattern = terms.map((term) => term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
+      const mode = state.searchMode;
       try {
-        const re = new RegExp(`(${pattern})`, 'gi');
-        return htmlSafe.replace(/(<[^>]+>)|([^<]+)/g, (_, tag, text) => (
-          tag || text.replace(re, '<mark>$1</mark>')
-        ));
+        if (highlightCache?.query !== trimmed || highlightCache.mode !== mode) {
+          const terms = mode === 'keywords'
+            ? [...new Set(trimmed.split(/\s+/u))].sort((a, b) => b.length - a.length)
+            : [trimmed];
+          const pattern = terms.map(term => term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
+          highlightCache = { query: trimmed, mode, re: new RegExp(`(${pattern})`, 'gi') };
+        }
+        const { re } = highlightCache;
+        re.lastIndex = 0;
+        return htmlSafe.replace(/(<[^>]+>)|([^<]+)/g, (_, tag, text) =>
+          tag || text.replace(re, '<mark>$1</mark>'));
       } catch {
         return htmlSafe;
       }
@@ -3702,6 +3711,7 @@
 
     function invalidateList() {
       state.listReady = false;
+      statsSurfaceId++;
       cardStats.clear();
       pendingStats.clear();
       visibleStats.clear();
@@ -3730,32 +3740,35 @@
       };
     }
 
-    async function loadList({ refresh = false, retrySnapshot = true } = {}) {
+    async function loadList({ refresh = false, retrySnapshot = true, quiet = false } = {}) {
       if (refresh) invalidateDetailCache();
       const timeSelect = $('timePresetSelect');
       if (timeSelect) {
         timeSelect.value = state.timePreset;
         timeSelect.classList?.toggle?.('is-filtered', Boolean(state.timePreset));
       }
-      const requestId = invalidateList();
+      const requestId = quiet ? ++listRequestId : invalidateList();
+      const revision = metadataRevision;
+      listLoading = true;
       try {
         const data = await apiPost('/api/conversations', {
-          ...listOptions(), page: 1, snapshotId: refresh ? null : state.snapshotId,
+          ...listOptions(), page: 1, snapshotId: refresh || quiet ? null : state.snapshotId,
           searchClientId, searchSequence: requestId, includeMatchingIds: state.tab === 'stale',
         });
-        if (requestId !== listRequestId || data.cancelled) return false;
-        state.groups = data.groups ?? [];
-        state.groupPages.clear();
+        if (requestId !== listRequestId || data.cancelled || (quiet && revision !== metadataRevision)) return false;
+        const groups = data.groups ?? [];
+        const keepGroups = quiet && state.listReady && JSON.stringify(groups) === JSON.stringify(state.groups) &&
+          (groups.length > 0 || JSON.stringify(data.items || []) === JSON.stringify(state.items));
+        state.groups = groups;
+        if (!keepGroups) state.groupPages.clear();
         state.snapshotId = data.snapshotId ?? null;
         state.timePresetDay = data.timePresetDay ?? null;
         state.staleIds = data.matchingIds ?? (state.tab === 'stale' ? (data.items || []).map(item => item.id) : []);
-        state.items = data.items || [];
+        if (!keepGroups) state.items = data.items || [];
         showDataStatus('listWarning', (data.warnings || []).join(t('noticeSeparator')));
 
-        for (const key of ['archived', 'active', 'starred', 'stale', 'all', 'trash']) {
-          const el = $(`cnt-${key}`);
-          if (el) el.textContent = number(data.counts?.[key] ?? 0);
-        }
+        state.counts = data.counts ?? {};
+        for (const key of ['archived', 'active', 'starred', 'stale', 'all', 'trash']) paintTabCount(key);
         syncAllGliders();
 
         const groupOptions = data.groupOptions || [];
@@ -3763,29 +3776,12 @@
         $('groupSelect').hidden = !hasNativeGroups && !state.groupKey;
         fillSelect('groupSelect', 'allGroups', groupOptions, state.groupKey);
 
-        const tagSel = $('tagSelect');
-        const curTag = state.tag;
         const allTags = data.allTags || [];
         if (state.tab !== 'trash') {
           state.allTags = [...allTags];
           if (state.previewData) renderTagSuggestions();
         }
-        tagSel.innerHTML = `<option value="" data-i18n="allTags">${escapeHtml(t('allTags'))}</option>`;
-        for (const tagValue of allTags) {
-          const opt = document.createElement('option');
-          opt.value = tagValue;
-          opt.textContent = `#${tagValue}`;
-          if (tagValue === curTag) opt.selected = true;
-          tagSel.appendChild(opt);
-        }
-        if (curTag && !allTags.includes(curTag)) {
-          const fallbackOpt = document.createElement('option');
-          fallbackOpt.value = curTag;
-          fallbackOpt.textContent = `#${curTag}`;
-          fallbackOpt.selected = true;
-          tagSel.appendChild(fallbackOpt);
-        }
-        tagSel.value = curTag;
+        fillTagSelect(allTags);
 
         let initialGroup;
         if (state.groups.length && !state.query && (!state.openedByTab.has(state.tab) ||
@@ -3801,21 +3797,25 @@
         state.openTaggedGroup = false;
         state.listReady = true;
         updateBatchBar();
-        renderList();
+        if (!keepGroups) renderList();
         if (initialGroup && state.surface === 'library') {
           const toggle = workspaceNodes.get(initialGroup)?.toggle;
           if (toggle) scrollWithin($('listPane'), toggle);
         }
         const opened = state.groups.filter(group => groupIsOpen(group.key));
         // Large searches can open many workspaces. Leave capacity for input and preview requests.
-        for (let start = 0; start < opened.length && requestId === listRequestId; start += 6) {
-          const loaded = await Promise.all(opened.slice(start, start + 6)
-            .map(group => loadGroup(group.key, 1, { retrySnapshot })));
+        const groupBatchSize = 12;
+        for (let start = 0; start < opened.length && requestId === listRequestId; start += groupBatchSize) {
+          if (quiet && revision !== metadataRevision) return false;
+          const loaded = await Promise.all(opened.slice(start, start + groupBatchSize).map(group => {
+            const page = keepGroups ? state.groupPages.get(group.key)?.page ?? 1 : 1;
+            return loadGroup(group.key, page, { retrySnapshot, quiet: keepGroups, revision });
+          }));
           if (loaded.includes('resynced')) return state.listReady;
         }
         return requestId === listRequestId;
       } catch (err) {
-        if (requestId !== listRequestId) return false;
+        if (requestId !== listRequestId || quiet) return false;
         state.items = [];
         state.groups = [];
         state.groupPages.clear();
@@ -3825,7 +3825,19 @@
         updateBatchBar();
         $('listPane').innerHTML = `<div class="empty-state" role="status">${escapeHtml(t('loadFailed', err.message))}</div>`;
         return false;
+      } finally {
+        if (requestId === listRequestId) listLoading = false;
       }
+    }
+
+    function paintTabCount(key) {
+      const el = $(`cnt-${key}`);
+      if (el) el.textContent = number(state.counts[key] ?? 0);
+    }
+
+    function fillTagSelect(tags) {
+      const options = state.tag && !tags.includes(state.tag) ? [...tags, state.tag] : tags;
+      fillSelect('tagSelect', 'allTags', options.map(tag => ({ key: tag, label: `#${tag}` })), state.tag);
     }
 
     function fillSelect(id, allLabel, options, selected) {
@@ -3883,29 +3895,39 @@
       updateBatchBar();
     }
 
-    async function loadGroup(key, page = 1, { retrySnapshot = true } = {}) {
+    async function loadGroup(key, page = 1, { retrySnapshot = true, quiet = false, revision = metadataRevision } = {}) {
       if (!state.listReady || !groupIsOpen(key)) return;
       const requestId = listRequestId;
       const snapshotId = state.snapshotId;
-      const request = { page, items: [], loading: true };
+      const previous = quiet ? state.groupPages.get(key) : null;
+      const request = previous && !previous.loading && !previous.error
+        ? { ...previous } : { page, items: [], loading: true };
       state.groupPages.set(key, request);
-      syncGroupItems();
-      renderWorkspace(key);
+      if (request.loading) {
+        syncGroupItems();
+        renderWorkspace(key);
+      }
       try {
         const data = await apiPost('/api/conversations', {
           ...listOptions(), projectKey: key, page, snapshotId,
         });
         if (requestId !== listRequestId || state.groupPages.get(key) !== request) return;
+        if (quiet && revision !== metadataRevision && previous && !request.loading) return;
         const newDay = data.timePresetDay && state.timePresetDay && data.timePresetDay !== state.timePresetDay;
         if (newDay || (data.snapshotId && snapshotId && data.snapshotId !== snapshotId)) {
           if (!retrySnapshot) throw new Error(t('refreshHelp'));
-          await loadList({ refresh: true, retrySnapshot: false });
+          await loadList({ refresh: !quiet, quiet, retrySnapshot: false });
           return 'resynced';
         }
         if (data.cancelled) throw new Error(t('refreshHelp'));
-        Object.assign(request, { items: data.items ?? [], page: data.page ?? page, total: data.total });
+        const items = data.items ?? [];
+        const nextPage = data.page ?? page;
+        if (!request.loading && request.page === nextPage && request.total === data.total &&
+            JSON.stringify(request.items) === JSON.stringify(items)) return;
+        Object.assign(request, { items, page: nextPage, total: data.total });
       } catch (err) {
         if (requestId !== listRequestId || state.groupPages.get(key) !== request) return;
+        if (!request.loading) return;
         request.error = err.message;
       }
       request.loading = false;
@@ -4058,14 +4080,8 @@
           ? `<span class="pill pill-status pill-archived"><span class="status-dot"></span>${escapeHtml(t('archived'))}</span>`
           : `<span class="pill pill-status pill-active"><span class="status-dot"></span>${escapeHtml(t('active'))}</span>`;
 
-      const tagsHtml = (item.tags || [])
-        .map(tag => `<button type="button" class="pill pill-tag js-card-tag ${state.tag === tag ? 'is-active' : ''}" data-tag="${escapeHtml(tag)}" aria-pressed="${state.tag === tag}">#${escapeHtml(tag)}</button>`)
-        .join('');
       const snippetHtml = item.matchSnippet
         ? `<div class="card-snippet">${highlightText(escapeHtml(item.matchSnippet), state.query)}</div>`
-        : '';
-      const noteHtml = item.note
-        ? `<div class="card-note">📝 ${highlightText(escapeHtml(item.note), state.query)}</div>`
         : '';
 
       const stepText = Number.isFinite(item.stepCount) ? `<span>·</span><span>${escapeHtml(t('steps', item.stepCount))}</span>` : '';
@@ -4094,23 +4110,18 @@
         </div>
         <div class="card-storage"></div>
         ${trash ? `<div class="card-trash-info">${escapeHtml(formatTrashInfo(item))}</div>` : ''}
-        ${noteHtml}
+        <div class="card-note" hidden></div>
         ${snippetHtml}
         <div class="card-actions">
           <button class="btn btn-sm js-open" ${trash ? 'hidden' : ''}>${escapeHtml(t('openChat'))}</button>
           <button class="btn btn-sm btn-${archiveAction} js-toggle-archive" title="${escapeHtml(t(archiveHelp))}" ${item.isRunning && !item.archived ? 'disabled' : ''}>${escapeHtml(t(trash ? 'trashRestore' : `${archiveAction}Button`))}</button>
           ${trash ? `<button class="btn btn-sm btn-danger js-purge" ${item.isRunning ? 'disabled' : ''}>${escapeHtml(t('trashPurge'))}</button>` : ''}
         </div>
-        ${tagsHtml ? `<div class="card-tags">${tagsHtml}</div>` : ''}
+        <div class="card-tags" hidden></div>
       `;
 
-      for (const button of card.querySelectorAll('.js-card-tag')) button.addEventListener('click', event => {
-        event.stopPropagation();
-        state.tag = state.tag === button.dataset.tag ? '' : button.dataset.tag;
-        $('tagSelect').value = state.tag;
-        resetFilters();
-        loadList();
-      });
+      paintCardNote(card, item.note);
+      paintCardTags(card, item.tags);
       card.addEventListener('click', () => {
         if (state.batchMode) {
           selectItem(item, !state.checkedIds.has(item.id));
@@ -4156,6 +4167,27 @@
       return card;
     }
 
+    function paintCardNote(card, note) {
+      const node = card.querySelector('.card-note');
+      node.hidden = !note;
+      node.innerHTML = note ? `📝 ${highlightText(escapeHtml(note), state.query)}` : '';
+    }
+
+    function paintCardTags(card, tags) {
+      const node = card.querySelector('.card-tags');
+      node.hidden = !tags?.length;
+      node.innerHTML = (tags || [])
+        .map(tag => `<button type="button" class="pill pill-tag js-card-tag ${state.tag === tag ? 'is-active' : ''}" data-tag="${escapeHtml(tag)}" aria-pressed="${state.tag === tag}">#${escapeHtml(tag)}</button>`)
+        .join('');
+      for (const button of node.querySelectorAll('.js-card-tag')) button.addEventListener('click', event => {
+        event.stopPropagation();
+        state.tag = state.tag === button.dataset.tag ? '' : button.dataset.tag;
+        $('tagSelect').value = state.tag;
+        resetFilters();
+        loadList();
+      });
+    }
+
     function formatTurns(stats) {
       if (!Number.isFinite(stats?.turnCount) || stats.turnStatus === 'unavailable') return '—';
       return t(stats.turnStatus === 'partial' ? 'atLeastTurns' : 'turns', stats.turnCount);
@@ -4195,7 +4227,6 @@
       queueMicrotask(() => {
         statsQueued = false;
         if (!state.listReady || state.surface !== 'library') return;
-        const requestId = listRequestId;
         const surfaceId = statsSurfaceId;
         const snapshotId = state.snapshotId;
         const cardIds = new Set([...observedCards.values()].map(card => card.id));
@@ -4207,13 +4238,14 @@
           apiPost('/api/conversation-stats', { conversationIds, snapshotId }).then(
             data => data.stats ?? {}, () => ({}),
           ).then(stats => {
-            if (requestId !== listRequestId || surfaceId !== statsSurfaceId) return;
+            if (surfaceId !== statsSurfaceId) return;
+            const convIdSet = new Set(conversationIds);
             for (const id of conversationIds) {
               pendingStats.delete(id);
               cardStats.set(id, stats[id] ?? null);
             }
             for (const [card, { id }] of observedCards) {
-              if (conversationIds.includes(id)) paintStats(card, cardStats.get(id));
+              if (convIdSet.has(id)) paintStats(card, cardStats.get(id));
             }
           });
         }
@@ -4242,12 +4274,67 @@
       }
     }
 
+    function findListItem(convId) {
+      return state.items.find(item => item.id === convId) || (state.previewData?.id === convId ? state.previewData : null);
+    }
+
+    function listHasPendingPages() {
+      return !state.listReady || [...state.groupPages.values()].some(page => page.loading);
+    }
+
+    function applyCardMetadata(convId, patch) {
+      metadataRevision++;
+      state.snapshotId = null;
+      applyPreviewPatch(convId, patch);
+      for (const item of state.items) {
+        if (item.id === convId) Object.assign(item, patch);
+      }
+      for (const { items } of state.groupPages.values()) {
+        for (const item of items) {
+          if (item.id === convId) Object.assign(item, patch);
+        }
+      }
+      for (const [card, { id }] of observedCards) {
+        if (id !== convId) continue;
+        if (Object.hasOwn(patch, 'note')) paintCardNote(card, patch.note);
+        if (Object.hasOwn(patch, 'tags')) paintCardTags(card, patch.tags);
+        if (Object.hasOwn(patch, 'starred')) {
+          const star = card.querySelector('.js-star');
+          const label = t(patch.starred ? 'unstar' : 'star');
+          star.textContent = patch.starred ? '★' : '☆';
+          star.classList.toggle('starred', patch.starred);
+          star.setAttribute('title', label);
+          star.setAttribute('aria-label', label);
+        }
+      }
+    }
+
     async function updateNativeAnnotation(convId, patch, successMsg) {
       try {
         await apiPost('/api/meta/update', { conversationId: convId, ...patch });
-        applyPreviewPatch(convId, patch);
+        const previous = findListItem(convId);
+        const starChanged = Object.hasOwn(patch, 'starred') && previous && Boolean(previous.starred) !== patch.starred;
+        const reload = listHasPendingPages() || !previous || !Object.hasOwn(patch, 'starred') ||
+          state.tab === 'starred' || state.tab === 'stale';
+        if (reload) {
+          metadataRevision++;
+          state.snapshotId = null;
+          applyPreviewPatch(convId, patch);
+        } else {
+          if (starChanged && previous.trashedAt == null) {
+            const delta = patch.starred ? 1 : -1;
+            state.counts.starred = Math.max(0, (state.counts.starred ?? 0) + delta);
+            paintTabCount('starred');
+            if (!previous.archived && !previous.pinned && !previous.isSubagent &&
+                previous.runState === 'RUN_STATE_IDLE' && previous.idleDays >= state.staleDays) {
+              state.counts.stale = Math.max(0, (state.counts.stale ?? 0) - delta);
+              paintTabCount('stale');
+            }
+          }
+          applyCardMetadata(convId, patch);
+        }
         if (successMsg) showToast(successMsg);
-        await loadList();
+        if (reload) await loadList();
       } catch (err) {
         showToast(() => t('updateFailed', err.message));
       }
@@ -4363,9 +4450,9 @@
         if (requestId !== previewRequestId) return;
         if (data.id !== convId) throw new Error(t('previewMismatch'));
         const item = state.items.find(item => item.id === convId);
-        state.previewData = Object.assign({}, item, data, previewOverrides);
+        state.previewData = { ...item, ...data, ...previewOverrides };
         if (!previous) $('tagInput').value = '';
-        if (!previous || $('noteInput').value === (previous.note || '')) $('noteInput').value = data.note || '';
+        if (!previous || $('noteInput').value === (previous.note || '')) $('noteInput').value = state.previewData.note || '';
         setPreviewControlsReady(true);
         if (state.previewData.tagConflict) setMetaEditorExpanded(true);
         const currentMessages = state.previewData.messages;
@@ -4645,9 +4732,25 @@
     async function saveTags(convId, tags, tagResolution) {
       try {
         const res = await apiPost('/api/meta/update', { conversationId: convId, tags, tagResolution });
-        if (Array.isArray(res.meta?.tags) && res.meta.tags.length) mergeKnownTags(res.meta.tags);
-        applyPreviewPatch(convId, { tags: res.meta.tags, nativeTags: res.meta.nativeTags, tagConflict: res.meta.tagConflict });
-        await loadList();
+        const previous = findListItem(convId);
+        const removed = previous?.tags?.some(tag => !res.meta.tags.includes(tag));
+        const changesFilter = state.tag && previous?.tags?.includes(state.tag) !== res.meta.tags.includes(state.tag);
+        applyCardMetadata(convId, { tags: res.meta.tags, nativeTags: res.meta.nativeTags, localTags: null, tagConflict: res.meta.tagConflict });
+        if (changesFilter || state.query || listHasPendingPages()) {
+          await loadList();
+          return;
+        }
+        mergeKnownTags(res.meta.tags);
+        fillTagSelect(state.allTags);
+        if (removed || !previous) {
+          const revision = metadataRevision;
+          const requestId = listRequestId;
+          const inventory = await apiPost('/api/tags').catch(() => null);
+          if (inventory && requestId === listRequestId && revision === metadataRevision && state.tab !== 'trash') {
+            mergeKnownTags(inventory.tags.map(({ name }) => name), { replace: true });
+            fillTagSelect(state.allTags);
+          }
+        }
       } catch (err) {
         showToast(() => t('tagsFailed', err.message));
         if (state.selectedId === convId) await openPreview(convId, { refreshLocale: true });
@@ -4658,8 +4761,8 @@
     async function saveNote(convId, note) {
       try {
         const res = await apiPost('/api/meta/update', { conversationId: convId, note });
-        applyPreviewPatch(convId, { note: res.meta.note || '' });
-        await loadList();
+        applyCardMetadata(convId, { note: res.meta.note || '' });
+        if (state.query || listHasPendingPages()) await loadList();
       } catch (err) {
         showToast(() => t('noteFailed', err.message));
       }
@@ -6084,7 +6187,10 @@
     initializePanel();
     window.addEventListener('resize', syncAllGliders);
     window.addEventListener('focus', () => {
-      if (!$('languageSelect').disabled && state.surface === 'library') loadList({ refresh: true });
+      const now = Date.now();
+      if (now - lastFocusSyncTime < 5000 || $('languageSelect').disabled || state.surface !== 'library' || listLoading) return;
+      lastFocusSyncTime = now;
+      return loadList({ quiet: true });
     });
   </script>
 </body>

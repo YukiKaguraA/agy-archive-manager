@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -102,6 +102,7 @@ const server = await import('../sidecars/archive_manager/server.mjs');
 hooks.deregister();
 
 beforeEach(() => {
+  server.closeSummaryDb();
   conversations = new Map();
   requests = [];
   failures = new Set();
@@ -120,6 +121,7 @@ beforeEach(() => {
 });
 
 after(() => {
+  server.closeSummaryDb();
   globalThis.fetch = originalFetch;
   delete globalThis[testBindings];
   rmSync(home, { force: true, recursive: true });
@@ -491,6 +493,9 @@ test('preferences merge export path, language and retention without cleaning unt
   assert.deepEqual(mutationIds('DeleteConversation'), []);
   const exported = await call('export', { conversationId: 'due', saveToDisk: true });
   assert.equal(dirname(exported.savedPath), dir);
+  assert.deepEqual(Object.keys(exported).sort(), ['filename', 'ok', 'savedPath']);
+  assert.equal(readFileSync(exported.savedPath, 'utf8'),
+    (await call('export', { conversationId: 'due' })).markdown);
   assert.equal((await call('reveal-file', {})).path, dir);
   await assert.rejects(call('sweep-trash', { maxExpiredCount: 0 }));
   await assert.rejects(call('sweep-trash', { expectedRetentionDays: 7 }));
@@ -512,6 +517,14 @@ test('log paths come from validated IDs and prefer the raw logs directory', asyn
     await assert.rejects(call('reveal-logs', { conversationId: id }));
   }
   assert.equal(explorerCalls.length, 2);
+  if (process.platform === 'win32') {
+    const file = join(logs, 'name, with spaces.md');
+    writeFileSync(file, 'test');
+    await call('reveal-file', { path: file, isFile: true });
+    assert.equal(explorerCalls.at(-1).file, 'explorer.exe');
+    assert.deepEqual(explorerCalls.at(-1).args, [`/select,"${file}"`]);
+    assert.equal(explorerCalls.at(-1).options.windowsVerbatimArguments, true);
+  }
 });
 
 test('the Windows folder picker distinguishes cancellation and a Unicode path without writing preferences', {
@@ -567,7 +580,7 @@ test('language preference persists in a separate file and rejects unsupported va
 test('invalid preference data stays on disk until a valid language is saved', async () => {
   const invalid = '{"language":"invalid"}';
   writeFileSync(preferencesFile, invalid);
-  await assert.rejects(call('preferences', { locale: 'en' }), /Invalid language preferences.*preferences\.json/);
+  await assert.rejects(call('preferences', { locale: 'en' }), /Invalid format in the preferences file preferences\.json/);
   assert.equal(readFileSync(preferencesFile, 'utf8'), invalid);
   assert.equal((await call('preferences', { language: 'en' })).language, 'en');
   assert.equal((await call('preferences', {})).language, 'en');
@@ -901,7 +914,7 @@ test('role name input rejects controls and invalid types or lengths without chan
   }
   const corrupt = '{"language":"ja","assistantDisplayName":false}';
   writeFileSync(preferencesFile, corrupt);
-  await assert.rejects(call('preferences', { locale: 'en' }), /Invalid language preferences/);
+  await assert.rejects(call('preferences', { locale: 'en' }), /Invalid format in the preferences file/);
   assert.equal(readFileSync(preferencesFile, 'utf8'), corrupt);
 });
 
@@ -1054,10 +1067,10 @@ test('Markdown exports translate labels and warnings in four languages while pre
       '**タグ**: #测试标签', '**メモ**: 用户备注', '**警告**: 内容は簡略ログ', '## 👤 ユーザー', '## 🤖 アシスタント']],
     [english, ['**Conversation ID**:', '## 👤 User', '## 🤖 Assistant']],
   ]) {
+    const markdown = readFileSync(result.savedPath, 'utf8');
     for (const phrase of ['# 保留标题', prompt, replyText, ...phrases]) {
-      assert.ok(result.markdown.includes(phrase), phrase);
+      assert.ok(markdown.includes(phrase), phrase);
     }
-    assert.equal(readFileSync(result.savedPath, 'utf8'), result.markdown);
   }
   assert.equal(new Set([chinese, english, traditional, japanese].map(result => result.filename)).size, 4);
   for (const phrase of [
@@ -1067,11 +1080,9 @@ test('Markdown exports translate labels and warnings in four languages while pre
     '**Warning**: Could not parse 1 line in transcript.jsonl. The transcript may be incomplete',
     '# 保留标题', '## 👤 User', '保留用户消息', '## 🤖 Assistant', '保留助手回答',
   ]) {
-    assert.ok(english.markdown.includes(phrase), phrase);
+    assert.ok(readFileSync(english.savedPath, 'utf8').includes(phrase), phrase);
   }
   assert.notEqual(english.filename, chinese.filename);
-  assert.equal(readFileSync(chinese.savedPath, 'utf8'), chinese.markdown);
-  assert.equal(readFileSync(english.savedPath, 'utf8'), english.markdown);
 });
 
 test('same-day exports use exclusive filenames and preserve successive snapshots', async () => {
@@ -1086,10 +1097,8 @@ test('same-day exports use exclusive filenames and preserve successive snapshots
   ]);
 
   assert.equal(new Set([first.filename, second.filename, third.filename]).size, 3);
-  assert.equal(readFileSync(first.savedPath, 'utf8'), first.markdown);
-  assert.equal(readFileSync(second.savedPath, 'utf8'), second.markdown);
-  assert.ok(first.markdown.includes('Earlier content'));
-  assert.ok(second.markdown.includes('Later content'));
+  assert.match(readFileSync(first.savedPath, 'utf8'), /Earlier content/);
+  assert.match(readFileSync(second.savedPath, 'utf8'), /Later content/);
 });
 
 test('snapshot pages reuse native listing, deterministic ties and full filtered stale IDs', async () => {
@@ -1328,6 +1337,72 @@ test('accept host tags rejects sparse and malformed readbacks without dropping a
     getReply = () => Response.json(reply);
     await assert.rejects(call('meta/update',{conversationId:'unsafe-tag',tagResolution:'native'}));
     assert.equal(readFileSync(metaFile,'utf8'),store);
+  }
+});
+
+test('exact complete native tag echo skips readback and sparse replies fall back', async () => {
+  addConversation('echo');
+  await call('meta/update', { conversationId: 'echo', tags: ['one'] });
+  assert.deepEqual(mutationIds('GetConversation'), []);
+  sparseUpdates.add('echo');
+  await call('meta/update', { conversationId: 'echo', tags: ['two'] });
+  assert.deepEqual(mutationIds('GetConversation'), ['echo']);
+  sparseUpdates.clear();
+  conversations.get('echo').metadata.tags = ['legacy'];
+  await assert.rejects(call('meta/update', { conversationId: 'echo', tags: [] }));
+  assert.deepEqual(mutationIds('GetConversation'), ['echo', 'echo']);
+});
+
+test('fresh snapshots observe replaced metadata and keep saved tags consistent with their snapshot', async () => {
+  addConversation('cached');
+  const stamp = new Date(2026, 0, 1);
+  function replace(file, data) {
+    const replacement = file + '.replacement';
+    writeFileSync(replacement, JSON.stringify(data));
+    utimesSync(replacement, stamp, stamp);
+    renameSync(replacement, file);
+  }
+  replace(metaFile, { conversations: { cached: { note: 'first' } }, savedTags: ['old'] });
+  replace(preferencesFile, { language: 'en' });
+  const first = await call('conversations', { tab: 'all', pageSize: 50 });
+  assert.equal(first.items[0].note, 'first');
+  assert.equal((await call('preferences', {})).language, 'en');
+
+  replace(metaFile, { conversations: { cached: { note: 'later' } }, savedTags: ['new'] });
+  replace(preferencesFile, { language: 'ko' });
+  assert.deepEqual((await call('tags', { snapshotId: first.snapshotId })).tags.map(tag => tag.name), ['old']);
+  const latest = await call('conversations', { tab: 'all', pageSize: 50 });
+  assert.equal(latest.items[0].note, 'later');
+  assert.deepEqual(latest.allTags, ['new']);
+  assert.equal((await call('preferences', {})).language, 'ko');
+
+  await call('meta/update', { conversationId: 'cached', note: 'saved' });
+  assert.equal((await call('conversations', { tab: 'all', pageSize: 50 })).items[0].note, 'saved');
+  assert.equal((await call('preferences', { language: 'ja' })).language, 'ja');
+  assert.equal((await call('preferences', {})).language, 'ja');
+});
+
+test('a reused SQLite reader observes new rows and new summary columns', async () => {
+  addConversation('index-change');
+  mkdirSync(agyDir, { recursive: true });
+  const writer = new DatabaseSync(dbFile);
+  try {
+    writer.exec(`
+      CREATE TABLE conversation_summaries(conversation_id TEXT, step_count INTEGER, workspace_uris TEXT, preview TEXT);
+      INSERT INTO conversation_summaries VALUES ('index-change', 1, '[]', '');
+    `);
+    const initial = (await call('conversations', { tab: 'all' })).items[0];
+    assert.equal(initial.stepCount, 1);
+    assert.equal(initial.groupId, '');
+    writer.exec(`
+      ALTER TABLE conversation_summaries ADD COLUMN group_id TEXT;
+      UPDATE conversation_summaries SET step_count = 4, group_id = 'new-group';
+    `);
+    const changed = (await call('conversations', { tab: 'all' })).items[0];
+    assert.equal(changed.stepCount, 4);
+    assert.equal(changed.groupId, 'new-group');
+  } finally {
+    writer.close();
   }
 });
 
