@@ -1,17 +1,53 @@
+<a id="readme-top"></a>
+
+<div align="center">
+
+<img src="logo.svg" width="96" height="96" alt="세션 관리 Logo" />
+
 # 세션 관리 · Session Manager
 
-**Google Antigravity에서 세션을 검색하고 미리 보며, 보관하거나 Markdown으로 내보낼 수 있습니다.**
+**Google Antigravity 세션을 검색하고 미리 보며, 보관하거나 Markdown으로 내보내는 관리 패널**
 
-[**简体中文**](./README.md) · [**English**](./README.en.md) · [**繁體中文**](./README.zh-TW.md) · [**日本語**](./README.ja.md) · [**한국어**](./README.ko.md)
+작업공간 탐색 · 전문 검색 · 복원 없는 미리보기 · 휴지통 · 태그 관리 · Markdown 내보내기 · 5개 언어 지원
+
+🌐 [简体中文](./README.md) · [English](./README.en.md) · [繁體中文](./README.zh-TW.md) · [日本語](./README.ja.md) · **한국어**
+
+[**📝 변경 이력**](./CHANGELOG.md) · [**📦 릴리스**](https://github.com/YukiKaguraA/agy-archive-manager/releases) · [**🐛 문제 신고**](https://github.com/YukiKaguraA/agy-archive-manager/issues)
+
+<p>
+  <a href="https://github.com/YukiKaguraA/agy-archive-manager/releases"><img src="https://img.shields.io/github/v/release/YukiKaguraA/agy-archive-manager?style=flat-square&color=3186ff&label=Release" alt="Latest Release" /></a>
+  <img src="https://img.shields.io/badge/Antigravity-%E2%89%A5%202.35.0-0f172a?style=flat-square" alt="Antigravity 2.35.0+" />
+  <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-1e293b?style=flat-square" alt="Platform" />
+  <img src="https://img.shields.io/badge/Node.js-22.13%2B%20%7C%2024%20LTS-339933?style=flat-square&logo=nodedotjs&logoColor=white" alt="Node.js 22.13+ or 24 LTS" />
+  <img src="https://img.shields.io/badge/i18n-5_languages-8b5cf6?style=flat-square" alt="简体中文 | English | 繁體中文 | 日本語 | 한국어" />
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-2563eb?style=flat-square" alt="License: MIT" /></a>
+</p>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/hero-dark.png" />
+  <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/hero-light.png" />
   <img src="docs/screenshots/hero-light.png" width="100%" alt="활성 세션을 기본으로 표시하는 세션 관리 패널" />
 </picture>
 
-Google Antigravity용 커뮤니티 플러그인입니다. 설정에서 한국어, 영어, 일본어, 중국어 간체 또는 중국어 번체를 선택할 수 있습니다. 세션 제목, 메시지, 태그, 메모는 원문으로 표시합니다.
+</div>
 
-## 사용 방법
+> **비공식 커뮤니티 프로젝트 안내 (Non-Affiliation Disclaimer)**
+>
+> Google Antigravity용 독립 오픈 소스 커뮤니티 플러그인이며 Google LLC와 제휴, 후원 또는 공식 승인 관계가 없습니다. 본문의 “Antigravity” 및 “Google” 표기는 호환성 설명을 위한 것입니다. 설정에서 한국어, 영어, 일본어, 중국어 간체 또는 중국어 번체를 선택할 수 있으며 세션 제목, 메시지, 태그, 메모는 원문으로 표시합니다.
+
+---
+
+## 🎬 기능 미리보기
+
+검색어 강조 표시, `F3` 이동, 상세 통계, 보관 및 실행 취소, 태그 관리, 언어 전환을 한눈에 확인해 보세요:
+
+<p align="center">
+  <img src="docs/screenshots/demo.webp" width="100%" alt="검색, 미리보기, 상세 통계, 보관 실행 취소 및 언어 전환 애니메이션 데모" />
+</p>
+
+---
+
+## ✨ 사용 방법
 
 상단에서 「대화 목록」, 「태그」, 「설정」을 전환합니다. 패널을 열면 「활성」 탭에서 최근에 업데이트된 작업공간이 펼쳐집니다. 각 작업공간은 한 번에 최대 50개의 세션을 불러옵니다. 세션 카드에는 사용자 턴 수, 단계 수, 파일 수와 저장 용량이 표시됩니다.
 
@@ -27,9 +63,33 @@ Google Antigravity용 커뮤니티 플러그인입니다. 설정에서 한국어
 | 태그 관리 | 태그를 만들고, 검색하고, 정렬하거나 이름을 변경하고 병합합니다. 태그로 세션을 필터링하거나 미리보기에서 기존 태그를 추가할 수 있습니다. |
 | 표시 이름과 내보내기 | 「설정 → 메시지 카드 표시 이름」에서 사용자 및 어시스턴트 이름을 지정하면 메시지 카드와 Markdown에 함께 적용됩니다. 필드를 비워 두면 현재 언어의 기본 이름을 씁니다. |
 
-<img src="docs/screenshots/preview-archived.png" width="100%" alt="보관된 세션의 검색 결과와 메시지 미리보기" />
+<p align="center">
+  <img src="docs/screenshots/preview-archived.png" width="100%" alt="보관된 세션의 검색 결과와 메시지 미리보기" />
+</p>
 
-상세 통계는 로컬 Usage Monitor 원장을 우선 사용합니다. 원장이 없거나 세션이 원장에 기록되지 않은 경우에는 사용 가능한 대화 로그 수치를 표시합니다. 원장 형식이 호환되지 않거나 파일을 읽을 수 없으면 경고를 표시합니다.
+---
+
+## 🔗 Usage Monitor 연동
+
+[**Usage & Speed Monitor**](https://github.com/yuhuan-dev/antigravity-usage-monitor)를 함께 사용하면 미리보기의 「통계」가 별도 설정 없이 로컬 토큰 원장을 **읽기 전용**으로 자동 조회합니다:
+
+| 항목 | 대화 로그만 사용 (미설치 / 미기록) | Usage Monitor 원장 연동 |
+| :--- | :---: | :---: |
+| 턴 수, 도구 호출, 파일 변경 | ✅ | ✅ |
+| 입력 / 캐시 읽기 / 출력 토큰, 캐시 적중률, 모델별 분포 | ✅ 대화 로그 값 사용 (기록 시) | ✅ 로컬 읽기 전용 원장 사용 |
+| 추론 / 응답 토큰 세부 구분 | — | ✅ |
+| 평균 토큰/초, 평균 TTFT, 최대 컨텍스트 사용량 및 비율 | — | ✅ |
+
+<p align="center">
+  <img src="docs/screenshots/preview-stats.png" width="100%" alt="상세 통계: Usage Monitor 로컬 원장의 토큰 및 모델별 사용량" />
+</p>
+
+- 통계 카드 상단에 데이터 출처(`Usage Monitor` 또는 「대화 로그」)가 표시되며, 원장에 기록되지 않은 세션과 원장 오류를 구분해 안내합니다.
+- 원장이 없거나 세션이 미기록 상태이거나 형식이 호환되지 않을 때는 오류 시에만 경고를 띄우고 대화 로그 수치로 안전하게 폴백합니다. Usage Monitor 데이터에는 절대 쓰기 작업을 하지 않습니다.
+
+> 감사 말씀: 깔끔하고 안정적인 로컬 사용량 원장 구조를 제공해 주신 [**yuhuan-dev/antigravity-usage-monitor**](https://github.com/yuhuan-dev/antigravity-usage-monitor)에 감사드립니다. 덕분에 비침습적인 방식으로 더 풍부한 세션별 토큰·속도 통계를 보여드릴 수 있게 되었습니다.
+
+---
 
 ## 🆕 v2.4.1 변경점
 
@@ -40,9 +100,30 @@ Google Antigravity용 커뮤니티 플러그인입니다. 설정에서 한국어
 
 [전체 변경 이력](./CHANGELOG.md)
 
-## 설치 및 업데이트
+---
+
+## 🚀 설치 및 업데이트
 
 Antigravity 2.35.0 이상을 지원합니다. Sidecar를 실행할 Node.js에서 `node:sqlite`를 불러올 수 있어야 합니다. Node.js 22.13 이상의 22.x LTS 또는 24 LTS를 권장합니다.
+
+### 방법 1: AI 어시스턴트로 설치 (권장)
+
+Antigravity Agent, Claude Code, Cursor 등 AI 어시스턴트를 사용하는 경우 아래 단계를 실행하도록 요청할 수 있습니다:
+
+```bash
+git clone https://github.com/YukiKaguraA/agy-archive-manager.git
+cd agy-archive-manager
+
+# 1. OS에 맞는 설치 스크립트 실행 (Windows는 .\scripts\install.ps1)
+./scripts/install.sh
+
+# 2. Sidecar 런타임의 node:sqlite 지원 여부 확인 ("function"이 출력되면 정상)
+node -e "import('node:sqlite').then(m => console.log(typeof m.DatabaseSync))"
+```
+
+이후 Antigravity의 **Customizations → Plugins**에서 **会话管理 (Session Manager)**를 활성화하도록 안내해 주세요.
+
+### 방법 2: 설치 스크립트
 
 **Windows (PowerShell)**
 
@@ -61,11 +142,11 @@ chmod +x scripts/install.sh
 ./scripts/install.sh
 ```
 
-직접 설치할 경우 `plugin.json`, `logo.svg`, `README.ko.md`를 포함한 README 5개, `CHANGELOG.md`, `LICENSE`, `docs/screenshots/`, `skills/`, `sidecars/`를 `~/.gemini/config/plugins/archive-manager/`로 복사합니다. Windows에서는 `%USERPROFILE%\.gemini\config\plugins\archive-manager\`입니다.
+로컬에서 갱신한 소스를 적용할 때도 같은 설치 스크립트를 실행합니다. 설치 후 **Customizations → Plugins**로 이동해 **会话管理 (Session Manager)**를 활성화한 뒤 오른쪽 플러그인 메뉴에서 열 수 있습니다.
 
-Antigravity에서 **Customizations → Plugins**로 이동해 **会话管理 (Session Manager)**를 활성화한 뒤 오른쪽 플러그인 메뉴에서 엽니다. 로컬에서 갱신한 소스를 적용할 때도 같은 설치 스크립트를 실행합니다.
+---
 
-## 자주 묻는 질문
+## ❓ 자주 묻는 질문
 
 **왼쪽 사이드바에 바로 가기가 표시되지 않습니다**
 
@@ -73,11 +154,7 @@ Antigravity에서 **Customizations → Plugins**로 이동해 **会话管理 (Se
 
 **패널이 열리지 않거나 SQLite 오류가 표시됩니다**
 
-Sidecar에서 사용하는 Node.js가 `node:sqlite`를 지원하는지 확인합니다. 다음 명령이 `function`을 출력하면 사용할 수 있습니다.
-
-```sh
-node -e "import('node:sqlite').then(m => console.log(typeof m.DatabaseSync))"
-```
+Sidecar에서 사용하는 Node.js가 `node:sqlite`를 지원하는지 확인합니다. 위「방법 1: AI 어시스턴트로 설치」의 확인 명령이 `function`을 출력하면 사용할 수 있습니다.
 
 **오래된 세션에서 일부 메시지만 표시됩니다**
 
@@ -91,8 +168,16 @@ Markdown은 기본적으로 `~/Documents/Antigravity-Exports`에 저장되며, �
 
 보관은 내부 `ConversationService`를 사용하고 검색과 미리보기는 SQLite 검색 색인과 로그를 읽습니다. 문제가 발생하면 Antigravity 버전과 함께 알려 주세요. [문제 신고](https://github.com/YukiKaguraA/agy-archive-manager/issues) · [Sidecar 문서](https://antigravity.google/docs/sidecars/)
 
-## 개발 및 테스트
+---
 
-저장소 루트에서 `node --test`를 실행합니다. 테스트는 모의 서비스와 임시 데이터를 사용하며, Node.js 22.15 이상의 22.x LTS 또는 24 LTS를 권장합니다. 화면을 변경했다면 `node tools/render-hero.mjs`로 밝은 테마와 어두운 테마의 스크린샷을 다시 만들 수 있습니다.
+## 🛠️ 개발 및 테스트
 
-[변경 이력](./CHANGELOG.md) · [릴리스](https://github.com/YukiKaguraA/agy-archive-manager/releases) · [MIT 라이선스](./LICENSE)
+저장소 루트에서 `node --test`를 실행합니다. 테스트는 모의 서비스와 임시 데이터를 사용하며, Node.js 22.15 이상의 22.x LTS 또는 24 LTS를 권장합니다. 화면을 변경했다면 `node tools/render-hero.mjs` 및 `node tools/render-demo.mjs`로 정적 스크린샷과 데모 애니메이션을 다시 생성할 수 있습니다.
+
+---
+
+## 📄 라이선스
+
+이 프로젝트는 [MIT License](./LICENSE)에 따라 오픈 소스로 제공됩니다.
+
+<p align="right"><a href="#readme-top">⬆ 맨 위로</a></p>

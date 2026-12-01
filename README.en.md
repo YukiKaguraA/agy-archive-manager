@@ -1,3 +1,5 @@
+<a id="readme-top"></a>
+
 <div align="center">
 
 <img src="logo.svg" width="96" height="96" alt="Session Manager Logo" />
@@ -8,7 +10,9 @@
 
 Workspace browsing · Full-text search · Preview without restoring · Trash · Tag management · Markdown export · Five interface languages
 
-[**简体中文**](./README.md) · [**English**](./README.en.md) · [**繁體中文**](./README.zh-TW.md) · [**日本語**](./README.ja.md) · [**한국어**](./README.ko.md) · [**Changelog**](./CHANGELOG.md) · [**Releases**](https://github.com/YukiKaguraA/agy-archive-manager/releases) · [**Issues**](https://github.com/YukiKaguraA/agy-archive-manager/issues)
+🌐 [简体中文](./README.md) · **English** · [繁體中文](./README.zh-TW.md) · [日本語](./README.ja.md) · [한국어](./README.ko.md)
+
+[**📝 Changelog**](./CHANGELOG.md) · [**📦 Releases**](https://github.com/YukiKaguraA/agy-archive-manager/releases) · [**🐛 Issues**](https://github.com/YukiKaguraA/agy-archive-manager/issues)
 
 <p>
   <a href="https://github.com/YukiKaguraA/agy-archive-manager/releases"><img src="https://img.shields.io/github/v/release/YukiKaguraA/agy-archive-manager?style=flat-square&color=3186ff&label=Release" alt="Latest Release" /></a>
@@ -24,8 +28,6 @@ Workspace browsing · Full-text search · Preview without restoring · Trash · 
   <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/hero-light.png" />
   <img src="docs/screenshots/hero-light.png" width="100%" alt="Session Manager panel preview" />
 </picture>
-
-<sub>Rendered from this repository's panel source by <code>tools/render-hero.mjs</code>. The light and dark versions follow your GitHub theme. All conversations shown are fictional.</sub>
 
 </div>
 
@@ -52,7 +54,15 @@ Workspace browsing · Full-text search · Preview without restoring · Trash · 
 
 ## 🖼️ Screenshots
 
-### 1. Workspace list and conversation preview
+### 1. 🎬 Quick Tour
+
+Search highlights, `F3` match jump, Statistics, archive & undo, Tags, and live language switching:
+
+<p align="center">
+  <img src="docs/screenshots/demo.webp" width="100%" alt="Animated walkthrough of search, preview, statistics, archive undo, and language switching" />
+</p>
+
+### 2. Workspace list and conversation preview
 
 In the Active view, the amber **Archive** button is always within reach. Replies taller than 450px collapse with a fade overlay and an **Expand / Collapse** toggle.
 
@@ -60,7 +70,7 @@ In the Active view, the amber **Archive** button is always within reach. Replies
   <img src="docs/screenshots/preview-main.png" width="100%" alt="Active sessions grouped by workspace with statistics on each card" />
 </p>
 
-### 2. Archived view and search highlighting
+### 3. Archived view and search highlighting
 
 Search inside the Archived view to see highlighted matches, expand the Markdown preview, and use the green **Restore** button to bring a conversation back.
 
@@ -68,7 +78,7 @@ Search inside the Archived view to see highlighted matches, expand the Markdown 
   <img src="docs/screenshots/preview-archived.png" width="100%" alt="Archived view with search highlighting and Markdown preview" />
 </p>
 
-### 3. Feature cheat sheet
+### 4. Feature cheat sheet
 
 Use the top navigation to switch between Library, Tags, and Settings.
 
@@ -88,17 +98,54 @@ Use the top navigation to switch between Library, Tags, and Settings.
 | Export | Save as `.md`, reveal the file, or open the export folder | Preview toolbar or Settings |
 | Open the panel | Left-sidebar entry (CDP) / Plugins menu / chat prompt | Several places |
 
----
-
 Workspace order follows the host when available, with unassigned sessions last. In a preview, use `F3` or `Shift+F3` to cycle through search matches and open folded messages. Use **Logs** to open the raw log folder.
-
-Switch the preview to **Statistics** to see turns, tool calls, and recorded file changes. You can reveal files that still exist. Token counts come from the local Usage Monitor ledger when available. Sessions absent from the ledger use transcript counts when available. Statistics shows a warning if the ledger is incompatible or unreadable.
 
 The Tags page shows counts by conversation status. Bulk actions skip unresolved local tag conflicts. Right-click selected text or a link to use the host's context menu.
 
+---
+
+## 🔗 Works with Usage Monitor
+
+If you also use [**Usage & Speed Monitor**](https://github.com/yuhuan-dev/antigravity-usage-monitor), the **Statistics** tab automatically reads its local token ledger **read-only** with zero configuration:
+
+| Metric | Transcript only (not installed / unrecorded) | With Usage Monitor ledger |
+| :--- | :---: | :---: |
+| Turns, tool calls, recorded file changes | ✅ | ✅ |
+| Input / cache-read / output tokens, cache hit rate, model breakdown | ✅ From transcript (when present) | ✅ From local read-only ledger |
+| Thinking vs. response token breakdown | — | ✅ |
+| Mean tokens/s, mean TTFT, peak context & ratio | — | ✅ |
+
+<p align="center">
+  <img src="docs/screenshots/preview-stats.png" width="100%" alt="Statistics tab showing Usage Monitor ledger token and model breakdown" />
+</p>
+
+- The source pill clearly indicates whether metrics come from `Usage Monitor` or `Conversation log`, and distinguishes unrecorded sessions from ledger errors.
+- If the ledger is missing, unrecorded, incompatible, or unreadable, the panel warns only on actual ledger errors and falls back cleanly to transcript counts. Session Manager never writes to Usage Monitor data.
+
+> Acknowledgements: Special thanks to [**yuhuan-dev/antigravity-usage-monitor**](https://github.com/yuhuan-dev/antigravity-usage-monitor) for maintaining a clean, reliable local usage ledger so Session Manager can display richer per-session token and speed telemetry non-invasively.
+
+---
+
 ## 🚀 Quick Start
 
-### Option 1: Install scripts (recommended for most users)
+### Option 1: Install with an AI assistant (Recommended)
+
+If you use Antigravity Agent, Claude Code, Cursor, or another AI assistant, ask it to run:
+
+```bash
+git clone https://github.com/YukiKaguraA/agy-archive-manager.git
+cd agy-archive-manager
+
+# 1. Run the install script for your OS (.\scripts\install.ps1 on Windows)
+./scripts/install.sh
+
+# 2. Check that the Sidecar runtime supports node:sqlite (should print "function")
+node -e "import('node:sqlite').then(m => console.log(typeof m.DatabaseSync))"
+```
+
+Then remind the user to enable **Session Manager (`archive-manager`)** under **Customizations → Plugins**.
+
+### Option 2: Install scripts
 
 **Windows (PowerShell):**
 
@@ -117,35 +164,7 @@ chmod +x scripts/install.sh
 ./scripts/install.sh
 ```
 
-Run the same script again to update to the latest version in your clone.
-
-### Option 2: Manual copy (developers / offline)
-
-Copy these files into `~/.gemini/config/plugins/archive-manager/` (`%USERPROFILE%\.gemini\config\plugins\archive-manager\` on Windows):
-
-- `plugin.json`, `logo.svg`, `LICENSE`
-- `README.md`, `README.en.md`, `README.zh-TW.md`, `README.ja.md`, `README.ko.md`, `CHANGELOG.md`
-- `docs/screenshots/` (images used in the READMEs)
-- `skills/`, `sidecars/`
-
-Then enable **Session Manager (`archive-manager`)** under **Customizations → Plugins**. Open it from the side panel, or ask the agent to “Open Session Manager”.
-
-### Installing with an AI assistant
-
-If you use Antigravity Agent, Claude Code, Cursor, or another AI assistant, ask it to run:
-
-```bash
-git clone https://github.com/YukiKaguraA/agy-archive-manager.git
-cd agy-archive-manager
-
-# 1. Run the install script for your OS (.\scripts\install.ps1 on Windows)
-./scripts/install.sh
-
-# 2. Check that the Sidecar runtime supports node:sqlite (should print "function")
-node -e "import('node:sqlite').then(m => console.log(typeof m.DatabaseSync))"
-```
-
-Then remind the user to enable the plugin under **Customizations → Plugins**.
+Run the same script again to update to the latest version in your clone. Then enable **Session Manager (`archive-manager`)** under **Customizations → Plugins**, open it from the side panel, or ask the agent to “Open Session Manager”.
 
 ---
 
@@ -172,7 +191,7 @@ The left-sidebar entry and archive badge rely on the Chrome DevTools Protocol (C
 <details>
 <summary><strong>The panel does not open, or I see a <code>node:sqlite</code> error.</strong></summary>
 
-The Sidecar starts with the `node` command, and that Node.js runtime must enable `node:sqlite` by default, for example Node.js 22.13+ (22.x LTS) or Node.js 24 LTS. Use the check command in “Installing with an AI assistant” above.
+The Sidecar starts with the `node` command, and that Node.js runtime must enable `node:sqlite` by default, for example Node.js 22.13+ (22.x LTS) or Node.js 24 LTS. Use the check command in “Install with an AI assistant” above.
 
 </details>
 
@@ -210,7 +229,7 @@ Exports go to `~/Documents/Antigravity-Exports` by default. Choose a folder or e
 </details>
 
 <details>
-<summary><strong>📁 Project layout, tests, and hero rendering (click to expand)</strong></summary>
+<summary><strong>📁 Project layout, tests, and image rendering (click to expand)</strong></summary>
 
 #### Project layout
 
@@ -224,7 +243,7 @@ agy-archive-manager/
 ├── LICENSE                             # MIT License
 ├── docs/
 │   ├── benchmark-v2.3.0.md             # v2.3.0 benchmark report
-│   └── screenshots/                    # Hero images and UI screenshots
+│   └── screenshots/                    # Hero images, animated tour, and UI screenshots
 ├── scripts/
 │   ├── install.ps1                     # Windows install / update script
 │   └── install.sh                      # macOS / Linux install / update script
@@ -238,11 +257,15 @@ agy-archive-manager/
 │       ├── server-locale.mjs           # Backend messages and export labels
 │       ├── search.mjs                  # Search orchestration and cancellation
 │       ├── search-worker.mjs           # FTS5 / streamed full-text worker
+│       ├── session-detail-stats.mjs    # Detail statistics and read-only Usage Monitor reader
 │       ├── sidebar_injector.mjs        # Optional left-sidebar entry (CDP)
 │       └── index.html                  # Two-pane management panel
 ├── tools/
+│   ├── lib/
+│   │   └── panel-harness.mjs           # Shared browser & mock data harness
 │   ├── benchmark-history.mjs           # 10k-chat history benchmark script
-│   └── render-hero.mjs                 # Renders the light / dark README hero
+│   ├── render-hero.mjs                 # Renders static hero & panel screenshots
+│   └── render-demo.mjs                 # Records the light animated WebP tour
 └── test/                               # Local regression tests
 ```
 
@@ -256,12 +279,13 @@ node --test
 
 The tests use mock Antigravity services and temporary conversation data.
 
-#### Re-rendering the hero images
+#### Re-rendering screenshots and animated tour
 
-After changing the panel UI, regenerate `docs/screenshots/hero-{light,dark}.png` with a local Chrome or Edge:
+After changing the panel UI, regenerate the screenshots and `demo.webp` with a local Chrome or Edge:
 
 ```sh
 node tools/render-hero.mjs
+node tools/render-demo.mjs
 # If no browser is found automatically:
 node tools/render-hero.mjs --browser "/path/to/chrome"
 ```
@@ -272,4 +296,6 @@ node tools/render-hero.mjs --browser "/path/to/chrome"
 
 ## 📄 License
 
-Licensed under the [MIT License](./LICENSE). Issues and pull requests are welcome on [GitHub](https://github.com/YukiKaguraA/agy-archive-manager).
+Licensed under the [MIT License](./LICENSE).
+
+<p align="right"><a href="#readme-top">⬆ Back to top</a></p>

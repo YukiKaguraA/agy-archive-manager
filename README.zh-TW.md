@@ -1,17 +1,53 @@
+<a id="readme-top"></a>
+
+<div align="center">
+
+<img src="logo.svg" width="96" height="96" alt="會話管理 Logo" />
+
 # 會話管理 · Session Manager
 
-**在 Google Antigravity 中搜尋、預覽、封存及匯出會話。**
+**在 Google Antigravity 中搜尋、預覽、封存及匯出會話**
 
-[**简体中文**](./README.md) · [**English**](./README.en.md) · [**繁體中文**](./README.zh-TW.md) · [**日本語**](./README.ja.md) · [**한국어**](./README.ko.md)
+工作區瀏覽 · 全文檢索 · 免恢復預覽 · 資源回收筒 · 標籤管理 · Markdown 匯出 · 五種介面語言
+
+🌐 [简体中文](./README.md) · [English](./README.en.md) · **繁體中文** · [日本語](./README.ja.md) · [한국어](./README.ko.md)
+
+[**📝 更新日誌**](./CHANGELOG.md) · [**📦 版本發布**](https://github.com/YukiKaguraA/agy-archive-manager/releases) · [**🐛 問題回報**](https://github.com/YukiKaguraA/agy-archive-manager/issues)
+
+<p>
+  <a href="https://github.com/YukiKaguraA/agy-archive-manager/releases"><img src="https://img.shields.io/github/v/release/YukiKaguraA/agy-archive-manager?style=flat-square&color=3186ff&label=Release" alt="Latest Release" /></a>
+  <img src="https://img.shields.io/badge/Antigravity-%E2%89%A5%202.35.0-0f172a?style=flat-square" alt="Antigravity 2.35.0+" />
+  <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-1e293b?style=flat-square" alt="Platform" />
+  <img src="https://img.shields.io/badge/Node.js-22.13%2B%20%7C%2024%20LTS-339933?style=flat-square&logo=nodedotjs&logoColor=white" alt="Node.js 22.13+ or 24 LTS" />
+  <img src="https://img.shields.io/badge/i18n-5_languages-8b5cf6?style=flat-square" alt="简体中文 | English | 繁體中文 | 日本語 | 한국어" />
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-2563eb?style=flat-square" alt="License: MIT" /></a>
+</p>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/hero-dark.png" />
+  <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/hero-light.png" />
   <img src="docs/screenshots/hero-light.png" width="100%" alt="會話管理面板預覽，預設顯示活躍會話" />
 </picture>
 
-這是獨立社群外掛。Google Antigravity 用於說明相容性。面板支援簡體中文、English、繁體中文、日本語和한국어，並會記住所選語言。會話標題、訊息、標籤及備註依原文顯示。
+</div>
 
-## 使用方式
+> **非官方社群專案聲明 (Non-Affiliation Disclaimer)**
+>
+> 這是獨立的開源社群外掛，與 Google LLC 無任何隸屬、贊助或官方背書關係；文中提及的 “Antigravity” 與 “Google” 僅用於說明相容性。面板支援簡體中文、English、繁體中文、日本語與한국어，並會記住所選語言。會話標題、訊息、標籤及備註依原文顯示。
+
+---
+
+## 🎬 功能演示
+
+一次看懂檢索反白、`F3` 跳轉、詳細統計、封存復原、標籤管理與切換語言：
+
+<p align="center">
+  <img src="docs/screenshots/demo.webp" width="100%" alt="搜尋、預覽、詳細統計、封存復原與切換語言操作演示" />
+</p>
+
+---
+
+## ✨ 使用方式
 
 從頂端切換「會話庫」、「標籤」與「設定」。「會話庫」包含活躍、已封存、收藏、全部、閒置和資源回收筒。開啟面板時預設進入「活躍」並展開最近更新的工作區，每個工作區每次最多載入 50 個會話。卡片顯示使用者輪次、步數、檔案數量與占用空間。
 
@@ -29,13 +65,35 @@
 | 自訂角色名稱 | 在「設定 → 訊息卡片角色名稱」預覽並儲存使用者與助理名稱，訊息卡片與 Markdown 匯出會同步使用。留空即可採用目前語言的預設名稱。 |
 | 整理與匯出 | 將會話置頂、收藏、重新命名或加入標籤與備註。匯出 Markdown 會附上會話資訊、內容來源、標籤及備註。 |
 
-<img src="docs/screenshots/preview-archived.png" width="100%" alt="已封存會話中的搜尋反白、訊息預覽與還原按鈕" />
+<p align="center">
+  <img src="docs/screenshots/preview-archived.png" width="100%" alt="已封存會話中的搜尋反白、訊息預覽與還原按鈕" />
+</p>
 
-工作區優先採用宿主專案順序，未歸屬會話排在最後。在預覽使用 `F3` 或 `Shift+F3` 可循環跳轉並展開命中的摺疊訊息，也可開啟原始記錄資料夾。
+工作區優先採用宿主專案順序，未歸屬會話排在最後。在預覽使用 `F3` 或 `Shift+F3` 可循環跳轉並展開命中的摺疊訊息，也可開啟原始記錄資料夾。標籤依會話狀態計數；若本機與宿主標籤不同，批次操作會略過該會話。對已選取的文字或訊息中的連結按右鍵，可使用宿主選單。
 
-預覽的「詳細統計」可查看輪次、工具呼叫及檔案變更，並定位仍存在的檔案。Token 優先使用本機 Usage Monitor 帳本。帳本缺失或會話未收錄時，會顯示可用的會話記錄數值。帳本格式不相容或無法讀取時會顯示提示。
+---
 
-標籤依會話狀態計數。若本機與宿主標籤不同，批次操作會略過該會話。對已選取的文字或訊息中的連結按右鍵，可使用宿主選單。
+## 🔗 與 Usage Monitor 聯動
+
+若同時使用 [**Usage & Speed Monitor**](https://github.com/yuhuan-dev/antigravity-usage-monitor)，預覽中的「詳細統計」會自動以**唯讀方式**讀取它在本機記錄的用量帳本，無需額外設定：
+
+| 指標 | 僅會話記錄（未安裝 / 未收錄） | 聯動 Usage Monitor 帳本 |
+| :--- | :---: | :---: |
+| 輪次、工具呼叫、檔案變更 | ✅ | ✅ |
+| 輸入 / 快取讀取 / 輸出 Token、快取命中率、依模型拆分 | ✅ 來自會話記錄（視記錄完整度） | ✅ 來自本機唯讀帳本 |
+| 思考 / 回覆 Token 細分 | — | ✅ |
+| 平均 Token/s、平均首 Token 時間（TTFT）、上下文峰值 | — | ✅ |
+
+<p align="center">
+  <img src="docs/screenshots/preview-stats.png" width="100%" alt="詳細統計：聯動 Usage Monitor 唯讀帳本的 Token 與模型用量" />
+</p>
+
+- 統計卡片會標明目前資料來源（`Usage Monitor` 或「會話記錄」），並區分「會話未收錄」與「帳本異常」。
+- 帳本缺失、未收錄、格式不相容或無法讀取時會顯示提示，並自動回退到可用的會話記錄數值；本外掛絕不寫入 Usage Monitor 的任何資料。
+
+> 致謝：感謝 [**yuhuan-dev/antigravity-usage-monitor**](https://github.com/yuhuan-dev/antigravity-usage-monitor) 提供清晰穩定的本機用量帳本格式，讓會話管理能在零侵入前提下呈現更完整的單會話用量與速度統計。
+
+---
 
 ## 🆕 v2.4.1
 
@@ -46,11 +104,32 @@
 
 [完整更新日誌](./CHANGELOG.md)
 
-## 安裝或更新
+---
+
+## 🚀 安裝或更新
 
 適用於 Antigravity 2.35.0 以上。Sidecar 需要可直接匯入 `node:sqlite` 的 Node.js，建議使用 22.13 以上的 22.x LTS 或 24 LTS。
 
-**Windows（PowerShell）**
+### 方式一：請 AI 助手代為安裝（推薦）
+
+使用 Antigravity Agent、Claude Code、Cursor 等 AI 助手時，可直接請它執行以下步驟：
+
+```bash
+git clone https://github.com/YukiKaguraA/agy-archive-manager.git
+cd agy-archive-manager
+
+# 1. 執行對應系統的安裝腳本（Windows 用 .\scripts\install.ps1）
+./scripts/install.sh
+
+# 2. 確認 Sidecar 執行階段支援 node:sqlite（應輸出 function）
+node -e "import('node:sqlite').then(m => console.log(typeof m.DatabaseSync))"
+```
+
+接著在 Antigravity 的 **Customizations → Plugins** 啟用 **会话管理 (Session Manager)**。
+
+### 方式二：使用安裝腳本
+
+**Windows（PowerShell）：**
 
 ```powershell
 git clone https://github.com/YukiKaguraA/agy-archive-manager.git
@@ -58,7 +137,7 @@ cd agy-archive-manager
 .\scripts\install.ps1
 ```
 
-**macOS / Linux**
+**macOS / Linux：**
 
 ```bash
 git clone https://github.com/YukiKaguraA/agy-archive-manager.git
@@ -67,11 +146,11 @@ chmod +x scripts/install.sh
 ./scripts/install.sh
 ```
 
-如要手動安裝，將 `plugin.json`、`logo.svg`、五份 README（含 `README.ko.md`）、`CHANGELOG.md`、`LICENSE`、`docs/screenshots/`、`skills/` 與 `sidecars/` 複製到 `~/.gemini/config/plugins/archive-manager/`。Windows 位置為 `%USERPROFILE%\.gemini\config\plugins\archive-manager\`。
+從本機原始碼更新時，重新執行同一個安裝腳本即可。啟用外掛後可從右側外掛選單開啟，或在面板的「設定」切換語言，也可在對話中請助理開啟會話管理面板。
 
-在 Antigravity 的 **Customizations → Plugins** 啟用 **会话管理 (Session Manager)**，再從右側外掛選單開啟。可在面板的「設定」切換語言，也可在對話中請助理開啟會話管理面板。從本機原始碼更新時，重新執行同一個安裝指令即可。
+---
 
-## 常見問題
+## ❓ 常見問題
 
 **左側欄沒有快捷入口**
 
@@ -79,11 +158,7 @@ chmod +x scripts/install.sh
 
 **面板無法開啟，或出現 SQLite 錯誤**
 
-確認用來啟動 Sidecar 的 Node.js 可載入 `node:sqlite`。以下指令應輸出 `function`。
-
-```sh
-node -e "import('node:sqlite').then(m => console.log(typeof m.DatabaseSync))"
-```
+確認用來啟動 Sidecar 的 Node.js 可載入 `node:sqlite`，可使用上面「請 AI 助手代為安裝」中的指令檢查（應輸出 `function`）。
 
 **部分舊會話只能看到摘要**
 
@@ -97,8 +172,16 @@ Markdown 預設匯出到 `~/Documents/Antigravity-Exports`，可在設定選取�
 
 封存使用宿主的 `ConversationService`。搜尋及預覽以唯讀方式查詢 SQLite 索引，並讀取會話轉錄。若更新後發生問題，請附上 Antigravity 版本回報。[回報問題](https://github.com/YukiKaguraA/agy-archive-manager/issues) · [Sidecar 文件](https://antigravity.google/docs/sidecars/)
 
-## 開發與驗證
+---
 
-在儲存庫根目錄執行 `node --test`，測試使用模擬服務與暫存會話。以 Node.js 22.15 以上的 22.x LTS 或 24 LTS 執行測試。更新介面後，使用 `node tools/render-hero.mjs` 產生亮色和暗色主圖。[歷史會話效能基準](https://github.com/YukiKaguraA/agy-archive-manager/blob/v2.3.0/docs/benchmark-v2.3.0.md)
+## 🛠️ 開發與驗證
 
-[更新日誌](./CHANGELOG.md) · [版本發布](https://github.com/YukiKaguraA/agy-archive-manager/releases) · [MIT 授權](./LICENSE)
+在儲存庫根目錄執行 `node --test`，測試使用模擬服務與暫存會話。以 Node.js 22.15 以上的 22.x LTS 或 24 LTS 執行測試。更新介面後，使用 `node tools/render-hero.mjs` 與 `node tools/render-demo.mjs` 產生主圖與演示動畫。[歷史會話效能基準](https://github.com/YukiKaguraA/agy-archive-manager/blob/v2.3.0/docs/benchmark-v2.3.0.md)
+
+---
+
+## 📄 開源授權
+
+本專案基於 [MIT License](./LICENSE) 開源。
+
+<p align="right"><a href="#readme-top">⬆ 回到頂部</a></p>

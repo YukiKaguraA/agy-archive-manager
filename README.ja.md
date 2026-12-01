@@ -1,17 +1,53 @@
+<a id="readme-top"></a>
+
+<div align="center">
+
+<img src="logo.svg" width="96" height="96" alt="セッション管理 Logo" />
+
 # セッション管理 · Session Manager
 
-**Google Antigravity のセッションを検索、プレビュー、アーカイブし、Markdown に書き出せます。**
+**Google Antigravity のセッションを検索、プレビュー、アーカイブし、Markdown に書き出す管理パネル**
 
-[**简体中文**](./README.md) · [**English**](./README.en.md) · [**繁體中文**](./README.zh-TW.md) · [**日本語**](./README.ja.md) · [**한국어**](./README.ko.md)
+ワークスペース表示 · 全文検索 · 復元なしプレビュー · ごみ箱 · タグ管理 · Markdown 書き出し · 5 言語対応
+
+🌐 [简体中文](./README.md) · [English](./README.en.md) · [繁體中文](./README.zh-TW.md) · **日本語** · [한국어](./README.ko.md)
+
+[**📝 変更履歴**](./CHANGELOG.md) · [**📦 リリース**](https://github.com/YukiKaguraA/agy-archive-manager/releases) · [**🐛 問題報告**](https://github.com/YukiKaguraA/agy-archive-manager/issues)
+
+<p>
+  <a href="https://github.com/YukiKaguraA/agy-archive-manager/releases"><img src="https://img.shields.io/github/v/release/YukiKaguraA/agy-archive-manager?style=flat-square&color=3186ff&label=Release" alt="Latest Release" /></a>
+  <img src="https://img.shields.io/badge/Antigravity-%E2%89%A5%202.35.0-0f172a?style=flat-square" alt="Antigravity 2.35.0+" />
+  <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-1e293b?style=flat-square" alt="Platform" />
+  <img src="https://img.shields.io/badge/Node.js-22.13%2B%20%7C%2024%20LTS-339933?style=flat-square&logo=nodedotjs&logoColor=white" alt="Node.js 22.13+ or 24 LTS" />
+  <img src="https://img.shields.io/badge/i18n-5_languages-8b5cf6?style=flat-square" alt="简体中文 | English | 繁體中文 | 日本語 | 한국어" />
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-2563eb?style=flat-square" alt="License: MIT" /></a>
+</p>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/hero-dark.png" />
+  <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/hero-light.png" />
   <img src="docs/screenshots/hero-light.png" width="100%" alt="セッション管理パネル。既定ではアクティブ一覧を表示" />
 </picture>
 
-Google Antigravity 向けの独立したコミュニティ製プラグインです。画面は簡体字中国語、英語、繁体字中国語、日本語、韓国語に対応し、選んだ言語を記憶します。セッション名、メッセージ、タグ、メモは原文のまま表示します。
+</div>
 
-## パネルの使い方
+> **非公式コミュニティプロジェクトに関する免責事項 (Non-Affiliation Disclaimer)**
+>
+> Google Antigravity 向けの独立したコミュニティ製プラグインであり、Google LLC とは提携・後援・公式承認の関係にありません。記載の「Antigravity」および「Google」は互換性説明のための表記です。画面は簡体字中国語、英語、繁体字中国語、日本語、韓国語に対応し、選んだ言語を記憶します。セッション名、メッセージ、タグ、メモは原文のまま表示します。
+
+---
+
+## 🎬 デモ
+
+検索ハイライト、`F3` ジャンプ、詳細統計、アーカイブと元に戻す、タグ管理、言語切り替えまでの一連の流れ：
+
+<p align="center">
+  <img src="docs/screenshots/demo.webp" width="100%" alt="検索・プレビュー・詳細統計・アーカイブ取り消し・言語切り替えの操作デモ" />
+</p>
+
+---
+
+## ✨ パネルの使い方
 
 上部の「会話ライブラリ」「タグ」「設定」で画面を切り替えます。会話ライブラリには「アクティブ」「アーカイブ済み」「お気に入り」「すべて」「長期未使用」「ごみ箱」が並びます。起動時は「アクティブ」を開き、最も新しく更新されたワークスペースを展開します。各ワークスペースは一度に最大 50 件を読み込みます。カードにはユーザーのターン数、ステップ数、ファイル数、セッションの保存容量が表示されます。
 
@@ -29,13 +65,35 @@ Google Antigravity 向けの独立したコミュニティ製プラグインで�
 | メッセージカードの表示名を変更する | 「設定 → メッセージカード表示名」でユーザー側とアシスタント側の名前を変更します。カードと Markdown の書き出しに反映されます。空欄にすると現在の言語の既定名に戻ります。 |
 | 整理して書き出す | ピン留め、スター、名前変更、タグ、メモを使えます。Markdown にはセッション情報、本文の取得元、タグ、メモが含まれます。 |
 
-<img src="docs/screenshots/preview-archived.png" width="100%" alt="アーカイブ済みセッションの検索結果、会話プレビュー、復元ボタン" />
+<p align="center">
+  <img src="docs/screenshots/preview-archived.png" width="100%" alt="アーカイブ済みセッションの検索結果、会話プレビュー、復元ボタン" />
+</p>
 
-ワークスペースはホストのプロジェクト順を優先し、未割り当ては末尾に表示されます。プレビューでは `F3` と `Shift+F3` で検索結果を循環し、該当する折りたたみメッセージを開けます。ログフォルダーも開けます。
+ワークスペースはホストのプロジェクト順を優先し、未割り当ては末尾に表示されます。プレビューでは `F3` と `Shift+F3` で検索結果を循環し、該当する折りたたみメッセージを開けます。ログフォルダーも開けます。タグにはセッションの状態別件数が表示され、ローカルとホストのタグが異なるセッションは一括操作の対象から外れます。選択したテキストやメッセージ内のリンクを右クリックすると、ホストのメニューが表示されます。
 
-プレビューの「詳細統計」で、ターン数、ツールの呼び出し、ログに記録されたファイル変更を確認できます。現存するファイルはファイルマネージャーで表示できます。トークン数はローカルの Usage Monitor 台帳を優先します。台帳がない場合や未登録のセッションでは、取得できる会話ログの値を使います。台帳形式に互換性がない場合や読み込めない場合には、警告を表示します。
+---
 
-タグにはセッションの状態別件数が表示されます。ローカルとホストのタグが異なるセッションは一括操作の対象から外れます。選択したテキストやメッセージ内のリンクを右クリックすると、ホストのメニューが表示されます。
+## 🔗 Usage Monitor との連携
+
+[**Usage & Speed Monitor**](https://github.com/yuhuan-dev/antigravity-usage-monitor) を併用している場合、プレビューの「詳細統計」がローカル台帳を**読み取り専用**で自動参照し、設定なしで利用できます：
+
+| 指標 | 会話ログのみ（未導入 / 未登録） | Usage Monitor 台帳と連携 |
+| :--- | :---: | :---: |
+| ターン数、ツール呼び出し、ファイル変更 | ✅ | ✅ |
+| 入力 / キャッシュ読み取り / 出力トークン、キャッシュヒット率、モデル別内訳 | ✅ 会話ログから取得（記録がある場合） | ✅ ローカル台帳から取得 |
+| 思考 / 応答トークン内訳 | — | ✅ |
+| 平均 Token/s、平均 TTFT、最大コンテキスト使用量・比率 | — | ✅ |
+
+<p align="center">
+  <img src="docs/screenshots/preview-stats.png" width="100%" alt="詳細統計：Usage Monitor ローカル台帳のトークンとモデル別内訳" />
+</p>
+
+- 統計カード上部のバッジに取得元（`Usage Monitor` または「会話ログ」）が表示され、台帳未登録のセッションと台帳エラーを区別します。
+- 台帳が存在しない、未登録、互換性がない、または読み込めない場合は、エラー時のみ警告を表示し会話ログの値へ安全にフォールバックします。Usage Monitor のデータへ書き込みを行うことはありません。
+
+> 謝辞：明快で安定したローカル利用台帳フォーマットを提供している [**yuhuan-dev/antigravity-usage-monitor**](https://github.com/yuhuan-dev/antigravity-usage-monitor) に感謝いたします。この連携により、非侵襲のままセッション単位のトークンと速度統計をより詳しく可視化できています。
+
+---
 
 ## 🆕 v2.4.1 の変更点
 
@@ -46,9 +104,30 @@ Google Antigravity 向けの独立したコミュニティ製プラグインで�
 
 [変更履歴の詳細](./CHANGELOG.md)
 
-## インストールと更新
+---
+
+## 🚀 インストールと更新
 
 Antigravity 2.35.0 以降に対応します。Sidecar から `node:sqlite` を読み込める Node.js が必要です。Node.js 22.13 以降の 22.x LTS または 24 LTS を使用してください。
+
+### 方法 1：AI アシスタントでインストール（推奨）
+
+Antigravity Agent、Claude Code、Cursor などの AI アシスタントを使う場合は、次の手順を実行するよう依頼してください：
+
+```bash
+git clone https://github.com/YukiKaguraA/agy-archive-manager.git
+cd agy-archive-manager
+
+# 1. OS に合ったインストールスクリプトを実行（Windows は .\scripts\install.ps1）
+./scripts/install.sh
+
+# 2. Sidecar 実行環境の node:sqlite 対応を確認（function と出力されれば正常）
+node -e "import('node:sqlite').then(m => console.log(typeof m.DatabaseSync))"
+```
+
+その後、Antigravity の **Customizations → Plugins** で **会话管理 (Session Manager)** を有効化します。
+
+### 方法 2：インストールスクリプト
 
 **Windows（PowerShell）**
 
@@ -67,11 +146,11 @@ chmod +x scripts/install.sh
 ./scripts/install.sh
 ```
 
-手動でインストールする場合は、`plugin.json`、`logo.svg`、5 種類の README（`README.ko.md` を含む）、`CHANGELOG.md`、`LICENSE`、`docs/screenshots/`、`skills/`、`sidecars/` を `~/.gemini/config/plugins/archive-manager/` にコピーします。Windows では `%USERPROFILE%\.gemini\config\plugins\archive-manager\` です。
+ローカルのソースから更新するときも、同じスクリプトを実行してください。導入後、**Customizations → Plugins** で **会话管理 (Session Manager)** を有効にし、右側のプラグインメニューから開きます。言語はパネルの「設定」で変更できます。
 
-Antigravity の **Customizations → Plugins** で **会话管理 (Session Manager)** を有効にし、右側のプラグインメニューから開きます。言語はパネルの「設定」で変更できます。ローカルのソースから更新するときも、同じスクリプトを実行してください。
+---
 
-## よくある質問
+## ❓ よくある質問
 
 **左サイドバーにボタンが表示されません**
 
@@ -79,11 +158,7 @@ Antigravity の **Customizations → Plugins** で **会话管理 (Session Manag
 
 **パネルが開きません。SQLite のエラーが出ます**
 
-Sidecar が使う Node.js で `node:sqlite` が利用できるか確認します。次のコマンドが `function` を出力すれば利用できます。
-
-```sh
-node -e "import('node:sqlite').then(m => console.log(typeof m.DatabaseSync))"
-```
+Sidecar が使う Node.js で `node:sqlite` が利用できるか確認します。上の「方法 1：AI アシスタントでインストール」にある確認コマンドが `function` を出力すれば利用できます。
 
 **古いセッションで一部のメッセージしか表示されません**
 
@@ -97,8 +172,16 @@ Markdown の既定の出力先は `~/Documents/Antigravity-Exports` です。設
 
 アーカイブなどの操作にはホスト内部の `ConversationService` を使います。検索は SQLite インデックスを読み取り専用で参照し、プレビューは会話ログを読み込みます。更新後の問題を報告する際は Antigravity のバージョンを添えてください。[問題を報告する](https://github.com/YukiKaguraA/agy-archive-manager/issues) · [Sidecar のドキュメント](https://antigravity.google/docs/sidecars/)
 
-## 開発とテスト
+---
 
-リポジトリのルートで `node --test` を実行します。テストは模擬サービスと一時データを使用します。推奨するテスト環境は Node.js 22.15 以降の 22.x LTS または 24 LTS です。画面の変更後は `node tools/render-hero.mjs` でライトとダークのプレビューを作成できます。[履歴検索のベンチマーク](https://github.com/YukiKaguraA/agy-archive-manager/blob/v2.3.0/docs/benchmark-v2.3.0.md)
+## 🛠️ 開発とテスト
 
-[変更履歴](./CHANGELOG.md) · [リリース](https://github.com/YukiKaguraA/agy-archive-manager/releases) · [MIT ライセンス](./LICENSE)
+リポジトリのルートで `node --test` を実行します。テストは模擬サービスと一時データを使用します。推奨するテスト環境は Node.js 22.15 以降の 22.x LTS または 24 LTS です。画面の変更後は `node tools/render-hero.mjs` と `node tools/render-demo.mjs` で静止画プレビューとデモアニメーションを再生成できます。[履歴検索のベンチマーク](https://github.com/YukiKaguraA/agy-archive-manager/blob/v2.3.0/docs/benchmark-v2.3.0.md)
+
+---
+
+## 📄 ライセンス
+
+本プロジェクトは [MIT License](./LICENSE) の下で公開されています。
+
+<p align="right"><a href="#readme-top">⬆ トップへ戻る</a></p>
