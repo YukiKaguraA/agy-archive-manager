@@ -149,11 +149,12 @@ Then remind the user to enable the plugin under **Customizations → Plugins**.
 
 ---
 
-## 🆕 What's New in v2.4.1-rc1
+## 🆕 What's New in v2.4.1
 
 - Seven presets filter conversations by last activity.
 - Statistics distinguishes sessions absent from the Usage Monitor ledger from problems reading the ledger.
-- Added a Korean interface, Markdown export labels, and documentation.
+- Added a Korean interface, Markdown export labels, and documentation across five languages.
+- Improved caching, snapshot sharing, and concurrent batch responsiveness, with in-place card updates and light/dark theme-aware scrollbars.
 
 [See the full changelog](./CHANGELOG.md)
 

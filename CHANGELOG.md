@@ -6,29 +6,7 @@ All notable changes to **Session Manager (`archive-manager`)** are documented he
 
 ## [Unreleased]
 
-## [2.4.1-rc3] - 2026-12-01（预发布 / Pre-release）
-
-### 变更 / Changed
-
-- 滚动条与原生表单控件适配 Antigravity 的亮色和暗色主题。
-- 同一语言下的并发加载共用会话快照。预览仅在两份日志的步骤编号有缺口时构建正文去重索引。
-- 普通批量归档、取消归档和标签批处理最多同时处理四条会话，结果按输入顺序返回。闲置清理及回收站操作继续逐条执行。
-- Scrollbars and native form controls follow Antigravity's light and dark themes.
-- Concurrent loads in the same language share a conversation snapshot. Preview builds a duplicate-text index only when a step is missing from the full transcript.
-- Standard bulk archive, unarchive, and tag operations handle up to four chats at once and report results in input order. Idle cleanup and Trash operations remain serial.
-
-## [2.4.1-rc2] - 2026-11-30（预发布 / Pre-release）
-
-### 变更 / Changed
-
-- 减少会话列表和预览的重复磁盘读取，复用索引连接。保存 Markdown 到磁盘时，响应只返回文件信息。
-- 编辑备注、标签或收藏时局部更新会话卡片。窗口重新获焦时按五秒间隔同步，并保留已有统计。
-- 后端识别带地区后缀的语言，统一五语的偏好设置提示。
-- Reuse cached session metadata, workspace mappings, and the summary database connection. Markdown exports saved to disk return file information only.
-- Update conversation cards in place after editing notes, tags, or favorites. Focus refreshes are limited to once every five seconds and keep cached statistics.
-- Recognize regional locale codes and standardize preferences messages across all five languages.
-
-## [2.4.1-rc1] - 2026-11-29（预发布 / Pre-release）
+## [2.4.1] - 2026-12-01
 
 ### 新增 / Added
 
@@ -40,7 +18,13 @@ All notable changes to **Session Manager (`archive-manager`)** are documented he
 ### 变更 / Changed
 
 - 详情统计区分 Usage Monitor 账本缺失、会话未收录、数据不兼容和文件无法读取。未收录的会话使用可用的日志计数，只有账本异常时才提示告警。
-- Statistics distinguishes a missing Usage Monitor ledger, unrecorded sessions, incompatible data, and unreadable files. Unrecorded sessions use available transcript counts. Warnings are reserved for ledger errors.
+- 缓存会话元数据、偏好设置与工作区映射并复用只读索引连接；同一语言并发加载共用会话快照，预览仅在两份日志的步骤编号存在缺口时构建正文去重索引；保存 Markdown 到磁盘时只返回文件信息。
+- 编辑备注、标签或收藏时就地局部更新会话卡片；普通批量归档与标签批处理支持最多四条并发并按输入顺序返回结果（闲置清理与回收站操作保持逐条执行）；窗口重新获焦按五秒间隔轻量同步并保留已有统计。
+- 滚动条与原生表单控件适配 Antigravity 的亮色和暗色主题；后端识别带地区后缀的语言，统一五语的偏好设置提示。
+- Statistics distinguishes a missing Usage Monitor ledger, unrecorded sessions, incompatible data, and unreadable files. Unrecorded sessions use available transcript counts, while warnings are reserved for ledger errors.
+- Reuse cached session metadata, preferences, workspace mappings, and the read-only summary database connection; share concurrent snapshots in the same language, build duplicate-text indexes in previews only when full transcript steps are missing, and return file metadata only for disk Markdown exports.
+- Update conversation cards in place after editing notes, tags, or favorites; process standard bulk archive and tag batches with up to four concurrent requests returning in input order (keeping idle cleanup and Trash operations serial); limit focus refreshes to once every five seconds while retaining cached statistics.
+- Adapt scrollbars and native form controls to Antigravity's light and dark themes; recognize regional locale codes and standardize preferences messages across all five languages.
 
 ## [2.4.0] - 2026-11-28
 
@@ -163,7 +147,8 @@ All notable changes to **Session Manager (`archive-manager`)** are documented he
 - 首个公开版本：五大视图浏览、全文检索、免恢复预览、原地归档与恢复、置顶 / 星标 / 重命名 / 删除、标签与备注、Markdown 导出，以及可选的左侧栏快捷入口。
 - First public release: five-tab browsing, full-text search, preview without restoring, in-place archive and restore, pin / star / rename / delete, tags and notes, Markdown export, and an optional left-sidebar quick entry.
 
-[Unreleased]: https://github.com/YukiKaguraA/agy-archive-manager/compare/v2.4.0...HEAD
+[Unreleased]: https://github.com/YukiKaguraA/agy-archive-manager/compare/v2.4.1...HEAD
+[2.4.1]: https://github.com/YukiKaguraA/agy-archive-manager/compare/v2.4.0...v2.4.1
 [2.4.0]: https://github.com/YukiKaguraA/agy-archive-manager/compare/v2.3.1...v2.4.0
 [2.3.1]: https://github.com/YukiKaguraA/agy-archive-manager/compare/v2.3.0...v2.3.1
 [2.3.0]: https://github.com/YukiKaguraA/agy-archive-manager/compare/v2.2.0...v2.3.0

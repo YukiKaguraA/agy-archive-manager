@@ -149,11 +149,12 @@ node -e "import('node:sqlite').then(m => console.log(typeof m.DatabaseSync))"
 
 ---
 
-## 🆕 v2.4.1-rc1
+## 🆕 v2.4.1
 
 - 会话库新增按最后活跃时间筛选的七个预设。
 - 详情统计区分会话未收录与 Usage Monitor 账本异常。
-- 新增韩语界面、Markdown 导出文案和使用说明。
+- 新增韩语界面、Markdown 导出文案和使用说明（支持五语）。
+- 优化缓存、快照复用与批量并发响应，编辑备注 / 标签 / 收藏支持就地局部更新，并适配亮暗色主题滚动条。
 
 [查看完整更新日志](./CHANGELOG.md)
 
