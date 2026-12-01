@@ -1,3 +1,5 @@
+<a id="readme-top"></a>
+
 <div align="center">
 
 <img src="logo.svg" width="96" height="96" alt="会话管理 Logo" />
@@ -8,7 +10,9 @@
 
 工作区浏览 · 全文检索 · 免恢复预览 · 回收站 · 标签管理 · Markdown 导出 · 五种界面语言
 
-[**简体中文**](./README.md) · [**English**](./README.en.md) · [**繁體中文**](./README.zh-TW.md) · [**日本語**](./README.ja.md) · [**한국어**](./README.ko.md) · [**更新日志**](./CHANGELOG.md) · [**版本发布**](https://github.com/YukiKaguraA/agy-archive-manager/releases) · [**问题反馈**](https://github.com/YukiKaguraA/agy-archive-manager/issues)
+🌐 **简体中文** · [English](./README.en.md) · [繁體中文](./README.zh-TW.md) · [日本語](./README.ja.md) · [한국어](./README.ko.md)
+
+[**📝 更新日志**](./CHANGELOG.md) · [**📦 版本发布**](https://github.com/YukiKaguraA/agy-archive-manager/releases) · [**🐛 问题反馈**](https://github.com/YukiKaguraA/agy-archive-manager/issues)
 
 <p>
   <a href="https://github.com/YukiKaguraA/agy-archive-manager/releases"><img src="https://img.shields.io/github/v/release/YukiKaguraA/agy-archive-manager?style=flat-square&color=3186ff&label=Release" alt="Latest Release" /></a>
@@ -24,8 +28,6 @@
   <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/hero-light.png" />
   <img src="docs/screenshots/hero-light.png" width="100%" alt="会话管理面板预览" />
 </picture>
-
-<sub>主图由 <code>tools/render-hero.mjs</code> 直接渲染本仓库面板源码，亮 / 暗版本跟随 GitHub 主题切换；会话内容均为虚构示例。</sub>
 
 </div>
 
@@ -52,7 +54,15 @@
 
 ## 🖼️ 界面预览
 
-### 1. 工作区列表与会话预览
+### 1. 🎬 功能演示
+
+一次走完检索高亮、`F3` 跳转、详情统计、归档撤回、标签管理与语言切换：
+
+<p align="center">
+  <img src="docs/screenshots/demo.webp" width="100%" alt="搜索、预览、详情统计、归档撤回与切换语言的操作演示" />
+</p>
+
+### 2. 工作区列表与会话预览
 
 活跃视图下，琥珀色「归档」按钮随手可点；单条超过 450px 的消息自动折叠，附带渐隐遮罩和「展开全文 / 收起」。
 
@@ -60,7 +70,7 @@
   <img src="docs/screenshots/preview-main.png" width="100%" alt="活跃会话按工作区折叠列表，会话卡片显示统计" />
 </p>
 
-### 2. 已归档视图与全文检索高亮
+### 3. 已归档视图与全文检索高亮
 
 在已归档视图中检索，命中词高亮显示；Markdown 预览可展开阅读，绿色「恢复」一键放回活跃视图。
 
@@ -68,7 +78,7 @@
   <img src="docs/screenshots/preview-archived.png" width="100%" alt="已归档视图、全文检索高亮与 Markdown 预览" />
 </p>
 
-### 3. 功能速查表
+### 4. 功能速查表
 
 顶栏分为「会话库」「标签」「设置」。
 
@@ -88,17 +98,54 @@
 | 导出 | 导出 `.md`，可定位文件或打开导出目录 | 预览工具栏、设置 |
 | 打开面板 | 左侧栏入口（需 CDP）/ 右侧插件菜单 / 对话指令 | 多处 |
 
----
-
 工作区优先按宿主项目栏顺序排列，未归属固定在末尾。预览中可按 `F3` 和 `Shift+F3` 循环跳转并展开命中的折叠消息，也可打开原始日志目录。
-
-预览的「详情统计」显示轮次、工具调用与文件改动，并可定位仍存在的文件。Token 优先使用本机 Usage Monitor 账本。账本缺失或会话未收录时使用可用的会话日志计数。账本不兼容或无法读取时会显示提示。
 
 标签按会话状态统计，批量操作会跳过本地与宿主标签存在冲突的会话。右键已选中的文字或消息内链接时，仍可使用宿主菜单。
 
+---
+
+## 🔗 与 Usage Monitor 联动
+
+如果你同时使用 [**Usage & Speed Monitor**](https://github.com/yuhuan-dev/antigravity-usage-monitor)，会话预览中的「详情统计」会自动以**只读方式**读取它在本机记录的用量账本，零配置即开即用：
+
+| 指标 | 仅会话日志（未安装 / 未收录） | 联动 Usage Monitor 账本 |
+| :--- | :---: | :---: |
+| 轮次、工具调用、文件改动 | ✅ | ✅ |
+| 输入 / 缓存读取 / 输出 Token、缓存命中率、按模型拆分 | ✅ 来自会话日志（视日志完整度） | ✅ 来自本机只读账本 |
+| 思考 / 回复 Token 细分 | — | ✅ |
+| 平均 Token/s、平均首 Token 时间（TTFT）、上下文峰值 | — | ✅ |
+
+<p align="center">
+  <img src="docs/screenshots/preview-stats.png" width="100%" alt="详情统计：联动 Usage Monitor 只读账本的 Token 与模型用量" />
+</p>
+
+- 统计卡片会明确标出当前数据来源（`Usage Monitor` 或「会话日志」），并区分「会话未收录」与「账本异常」。
+- 当账本缺失、会话未被收录、格式不兼容或文件无法读取时，面板会给出对应提示并自动回退到可用的会话日志计数；本插件绝不写入 Usage Monitor 的任何数据。
+
+> 致谢：感谢 [**yuhuan-dev/antigravity-usage-monitor**](https://github.com/yuhuan-dev/antigravity-usage-monitor) 提供清晰稳定的本地用量账本格式，让会话管理得以在零侵入前提下呈现更完整的单会话用量与速度统计。
+
+---
+
 ## 🚀 快速安装
 
-### 方式一：安装脚本（推荐 · 普通用户）
+### 方式一：让 AI 助手代装（推荐）
+
+使用 Antigravity Agent、Claude Code、Cursor 等 AI 助手安装时，可直接让它执行以下步骤：
+
+```bash
+git clone https://github.com/YukiKaguraA/agy-archive-manager.git
+cd agy-archive-manager
+
+# 1. 运行对应系统的安装脚本（Windows 用 .\scripts\install.ps1）
+./scripts/install.sh
+
+# 2. 确认 Sidecar 运行时支持 node:sqlite（应输出 function）
+node -e "import('node:sqlite').then(m => console.log(typeof m.DatabaseSync))"
+```
+
+然后提醒用户在 **Customizations → Plugins** 中启用 **会话管理 (Session Manager)**。
+
+### 方式二：使用安装脚本
 
 **Windows (PowerShell)：**
 
@@ -117,35 +164,7 @@ chmod +x scripts/install.sh
 ./scripts/install.sh
 ```
 
-再次运行同一脚本即可更新到仓库中的最新版本。
-
-### 方式二：手动复制（开发者 / 离线环境）
-
-将以下文件复制到 `~/.gemini/config/plugins/archive-manager/`（Windows 为 `%USERPROFILE%\.gemini\config\plugins\archive-manager\`）：
-
-- `plugin.json`、`logo.svg`、`LICENSE`
-- `README.md`、`README.en.md`、`README.zh-TW.md`、`README.ja.md`、`README.ko.md`、`CHANGELOG.md`
-- `docs/screenshots/`（文档预览图）
-- `skills/`、`sidecars/`
-
-安装完成后，在 Antigravity 的 **Customizations → Plugins** 中启用 **会话管理 (Session Manager)**，即可在右侧辅助面板打开，或在对话中说「打开会话管理面板」。
-
-### 让 AI 助手代装
-
-使用 Antigravity Agent、Claude Code、Cursor 等 AI 助手安装时，可直接让它执行以下步骤：
-
-```bash
-git clone https://github.com/YukiKaguraA/agy-archive-manager.git
-cd agy-archive-manager
-
-# 1. 运行对应系统的安装脚本（Windows 用 .\scripts\install.ps1）
-./scripts/install.sh
-
-# 2. 确认 Sidecar 运行时支持 node:sqlite（应输出 function）
-node -e "import('node:sqlite').then(m => console.log(typeof m.DatabaseSync))"
-```
-
-然后提醒用户在 **Customizations → Plugins** 中启用插件。
+再次运行同一脚本即可更新到仓库中的最新版本。安装完成后，在 Antigravity 的 **Customizations → Plugins** 中启用 **会话管理 (Session Manager)**，即可在右侧辅助面板打开，或在对话中说「打开会话管理面板」。
 
 ---
 
@@ -210,7 +229,7 @@ Sidecar 通过 `node` 命令启动，要求 Antigravity 实际使用的 Node.js 
 </details>
 
 <details>
-<summary><strong>📁 目录结构、回归测试与主图渲染（点击展开）</strong></summary>
+<summary><strong>📁 目录结构、回归测试与图片渲染（点击展开）</strong></summary>
 
 #### 目录结构
 
@@ -224,7 +243,7 @@ agy-archive-manager/
 ├── LICENSE                             # MIT 开源协议
 ├── docs/
 │   ├── benchmark-v2.3.0.md             # v2.3.0 历史库基准测试报告
-│   └── screenshots/                    # 主图与界面预览截图
+│   └── screenshots/                    # 主图、演示动画与界面预览截图
 ├── scripts/
 │   ├── install.ps1                     # Windows 一键安装 / 更新脚本
 │   └── install.sh                      # macOS / Linux 一键安装 / 更新脚本
@@ -238,11 +257,15 @@ agy-archive-manager/
 │       ├── server-locale.mjs           # 后端提示与 Markdown 导出文案
 │       ├── search.mjs                  # 检索调度与取消控制
 │       ├── search-worker.mjs           # FTS5 / 流式正文检索工作线程
+│       ├── session-detail-stats.mjs    # 详情统计与 Usage Monitor 只读账本读取
 │       ├── sidebar_injector.mjs        # 左侧栏快捷入口注入器（可选 CDP）
 │       └── index.html                  # 前端双栏管理面板
 ├── tools/
+│   ├── lib/
+│   │   └── panel-harness.mjs           # 渲染脚本共用的浏览器与模拟数据底座
 │   ├── benchmark-history.mjs           # 万条历史库性能基准脚本
-│   └── render-hero.mjs                 # README 亮 / 暗主图渲染脚本
+│   ├── render-hero.mjs                 # README 静态主图与截图渲染脚本
+│   └── render-demo.mjs                 # README 亮色演示动画录制脚本（WebP）
 └── test/                               # 本地回归测试套件
 ```
 
@@ -256,12 +279,13 @@ node --test
 
 测试仅使用模拟的 Antigravity 服务和临时会话数据。
 
-#### 重新渲染主图
+#### 重新渲染截图与演示动画
 
-面板 UI 改动后，可用本机的 Chrome 或 Edge 重新生成 `docs/screenshots/hero-{light,dark}.png`：
+面板 UI 改动后，可用本机的 Chrome 或 Edge 重新生成 `docs/screenshots/` 下的静态图与 `demo.webp`：
 
 ```sh
 node tools/render-hero.mjs
+node tools/render-demo.mjs
 # 找不到浏览器时手动指定：
 node tools/render-hero.mjs --browser "/path/to/chrome"
 ```
@@ -272,4 +296,6 @@ node tools/render-hero.mjs --browser "/path/to/chrome"
 
 ## 📄 开源协议
 
-本项目基于 [MIT License](./LICENSE) 开源。欢迎通过 [Issues](https://github.com/YukiKaguraA/agy-archive-manager/issues) 和 [Pull Requests](https://github.com/YukiKaguraA/agy-archive-manager/pulls) 一起打磨。
+本项目基于 [MIT License](./LICENSE) 开源。
+
+<p align="right"><a href="#readme-top">⬆ 回到顶部</a></p>

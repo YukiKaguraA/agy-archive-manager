@@ -6,6 +6,15 @@ All notable changes to **Session Manager (`archive-manager`)** are documented he
 
 ## [Unreleased]
 
+### 文档 / Docs
+
+- 改版全部五语 README：将语言切换单独成行并与版本导航分开，补齐繁中 / 日 / 韩三版的居中 Hero 与徽章，并将「AI 助手代装」调至安装首推项、移除手动复制段落。
+- 新增 `tools/lib/panel-harness.mjs`、`tools/render-demo.mjs`（零依赖 Chrome CDP + 纯 Node 封装亮色动画 `docs/screenshots/demo.webp`）及详情统计截图 `docs/screenshots/preview-stats.png`。
+- 新增「与 Usage Monitor 联动」专项章节并向 `yuhuan-dev/antigravity-usage-monitor` 致谢，精简协议区并在五语 README 底部添加回到顶部锚点链接。
+- Revamped all five READMEs: separated language switching into its own line, added centered hero/badges to `zh-TW`/`ja`/`ko`, promoted AI-assisted installation to Option 1, and removed manual copy instructions.
+- Added `tools/lib/panel-harness.mjs`, `tools/render-demo.mjs` (zero-dependency Chrome CDP + pure-Node animated WebP `docs/screenshots/demo.webp`), and `docs/screenshots/preview-stats.png`.
+- Added the Usage Monitor integration section with acknowledgments to `yuhuan-dev/antigravity-usage-monitor`, simplified the license section, and added `#readme-top` back-to-top links.
+
 ## [2.4.1] - 2026-12-01
 
 ### 新增 / Added
