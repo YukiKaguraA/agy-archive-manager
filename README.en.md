@@ -168,12 +168,12 @@ Run the same script again to update to the latest version in your clone. Then en
 
 ---
 
-## 🆕 What's New in v2.4.1
+## 🆕 What's New in v2.4.2
 
-- Seven presets filter conversations by last activity.
-- Statistics distinguishes sessions absent from the Usage Monitor ledger from problems reading the ledger.
-- Added a Korean interface, Markdown export labels, and documentation across five languages.
-- Improved caching, snapshot sharing, and concurrent batch responsiveness, with in-place card updates and light/dark theme-aware scrollbars.
+- Create chats in any official workspace from the panel, or continue in the same or another workspace with an editable, redacted handoff.
+- Reuse the current model by default, view live official models in Settings, or override the model per chat.
+- Added an on-demand read-only Storage Health check in Settings with category breakdown, `language_server` memory, and a Top 10 list.
+- Added configurable context-limit reminder hooks with automatic deference to competing guards, adjustable thresholds, and delivery modes.
 
 [See the full changelog](./CHANGELOG.md)
 

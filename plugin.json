@@ -1,7 +1,7 @@
 {
   "name": "archive-manager",
   "displayName": "会话管理 (Session Manager)",
-  "version": "2.4.2-rc1",
+  "version": "2.4.2",
   "description": "按工作区浏览、检索和归档 Antigravity 会话，支持回收站、标签、详情统计、Markdown 导出、新建与换窗续聊、上下文提醒和只读存储体检，提供五语界面。 Browse, search, and archive Antigravity chats. Includes Trash, tags, statistics, Markdown export, chat creation and handoff, context reminders, and a read-only storage check. Available in five languages.",
   "author": {
     "name": "YukiKagura",

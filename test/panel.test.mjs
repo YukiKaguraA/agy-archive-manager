@@ -1038,8 +1038,10 @@ test('role settings update the example and existing card headers without rerende
     }
     return prefs;
   }, 'en');
+  assert.ok(html.indexOf('id="appearanceHeading"') < html.indexOf('id="defaultModelHeading"'));
   assert.ok(html.indexOf('id="trashSettingsHeading"') < html.indexOf('id="roleNamesHeading"'));
-  assert.ok(html.indexOf('id="roleNamesHeading"') < html.indexOf('id="updateHeading"'));
+  assert.ok(html.indexOf('id="roleNamesHeading"') < html.indexOf('id="storageHealthHeading"'));
+  assert.ok(html.indexOf('id="storageHealthHeading"') < html.indexOf('id="updateHeading"'));
   const name = element('userDisplayNameInput');
   const assistant = element('assistantDisplayNameInput');
   const userRole = element('qaUserRole');

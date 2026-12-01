@@ -1685,67 +1685,6 @@
       <div class="settings-content">
         <div id="settingsLoadStatus" class="data-status" role="status" hidden></div>
 
-        <section class="settings-card" aria-labelledby="defaultModelHeading">
-          <div class="settings-card-head">
-            <h2 id="defaultModelHeading" class="settings-card-title" data-i18n="defaultModelHeading">新建与续聊默认模型</h2>
-            <button id="refreshModelsBtn" type="button" class="btn btn-sm" data-i18n="refreshModels">↻ 刷新模型列表</button>
-          </div>
-          <select id="defaultModelSelect" class="ctrl-select settings-select-wide" data-i18n-label="defaultModelHeading" aria-describedby="defaultModelHint"></select>
-          <p id="defaultModelHint"></p>
-          <div id="defaultModelStatus" class="settings-status" role="status" hidden></div>
-        </section>
-
-        <section class="settings-card" aria-labelledby="ctxGuardHeading">
-          <div class="settings-card-head">
-            <h2 id="ctxGuardHeading" class="settings-card-title" data-i18n="ctxGuardHeading">上下文超比例换窗提醒</h2>
-            <span id="ctxGuardStateBadge" class="settings-state-badge" role="status" hidden></span>
-          </div>
-          <form id="ctxGuardForm" class="session-settings-form" novalidate>
-            <div class="stats-grid">
-              <label class="settings-row"><span class="settings-row-label" data-i18n="ctxGuardMode">运行模式</span>
-                <select id="ctxGuardModeSelect" class="ctrl-select settings-select-wide">
-                  <option value="auto" data-i18n="ctxGuardAuto">自动避让同类插件</option>
-                  <option value="on" data-i18n="ctxGuardOn">始终开启</option>
-                  <option value="off" data-i18n="ctxGuardOff">关闭</option>
-                </select>
-              </label>
-              <label class="settings-row"><span class="settings-row-label" data-i18n="ctxGuardDelivery">提醒方式</span>
-                <select id="ctxGuardDeliverySelect" class="ctrl-select settings-select-wide">
-                  <option value="banner" data-i18n="ctxGuardBanner">仅提示条</option>
-                  <option value="hybrid" data-i18n="ctxGuardHybrid">提示条和高水位 AI 提醒</option>
-                  <option value="ai" data-i18n="ctxGuardAi">仅 AI 提醒</option>
-                </select>
-              </label>
-              <label class="settings-row"><span class="settings-row-label" data-i18n="ctxGuardWarn">预警比例（%）</span>
-                <input id="ctxGuardWarnInput" class="inline-input" type="number" min="50" max="95" step="1">
-              </label>
-              <label class="settings-row"><span class="settings-row-label" data-i18n="ctxGuardCritical">紧急比例（%）</span>
-                <input id="ctxGuardCriticalInput" class="inline-input" type="number" min="60" max="98" step="1">
-              </label>
-              <label class="settings-row"><span class="settings-row-label" data-i18n="ctxGuardCap">舒适上限</span>
-                <select id="ctxGuardComfortCapSelect" class="ctrl-select settings-select-wide"></select>
-              </label>
-            </div>
-            <div><button id="saveCtxGuardBtn" class="btn btn-sm btn-primary" type="submit" data-i18n="save">保存</button></div>
-          </form>
-          <div id="ctxGuardStatus" class="settings-status" role="status" hidden></div>
-        </section>
-
-        <section class="settings-card" aria-labelledby="storageHealthHeading">
-          <div class="settings-card-head">
-            <h2 id="storageHealthHeading" class="settings-card-title" data-i18n="storageHealthHeading">对话库存储体积体检</h2>
-            <button id="storageScanBtn" type="button" class="btn btn-sm" data-i18n="storageScan">开始体检</button>
-          </div>
-          <p data-i18n="storageHealthHelp">只读统计。大量历史子代理 .db 可用 Obsidian Prism 离线冷迁移。</p>
-          <div id="storageScanStatus" class="settings-status" role="status" hidden></div>
-          <div id="storageResults" hidden>
-            <div id="storageKpis" class="stats-grid"></div>
-            <div id="storageCategories"></div>
-            <h3 data-i18n="storageTop">体积前 10 的会话</h3>
-            <div id="storageConsumers"></div>
-          </div>
-        </section>
-
         <section class="settings-card" aria-labelledby="appearanceHeading">
           <div class="settings-card-head">
             <h2 id="appearanceHeading" class="settings-card-title">
@@ -1794,6 +1733,52 @@
               <button type="button" class="seg-btn" data-font-scale="xl" aria-pressed="false" data-i18n="fontXl">特大</button>
             </div>
           </div>
+        </section>
+
+        <section class="settings-card" aria-labelledby="defaultModelHeading">
+          <div class="settings-card-head">
+            <h2 id="defaultModelHeading" class="settings-card-title" data-i18n="defaultModelHeading">新建与续聊默认模型</h2>
+            <button id="refreshModelsBtn" type="button" class="btn btn-sm" data-i18n="refreshModels">↻ 刷新模型列表</button>
+          </div>
+          <select id="defaultModelSelect" class="ctrl-select settings-select-wide" data-i18n-label="defaultModelHeading" aria-describedby="defaultModelHint"></select>
+          <p id="defaultModelHint"></p>
+          <div id="defaultModelStatus" class="settings-status" role="status" hidden></div>
+        </section>
+
+        <section class="settings-card" aria-labelledby="ctxGuardHeading">
+          <div class="settings-card-head">
+            <h2 id="ctxGuardHeading" class="settings-card-title" data-i18n="ctxGuardHeading">上下文超比例换窗提醒</h2>
+            <span id="ctxGuardStateBadge" class="settings-state-badge" role="status" hidden></span>
+          </div>
+          <form id="ctxGuardForm" class="session-settings-form" novalidate>
+            <div class="stats-grid">
+              <label class="settings-row"><span class="settings-row-label" data-i18n="ctxGuardMode">运行模式</span>
+                <select id="ctxGuardModeSelect" class="ctrl-select settings-select-wide">
+                  <option value="auto" data-i18n="ctxGuardAuto">自动避让同类插件</option>
+                  <option value="on" data-i18n="ctxGuardOn">始终开启</option>
+                  <option value="off" data-i18n="ctxGuardOff">关闭</option>
+                </select>
+              </label>
+              <label class="settings-row"><span class="settings-row-label" data-i18n="ctxGuardDelivery">提醒方式</span>
+                <select id="ctxGuardDeliverySelect" class="ctrl-select settings-select-wide">
+                  <option value="banner" data-i18n="ctxGuardBanner">仅提示条</option>
+                  <option value="hybrid" data-i18n="ctxGuardHybrid">提示条和高水位 AI 提醒</option>
+                  <option value="ai" data-i18n="ctxGuardAi">仅 AI 提醒</option>
+                </select>
+              </label>
+              <label class="settings-row"><span class="settings-row-label" data-i18n="ctxGuardWarn">预警比例（%）</span>
+                <input id="ctxGuardWarnInput" class="inline-input" type="number" min="50" max="95" step="1">
+              </label>
+              <label class="settings-row"><span class="settings-row-label" data-i18n="ctxGuardCritical">紧急比例（%）</span>
+                <input id="ctxGuardCriticalInput" class="inline-input" type="number" min="60" max="98" step="1">
+              </label>
+              <label class="settings-row"><span class="settings-row-label" data-i18n="ctxGuardCap">舒适上限</span>
+                <select id="ctxGuardComfortCapSelect" class="ctrl-select settings-select-wide"></select>
+              </label>
+            </div>
+            <div><button id="saveCtxGuardBtn" class="btn btn-sm btn-primary" type="submit" data-i18n="save">保存</button></div>
+          </form>
+          <div id="ctxGuardStatus" class="settings-status" role="status" hidden></div>
         </section>
 
         <section class="settings-card" aria-labelledby="exportDirHeading">
@@ -1886,6 +1871,21 @@
             </div>
           </form>
           <div id="roleNamesStatus" class="settings-status" role="status" hidden></div>
+        </section>
+
+        <section class="settings-card" aria-labelledby="storageHealthHeading">
+          <div class="settings-card-head">
+            <h2 id="storageHealthHeading" class="settings-card-title" data-i18n="storageHealthHeading">对话库存储体积体检</h2>
+            <button id="storageScanBtn" type="button" class="btn btn-sm" data-i18n="storageScan">开始体检</button>
+          </div>
+          <p data-i18n="storageHealthHelp">只读统计。大量历史子代理 .db 可用 Obsidian Prism 离线冷迁移。</p>
+          <div id="storageScanStatus" class="settings-status" role="status" hidden></div>
+          <div id="storageResults" hidden>
+            <div id="storageKpis" class="stats-grid"></div>
+            <div id="storageCategories"></div>
+            <h3 data-i18n="storageTop">体积前 10 的会话</h3>
+            <div id="storageConsumers"></div>
+          </div>
         </section>
 
         <section class="settings-card" aria-labelledby="updateHeading">

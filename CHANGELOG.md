@@ -6,16 +6,7 @@ All notable changes to **Session Manager (`archive-manager`)** are documented he
 
 ## [Unreleased]
 
-### 文档 / Docs
-
-- 改版全部五语 README：将语言切换单独成行并与版本导航分开，补齐繁中 / 日 / 韩三版的居中 Hero 与徽章，并将「AI 助手代装」调至安装首推项、移除手动复制段落。
-- 新增 `tools/lib/panel-harness.mjs`、`tools/render-demo.mjs`（零依赖 Chrome CDP + 纯 Node 封装亮色动画 `docs/screenshots/demo.webp`）及详情统计截图 `docs/screenshots/preview-stats.png`。
-- 新增「与 Usage Monitor 联动」专项章节并向 `yuhuan-dev/antigravity-usage-monitor` 致谢，精简协议区并在五语 README 底部添加回到顶部锚点链接。
-- Revamped all five READMEs: separated language switching into its own line, added centered hero/badges to `zh-TW`/`ja`/`ko`, promoted AI-assisted installation to Option 1, and removed manual copy instructions.
-- Added `tools/lib/panel-harness.mjs`, `tools/render-demo.mjs` (zero-dependency Chrome CDP + pure-Node animated WebP `docs/screenshots/demo.webp`), and `docs/screenshots/preview-stats.png`.
-- Added the Usage Monitor integration section with acknowledgments to `yuhuan-dev/antigravity-usage-monitor`, simplified the license section, and added `#readme-top` back-to-top links.
-
-## [2.4.2-rc1] - 2026-12-02（预发布 / Pre-release）
+## [2.4.2] - 2026-12-02
 
 ### 新增 / Added
 
@@ -27,6 +18,15 @@ All notable changes to **Session Manager (`archive-manager`)** are documented he
 - Reuse the current model by default, choose from the live official model list, or override the selection for one chat.
 - Run a read-only storage check on demand, with usage by chat category, language-server memory, and a top-ten list.
 - Receive context reminders at configurable thresholds, with an option to defer to another guard or turn reminders off.
+
+### 文档 / Docs
+
+- 改版全部五语 README：将语言切换单独成行并与版本导航分开，补齐繁中 / 日 / 韩三版的居中 Hero 与徽章，并将「AI 助手代装」调至安装首推项、移除手动复制段落。
+- 新增 `tools/lib/panel-harness.mjs`、`tools/render-demo.mjs`（零依赖 Chrome CDP + 纯 Node 封装亮色动画 `docs/screenshots/demo.webp`）及详情统计截图 `docs/screenshots/preview-stats.png`。
+- 新增「与 Usage Monitor 联动」专项章节并向 `yuhuan-dev/antigravity-usage-monitor` 致谢，精简协议区并在五语 README 底部添加回到顶部锚点链接。
+- Revamped all five READMEs: separated language switching into its own line, added centered hero/badges to `zh-TW`/`ja`/`ko`, promoted AI-assisted installation to Option 1, and removed manual copy instructions.
+- Added `tools/lib/panel-harness.mjs`, `tools/render-demo.mjs` (zero-dependency Chrome CDP + pure-Node animated WebP `docs/screenshots/demo.webp`), and `docs/screenshots/preview-stats.png`.
+- Added the Usage Monitor integration section with acknowledgments to `yuhuan-dev/antigravity-usage-monitor`, simplified the license section, and added `#readme-top` back-to-top links.
 
 ## [2.4.1] - 2026-12-01
 
@@ -169,7 +169,8 @@ All notable changes to **Session Manager (`archive-manager`)** are documented he
 - 首个公开版本：五大视图浏览、全文检索、免恢复预览、原地归档与恢复、置顶 / 星标 / 重命名 / 删除、标签与备注、Markdown 导出，以及可选的左侧栏快捷入口。
 - First public release: five-tab browsing, full-text search, preview without restoring, in-place archive and restore, pin / star / rename / delete, tags and notes, Markdown export, and an optional left-sidebar quick entry.
 
-[Unreleased]: https://github.com/YukiKaguraA/agy-archive-manager/compare/v2.4.1...HEAD
+[Unreleased]: https://github.com/YukiKaguraA/agy-archive-manager/compare/v2.4.2...HEAD
+[2.4.2]: https://github.com/YukiKaguraA/agy-archive-manager/compare/v2.4.1...v2.4.2
 [2.4.1]: https://github.com/YukiKaguraA/agy-archive-manager/compare/v2.4.0...v2.4.1
 [2.4.0]: https://github.com/YukiKaguraA/agy-archive-manager/compare/v2.3.1...v2.4.0
 [2.3.1]: https://github.com/YukiKaguraA/agy-archive-manager/compare/v2.3.0...v2.3.1
