@@ -6,7 +6,7 @@ TARGET_DIR="${1:-${HOME}/.gemini/config/plugins/archive-manager}"
 
 mkdir -p "${TARGET_DIR}"
 
-for f in plugin.json logo.svg README.md README.en.md README.zh-TW.md README.ja.md README.ko.md CHANGELOG.md LICENSE; do
+for f in plugin.json hooks.json logo.svg README.md README.en.md README.zh-TW.md README.ja.md README.ko.md CHANGELOG.md LICENSE; do
   if [ -f "${REPO_ROOT}/${f}" ]; then
     cp -f "${REPO_ROOT}/${f}" "${TARGET_DIR}/${f}"
   fi
@@ -18,7 +18,7 @@ if [ -d "${REPO_ROOT}/docs/screenshots" ]; then
   cp -R "${REPO_ROOT}/docs/screenshots" "${TARGET_DIR}/docs"
 fi
 
-for d in skills sidecars; do
+for d in skills sidecars hooks; do
   if [ -d "${REPO_ROOT}/${d}" ]; then
     rm -rf "${TARGET_DIR:?}/${d}"
     cp -R "${REPO_ROOT}/${d}" "${TARGET_DIR}/${d}"

@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
 import * as locale from '../sidecars/archive_manager/server-locale.mjs';
+import { handoffMessages } from '../sidecars/archive_manager/handoff-locale.mjs';
 
 test('regional locale resolution interoperates with Chinese scripts and stored base languages', () => {
   for (const [input, expected] of [
@@ -32,7 +33,7 @@ test('a missing localized entry falls back to the Simplified Chinese dictionary'
   const source = readFileSync(new URL('../sidecars/archive_manager/server-locale.mjs', import.meta.url), 'utf8');
   const script = source.replace(/^import [^\r\n]+$/gm, '').replace(/^export /gm, '');
   const translate = runInNewContext(script + "\ndelete messages.ko.exportUser; createTranslator('ko-KR');", {
-    AsyncLocalStorage,
+    AsyncLocalStorage, handoffMessages,
   });
   assert.equal(translate('exportUser'), '用户');
   assert.equal(translate('exportAssistant'), '어시스턴트');
@@ -53,4 +54,17 @@ test('request and background locale contexts stay separate across awaited work',
     ['ko', '사용자', '어시스턴트'],
   ]);
   assert.equal(locale.getRequestLanguage(), 'zh-CN');
+});
+
+test('handoff and context reminder templates resolve in each runtime language', () => {
+  const descriptions = new Set();
+  for (const language of ['zh-CN', 'en', 'zh-TW', 'ja', 'ko']) {
+    const translate = locale.createTranslator(language);
+    assert.match(translate('handoffHeaderCross', 'Old', 'New'), /Old/);
+    assert.match(translate('handoffHeaderCross', 'Old', 'New'), /New/);
+    assert.match(translate('ctxGuardBanner', 'critical', '90%', 'Advice'), /90%/);
+    assert.equal(typeof translate('invalidDefaultModel'), 'string');
+    descriptions.add(translate('ctxGuardContinueLink'));
+  }
+  assert.equal(descriptions.size, 5);
 });

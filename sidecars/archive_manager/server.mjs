@@ -13,6 +13,13 @@ import { createConversationStats, isSafeConversationId } from './conversation-st
 import { createSessionDetailStats } from './session-detail-stats.mjs';
 import { createPluginUpdater } from './plugin-updater.mjs';
 import { startSidebarInjector } from './sidebar_injector.mjs';
+import { createModelsService } from './models-service.mjs';
+import { buildTransferPrompt, inspectHandoffSnapshot, redactSensitiveText } from './session-handoff.mjs';
+import { createStorageHealthScanner, readLanguageServerMemory } from './storage-health.mjs';
+import {
+  CONTEXT_GUARD_DEFAULTS, getContextGuardStatus, resolveDataDir, validContextGuardComfortCap,
+  validContextGuardCriticalPct, validContextGuardDelivery, validContextGuardMode, validContextGuardWarnPct,
+} from './context-guard.mjs';
 
 const execFileAsync = promisify(execFile);
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -22,9 +29,7 @@ const AGY_DIR = join(HOME, '.gemini', 'antigravity');
 const SUMMARIES_DB = join(AGY_DIR, 'conversation_summaries.db');
 const BRAIN_DIR = join(AGY_DIR, 'brain');
 const PROJECTS_DIR = join(HOME, '.gemini', 'config', 'projects');
-const DATA_DIR =
-  process.env.ANTIGRAVITY_EXECUTABLE_DATA_DIR ||
-  join(AGY_DIR, 'sidecar_data', 'archive-manager', 'archive_manager', 'data');
+const DATA_DIR = resolveDataDir();
 const META_FILE = join(DATA_DIR, 'meta.json');
 const PREFERENCES_FILE = join(DATA_DIR, 'preferences.json');
 const DEFAULT_EXPORT_DIR = join(HOME, 'Documents', 'Antigravity-Exports');
@@ -36,6 +41,11 @@ const inspectSessionDetail = createSessionDetailStats(AGY_DIR, { inspectConversa
 
 const LS_ADDRESS = process.env.ANTIGRAVITY_LS_ADDRESS || 'localhost:5387';
 const CSRF_TOKEN = process.env.ANTIGRAVITY_CSRF_TOKEN || '';
+const modelsService = createModelsService({ agyDir: AGY_DIR, lsAddress: LS_ADDRESS, csrfToken: CSRF_TOKEN });
+const storageHealth = createStorageHealthScanner({ agyDir: AGY_DIR, getProcessMemory: () => readLanguageServerMemory(execFileAsync) });
+const CURRENT_MODEL = '__current__';
+const FOLLOW_SETTINGS = '__follow_settings__';
+const NO_PROJECT = 'outside-of-project';
 
 mkdirSync(DATA_DIR, { recursive: true });
 
@@ -233,6 +243,23 @@ function validExportPath(value) {
     (process.platform !== 'win32' || (!/^[\\/][\\/][?.][\\/]/u.test(value) && parse(value).root.length > 1));
 }
 
+function validNewSessionModel(value) {
+  return typeof value === 'string' && /^[^\s\p{C}]{1,128}$/u.test(value) && value !== FOLLOW_SETTINGS && !/^custom-/i.test(value);
+}
+
+function contextPreferenceError(store) {
+  const warn = store.contextGuardWarnPct ?? CONTEXT_GUARD_DEFAULTS.contextGuardWarnPct;
+  const critical = store.contextGuardCriticalPct ?? CONTEXT_GUARD_DEFAULTS.contextGuardCriticalPct;
+  if (Object.hasOwn(store, 'defaultNewSessionModel') && !validNewSessionModel(store.defaultNewSessionModel)) return 'invalidDefaultModel';
+  if (Object.hasOwn(store, 'contextGuardMode') && !validContextGuardMode(store.contextGuardMode)) return 'invalidContextGuardMode';
+  if (Object.hasOwn(store, 'contextGuardDelivery') && !validContextGuardDelivery(store.contextGuardDelivery)) return 'invalidContextGuardDelivery';
+  if ((Object.hasOwn(store, 'contextGuardWarnPct') && !validContextGuardWarnPct(store.contextGuardWarnPct)) ||
+      (Object.hasOwn(store, 'contextGuardCriticalPct') && !validContextGuardCriticalPct(store.contextGuardCriticalPct)) ||
+      warn >= critical) return 'invalidContextGuardThresholds';
+  if (Object.hasOwn(store, 'contextGuardComfortCap') && !validContextGuardComfortCap(store.contextGuardComfortCap)) return 'invalidContextGuardComfortCap';
+  return '';
+}
+
 function readPreferences() {
   let revision;
   let raw;
@@ -260,6 +287,7 @@ function readPreferences() {
       (store.themeAccent !== undefined && !VALID_THEME_ACCENTS.has(store.themeAccent)) ||
       (store.fontScale !== undefined && !VALID_FONT_SCALES.has(store.fontScale)) ||
       (store.pluginUpdateMode !== undefined && !VALID_UPDATE_MODES.has(store.pluginUpdateMode)) ||
+      contextPreferenceError(store) ||
       ROLE_NAME_FIELDS.some(field => normalizeRoleDisplayName(store[field]) === null)) {
     throw new Error(t('preferencesInvalid'));
   }
@@ -307,17 +335,18 @@ function loadProjectMap() {
       if (!file.endsWith('.json')) continue;
       try {
         const path = join(PROJECTS_DIR, file);
+        const stat = lstatSync(path);
+        if (!stat.isFile()) continue;
         const obj = JSON.parse(readFileSync(path, 'utf8'));
         const id = obj.id || obj.projectId || file.replace(/\.json$/i, '');
         const name = obj.name || obj.displayName || obj.title || '';
         if (Object.hasOwn(obj, 'sidecar') || typeof id !== 'string' || !id || typeof name !== 'string' || !name.trim()) continue;
-        const stat = statSync(path);
-        const project = { name: name.trim(), createdAtMs: stat.birthtimeMs || stat.mtimeMs };
-        byId.set(id, project);
         const resources = Array.isArray(obj.projectResources?.resources) ? obj.projectResources.resources : [];
-        const uris = new Set([obj.folderUri, ...resources.map(resource => resource?.folderUri)]
-          .filter(uri => typeof uri === 'string' && uri)
-          .map(normalizeWorkspaceUri));
+        const folders = [...new Set([obj.folderUri, ...resources.map(resource => resource?.folderUri)]
+          .filter(uri => typeof uri === 'string' && uri))];
+        const project = { name: name.trim(), createdAtMs: stat.birthtimeMs || stat.mtimeMs, folders };
+        byId.set(id, project);
+        const uris = new Set(folders.map(normalizeWorkspaceUri));
         for (const uri of uris) {
           byUri.set(uri, byUri.has(uri) && byUri.get(uri) !== project ? null : project);
         }
@@ -443,15 +472,20 @@ function loadDbStatsMap(id) {
     if (index.schemaVersion !== schemaVersion) {
       const columns = db.prepare('PRAGMA table_info(conversation_summaries)').all();
       index.groupColumn = columns.some(column => column.name === 'group_id') ? ', group_id' : '';
+      const subagent = columns.flatMap(({ name }) => name === 'parent_conversation_id' ? ["trim(parent_conversation_id) <> ''"]
+        : name === 'nesting_depth' ? ['nesting_depth > 0'] : []);
+      index.subagentColumn = subagent.length ? ', (' + subagent.join(' OR ') + ') AS indexed_subagent' : '';
       index.schemaVersion = schemaVersion;
     }
-    const sql = 'SELECT conversation_id, step_count, workspace_uris, preview' + index.groupColumn + ' FROM conversation_summaries';
+    const sql = 'SELECT conversation_id, step_count, workspace_uris, preview' + index.groupColumn +
+      (id === undefined ? '' : index.subagentColumn) + ' FROM conversation_summaries';
     const rows = id === undefined ? db.prepare(sql).iterate() : db.prepare(sql + ' WHERE conversation_id = ?').iterate(id);
     for (const r of rows) {
       map.set(r.conversation_id, {
         stepCount: Number(r.step_count) || 0,
         ...workspaceFromIndex(r.workspace_uris),
         groupId: r.group_id,
+        isSubagent: r.indexed_subagent === 1,
         preview: (r.preview || '').trim(),
       });
     }
@@ -822,6 +856,8 @@ function serializeMutation(handler) {
 app.page('/', () => readFileSync(join(__dirname, 'index.html'), 'utf8'));
 
 function preferenceResponse(store) {
+  const contextPreferences = Object.fromEntries(Object.entries(CONTEXT_GUARD_DEFAULTS)
+    .map(([key, fallback]) => [key, store[key] ?? fallback]));
   return {
     language: store.language ?? null,
     exportDir: store.exportDir || DEFAULT_EXPORT_DIR,
@@ -832,6 +868,9 @@ function preferenceResponse(store) {
     pluginUpdateMode: store.pluginUpdateMode ?? 'manual',
     userDisplayName: normalizeRoleDisplayName(store.userDisplayName),
     assistantDisplayName: normalizeRoleDisplayName(store.assistantDisplayName),
+    defaultNewSessionModel: store.defaultNewSessionModel ?? CURRENT_MODEL,
+    ...contextPreferences,
+    contextGuardStatus: getContextGuardStatus(contextPreferences),
     trashSummary: summarizeTrash(getTrashRetentionMs(store)),
   };
 }
@@ -845,7 +884,9 @@ registerApi('/api/preferences', serializeMutation(async data => {
   const writesUpdateMode = Object.hasOwn(data, 'pluginUpdateMode');
   const rolePatch = ROLE_NAME_FIELDS.filter(field => Object.hasOwn(data, field))
     .map(field => [field, normalizeRoleDisplayName(data[field])]);
-  if (!writesLanguage && !writesExport && !writesRetention && !writesAccent && !writesFont && !writesUpdateMode && !rolePatch.length) {
+  const contextPatch = ['defaultNewSessionModel', ...Object.keys(CONTEXT_GUARD_DEFAULTS)]
+    .filter(field => Object.hasOwn(data, field)).map(field => [field, data[field]]);
+  if (!writesLanguage && !writesExport && !writesRetention && !writesAccent && !writesFont && !writesUpdateMode && !rolePatch.length && !contextPatch.length) {
     return preferenceResponse(readPreferences());
   }
 
@@ -860,7 +901,9 @@ registerApi('/api/preferences', serializeMutation(async data => {
     throw new Error(t('invalidExportDirectory'));
   }
   const previous = readPreferencesOrDefault();
-  const next = { ...previous };
+  const next = { ...previous, ...Object.fromEntries(contextPatch) };
+  const contextError = contextPreferenceError(next);
+  if (contextError) throw new Error(t(contextError));
   if (writesLanguage) next.language = language;
   if (writesRetention) next.trashRetentionDays = trashRetentionDays;
   if (writesAccent) next.themeAccent = themeAccent;
@@ -1295,6 +1338,245 @@ async function verifyTagUpdate(id, expected, reply) {
 function getSavedTags(store) {
   return normalizeTags(Array.isArray(store?.savedTags) ? store.savedTags : []);
 }
+
+function listAllOfficialWorkspaces() {
+  const workspaces = [...loadProjectMap().byId]
+    .filter(([id]) => id !== NO_PROJECT)
+    .map(([projectId, { name, folders, createdAtMs }]) => ({
+      projectId, projectKey: 'project:' + projectId, name, folders, createdAtMs,
+    }));
+  const order = projectOrderFor(workspaces.map(({ projectKey, name }) => ({ projectKey, projectLabel: name })));
+  const collator = new Intl.Collator(getRequestLanguage());
+  workspaces.sort((a, b) => (order.get(a.name) ?? Infinity) - (order.get(b.name) ?? Infinity) ||
+    a.createdAtMs - b.createdAtMs || collator.compare(a.name, b.name) || compareId(a.projectId, b.projectId));
+  workspaces.push({ projectId: NO_PROJECT, projectKey: 'unassigned', name: t('unassignedProject'), folders: [], createdAtMs: null });
+  return workspaces;
+}
+
+registerApi('/api/workspaces', async () => ({ workspaces: listAllOfficialWorkspaces(), unassignedLabel: t('unassignedProject') }));
+
+function preferredSessionModel(model) {
+  if (model === undefined || model === '' || model === FOLLOW_SETTINGS) {
+    return readPreferencesOrDefault().defaultNewSessionModel ?? CURRENT_MODEL;
+  }
+  if (!validNewSessionModel(model)) throw new Error(t('invalidDefaultModel'));
+  return model;
+}
+
+registerApi('/api/models', async ({ force, sessionId }) => {
+  if (sessionId && !isSafeConversationId(sessionId)) throw new Error(t('invalidCreateRequest'));
+  const modelInfo = await modelsService.listOfficialModels({ force: force === true });
+  const { modelId, label, source, fallbackFrom } = await modelsService.resolveEffectiveModel({
+    preferredModel: preferredSessionModel(), sourceConversationId: sessionId, modelInfo,
+  });
+  return {
+    ...modelInfo,
+    ...(modelInfo.error ? { error: undefined, warning: t('modelsUnavailable') } : {}),
+    effectiveModelId: modelId, effectiveModelLabel: label, modelSource: source, fallbackFrom,
+  };
+});
+
+function validatedProjectId(value) {
+  if (value === undefined || value === '') return NO_PROJECT;
+  if (typeof value === 'string' && (value === NO_PROJECT || loadProjectMap().byId.has(value))) return value;
+  throw new Error(t('invalidCreateRequest'));
+}
+
+function sessionInput({ title = '', prompt = '', tags = [], model }, projectId) {
+  if (typeof title !== 'string' || [...title.trim()].length > 160 ||
+      typeof prompt !== 'string' || prompt.length > 32_000 ||
+      !Array.isArray(tags) || tags.some(tag => typeof tag !== 'string')) throw new Error(t('invalidCreateRequest'));
+  const normalizedTags = normalizeTags(tags);
+  if (normalizedTags.length > 20 || normalizedTags.some(tag => [...tag].length > 64)) throw new Error(t('invalidCreateRequest'));
+  return { title: title.trim(), prompt, tags: normalizedTags, projectId, preferredModel: preferredSessionModel(model) };
+}
+
+function shortHostError(err) {
+  return redactSensitiveText(err?.message || '').slice(0, 240);
+}
+
+async function createNativeSession(input, sourceConversationId = '') {
+  const { title, prompt, tags, projectId, preferredModel } = input;
+  const { modelId, label, source, fallbackFrom } = await modelsService.resolveEffectiveModel({ preferredModel, sourceConversationId });
+  const warnings = fallbackFrom ? [t('sessionModelFallback', fallbackFrom)] : [];
+  let id;
+  let native;
+  try {
+    const reply = await callConversationService('CreateConversation', {
+      projectId,
+      ...(title ? { title } : {}),
+      ...(modelId ? { model: modelId } : {}),
+      ...(tags.length ? { tags } : {}),
+      ...(prompt.trim() ? { prompt: [{ text: prompt }] } : {}),
+    });
+    native = reply.conversation ?? reply;
+    id = native.id ?? native.conversationId ?? reply.conversationId ?? reply.id ?? reply.cascadeId;
+    if (!isSafeConversationId(id) || id === sourceConversationId) throw new Error(t('unknownConversation'));
+  } catch (err) {
+    throw new Error(t('createConversationFailed', shortHostError(err)), { cause: err });
+  } finally {
+    // A response can be lost after the host has already created the chat.
+    invalidateSnapshots();
+  }
+  invalidateCount();
+  return {
+    native, result: { ok: true, conversation: { id, projectId, title }, usedModel: modelId, usedModelLabel: label, modelSource: source, warnings },
+  };
+}
+
+function matchesSessionAnnotations(conversation, annotations) {
+  if (!isRecord(conversation?.annotations)) return false;
+  return Object.entries(annotations).every(([key, expected]) => {
+    const value = conversation.annotations[key];
+    if (key === 'tags') return Array.isArray(value) && value.every(tag => typeof tag === 'string') &&
+      sameTags(normalizeTags(value), expected) && sameTags(nativeTagsOf(conversation), expected);
+    return value === expected || (value === undefined && expected === false);
+  });
+}
+
+async function applyCreatedAnnotations(id, annotations, warnings, initial) {
+  if (!Object.keys(annotations).length || (initial?.id === id && matchesSessionAnnotations(initial, annotations))) return true;
+  let error;
+  try {
+    const reply = await updateNativeAnnotations(id, annotations);
+    const conversation = unpackConversation(reply, id);
+    if (conversation.id === id && matchesSessionAnnotations(conversation, annotations)) return true;
+  } catch (err) {
+    error = err;
+  } finally {
+    invalidateSnapshots();
+  }
+  try {
+    if (matchesSessionAnnotations(await getNativeConversation(id), annotations)) return true;
+  } catch (err) {
+    error ??= err;
+  }
+  warnings.push(t('sessionAnnotationFailed', shortHostError(error)));
+  return false;
+}
+
+registerApi('/api/create-conversation', serializeMutation(async data => {
+  const input = sessionInput(data, validatedProjectId(data.projectId));
+  const { native, result } = await createNativeSession(input);
+  if (input.tags.length) await applyCreatedAnnotations(result.conversation.id, { tags: input.tags }, result.warnings, native);
+  return result;
+}));
+
+async function transferSource(id, store) {
+  if (!isSafeConversationId(id)) throw new Error(t('invalidCreateRequest'));
+  if (store.conversations[id]?.trash) throw new Error(t('transferBlockedTrash'));
+  const native = await getNativeConversation(id);
+  const stats = loadDbStatsMap(id).get(id) || {};
+  if (getConversationStatus(native).isSubagent || stats.isSubagent) throw new Error(t('transferBlockedSubagent'));
+  const projectMap = loadProjectMap();
+  const item = conversationItem({ ...native, id }, projectMap, stats, store.conversations[id] || {},
+    Date.now(), getTrashRetentionMs(), createTranslator());
+  const indexedProject = !item.projectId && stats.workspaceUri && projectMap.byUri.get(normalizeWorkspaceUri(stats.workspaceUri));
+  const indexedId = indexedProject && [...projectMap.byId].find(([, project]) => project === indexedProject)?.[0];
+  return { ...item, projectId: item.projectId || indexedId || (stats.workspaceUri ? null : NO_PROJECT) };
+}
+
+async function prepareHandoff(source, targetProjectId, note) {
+  const stats = await inspectHandoffSnapshot(AGY_DIR, source.id);
+  const sameWorkspace = source.projectId === targetProjectId;
+  const defaultPrompt = buildTransferPrompt({
+    snapshot: stats, source, sameWorkspace, note,
+    sourceProjectName: source.projectLabel,
+    targetProjectName: loadProjectMap().byId.get(targetProjectId)?.name ?? t('unassignedProject'),
+    locale: getRequestLanguage(),
+  });
+  // Transcript excerpts are already in the editable, redacted prompt.
+  return {
+    defaultPrompt,
+    stats: {
+      totalSteps: stats.totalSteps, actualTokens: stats.actualTokens, cacheHitRate: stats.cacheHitRate, compacted: stats.compacted,
+      userTurns: stats.userTurns, lastModel: stats.lastModel, truncated: stats.truncated,
+    },
+  };
+}
+
+registerApi('/api/session-handoff-preview', async ({ conversationId, targetProjectId }) => {
+  const source = await transferSource(conversationId, readMetaStore({ writable: false }));
+  const target = targetProjectId === undefined ? source.projectId : validatedProjectId(targetProjectId);
+  return {
+    ok: true, sourceId: source.id, sourceTitle: redactSensitiveText(source.title), sourceProjectId: source.projectId,
+    sourceProjectName: source.projectLabel,
+    sameWorkspaceDefault: source.projectId === NO_PROJECT || loadProjectMap().byId.has(source.projectId),
+    ...await prepareHandoff(source, target),
+  };
+});
+
+registerApi('/api/transfer-conversation', serializeMutation(async data => {
+  const { sourceId, note = '', inheritTags = true, inheritPinStar = true,
+    inheritGroup = true, inheritLocalNote = true, archiveSource = true } = data;
+  if ([inheritTags, inheritPinStar, inheritGroup, inheritLocalNote, archiveSource].some(value => typeof value !== 'boolean') ||
+      typeof note !== 'string' || note.length > 2000) throw new Error(t('invalidCreateRequest'));
+  const store = readMetaStore();
+  const source = await transferSource(sourceId, store);
+  const target = validatedProjectId(data.targetProjectId ?? source.projectId);
+  const tags = inheritTags ? source.tags : [];
+  const suggestedTitle = [...redactSensitiveText(source.title)].slice(0, 160).join('');
+  const input = sessionInput({ ...data, title: data.title ?? suggestedTitle, tags }, target);
+  if (!input.prompt.trim()) {
+    const handoffSource = inheritLocalNote ? source : { ...source, note: '' };
+    input.prompt = (await prepareHandoff(handoffSource, target, note)).defaultPrompt;
+  }
+  const { native, result } = await createNativeSession(input, sourceId);
+  const { id } = result.conversation;
+  const annotations = {
+    ...(tags.length ? { tags } : {}),
+    ...(inheritPinStar ? { pinned: source.pinned, starred: source.starred } : {}),
+    ...(inheritGroup && source.groupId ? { conversationGroupId: source.groupId } : {}),
+  };
+  const annotationsSaved = await applyCreatedAnnotations(id, annotations, result.warnings, native);
+  let noteSaved = false;
+  if (inheritLocalNote && source.note) {
+    try {
+      store.conversations[id] = { ...store.conversations[id], note: source.note };
+      writeMetaStore(store);
+      invalidateSnapshots();
+      noteSaved = true;
+    } catch {
+      result.warnings.push(t('sessionNoteFailed'));
+    }
+  }
+  let sourceArchived = source.archived;
+  if (archiveSource) {
+    if (!annotationsSaved || (inheritLocalNote && source.note && !noteSaved)) {
+      result.warnings.push(t('transferArchiveSkippedIncomplete'));
+    } else {
+      try {
+        const current = await getNativeConversation(sourceId);
+        sourceArchived = getKnownArchiveState(current);
+        if (!sourceArchived) {
+          const status = getConversationStatus(current);
+          if (status.isSubagent || loadDbStatsMap(sourceId).get(sourceId)?.isSubagent) throw new Error(t('transferBlockedSubagent'));
+          requireIdle(status, 'archive');
+          try {
+            await updateNativeAnnotations(sourceId, { archived: true });
+            sourceArchived = true;
+            invalidateCount();
+          } finally {
+            invalidateSnapshots();
+          }
+        }
+      } catch (err) {
+        result.warnings.push(t('transferArchiveSkippedRunning', shortHostError(err)));
+      }
+    }
+  }
+  return {
+    ...result, sourceId, sourceArchived,
+    inherited: {
+      tags: tags.length > 0 && annotationsSaved, pinStar: inheritPinStar && annotationsSaved,
+      group: Boolean(annotations.conversationGroupId && annotationsSaved), localNote: noteSaved,
+    },
+  };
+}));
+
+registerApi('/api/storage-health', async ({ force }) => storageHealth.scan({
+  force: force === true, locale: getRequestLanguage(), loadConversations: async () => (await loadConversationData()).items,
+}));
 
 function setSavedTags(store, tags) {
   const next = normalizeTags(tags);

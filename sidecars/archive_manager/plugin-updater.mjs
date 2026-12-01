@@ -9,7 +9,7 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs';
-import { basename, join } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 export const OFFICIAL_GITHUB_REPO = 'YukiKaguraA/agy-archive-manager';
 export const GITHUB_RELEASE_API_URL =
@@ -312,7 +312,6 @@ export function createPluginUpdater({
   }
 
   async function verifyCoreJsSyntax(rootDir) {
-    if (!nodeExec) return;
     const files = [
       join(rootDir, 'sidecars', 'archive_manager', 'server.mjs'),
       join(rootDir, 'sidecars', 'archive_manager', 'server-locale.mjs'),
@@ -321,9 +320,49 @@ export function createPluginUpdater({
       join(rootDir, 'sidecars', 'archive_manager', 'search.mjs'),
       join(rootDir, 'sidecars', 'archive_manager', 'search-worker.mjs'),
       join(rootDir, 'sidecars', 'archive_manager', 'plugin-updater.mjs'),
+      join(rootDir, 'sidecars', 'archive_manager', 'session-detail-stats.mjs'),
+      join(rootDir, 'sidecars', 'archive_manager', 'models-service.mjs'),
+      join(rootDir, 'sidecars', 'archive_manager', 'session-handoff.mjs'),
+      join(rootDir, 'sidecars', 'archive_manager', 'handoff-locale.mjs'),
+      join(rootDir, 'sidecars', 'archive_manager', 'storage-health.mjs'),
+      join(rootDir, 'sidecars', 'archive_manager', 'transcript-tail.mjs'),
+      join(rootDir, 'sidecars', 'archive_manager', 'context-guard.mjs'),
+      join(rootDir, 'hooks', 'hook-pre-invocation.mjs'),
+      join(rootDir, 'hooks', 'hook-stop.mjs'),
+      join(rootDir, 'hooks', 'run-hook.mjs'),
     ];
-    for (const file of files) {
-      if (existsSync(file)) await runExecFile(nodeExec, ['--check', file]);
+    const pending = new Set(files.filter(existsSync));
+    const checked = new Set();
+    const relativeImport = /^\s*(?:import(?:\s+[^'";`]+?\s+from)?|export\s+(?:\*|\{[^}]*\})\s+from)\s*(['"])(\.{1,2}\/[^'"\r\n]+)\1/gm;
+    for (const file of pending) {
+      checked.add(file);
+      if (!/\.[cm]?js$/iu.test(file)) continue;
+      if (nodeExec) await runExecFile(nodeExec, ['--check', file]);
+      const source = readFileSync(file, 'utf8');
+      for (const [, , specifier] of source.matchAll(relativeImport)) {
+        const dependency = resolve(dirname(file), specifier);
+        const path = relative(rootDir, dependency);
+        if (isAbsolute(path) || path === '..' || path.startsWith('..' + sep) ||
+            !existsSync(dependency) || !lstatSync(dependency).isFile()) throw new Error(t('updatePackageInvalid'));
+        if (!checked.has(dependency)) pending.add(dependency);
+      }
+    }
+  }
+
+  function validatePackagedHooks(rootDir, version) {
+    const manifestPath = join(rootDir, 'hooks.json');
+    const hooksDir = join(rootDir, 'hooks');
+    const guardModule = join(rootDir, 'sidecars', 'archive_manager', 'context-guard.mjs');
+    if (version !== '2.4.2-rc1' && !existsSync(manifestPath) && !existsSync(hooksDir) && !existsSync(guardModule)) return;
+    const guard = readJsonSafe(manifestPath)?.['archive-manager-context-guard'];
+    const hooks = [['PreInvocation', 'hook-pre-invocation.mjs'], ['Stop', 'hook-stop.mjs']];
+    if (!guard || hooks.some(([event, file]) => !Array.isArray(guard[event]) ||
+        !guard[event].some(hook => hook?.type === 'command' && hook.command === 'node hooks/' + file) ||
+        !existsSync(join(hooksDir, file))) ||
+        !existsSync(join(hooksDir, 'run-hook.mjs')) ||
+        !existsSync(guardModule) ||
+        !existsSync(join(rootDir, 'sidecars', 'archive_manager', 'transcript-tail.mjs'))) {
+      throw new Error(t('updatePackageInvalid'));
     }
   }
 
@@ -586,6 +625,7 @@ export function createPluginUpdater({
           throw new Error(t('updateDowngradeBlocked', extractedVer || '?', previousVersion));
         }
 
+        validatePackagedHooks(extractedRoot, extractedVer);
         await verifyCoreJsSyntax(extractedRoot);
 
         mkdirSync(backupDir, { recursive: true });

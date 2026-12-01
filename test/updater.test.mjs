@@ -131,17 +131,33 @@ test('git update channel enforces dev-repo isolation, clean tree, main branch, a
   assert.equal(restarted, 1);
 });
 
-test('archive update channel unpacks tar.gz, prunes obsolete files, and triggers restart', async () => {
+function makeArchiveUpdater({ omitHookFile = false, brokenImport = false, omitHooks = false, version = '2.5.0' } = {}) {
   const { base, pluginRoot, dataDir } = makeSandbox('2.3.4');
   writeFileSync(join(pluginRoot, 'legacy-obsolete.txt'), 'remove me');
 
   const pkgDir = join(base, 'pkg');
   mkdirSync(join(pkgDir, 'sidecars', 'archive_manager'), { recursive: true });
-  writeFileSync(join(pkgDir, 'plugin.json'), JSON.stringify({ name: 'archive-manager', version: '2.5.0' }));
+  writeFileSync(join(pkgDir, 'plugin.json'), JSON.stringify({ name: 'archive-manager', version }));
   writeFileSync(join(pkgDir, 'sidecars', 'archive_manager', 'sidecar.json'), '{}');
-  writeFileSync(join(pkgDir, 'sidecars', 'archive_manager', 'server.mjs'), 'export const v = 2;\n');
+  writeFileSync(join(pkgDir, 'sidecars', 'archive_manager', 'server.mjs'),
+    brokenImport ? "import './models-service.mjs';\n" : 'export const v = 2;\n');
   writeFileSync(join(pkgDir, 'sidecars', 'archive_manager', 'server-locale.mjs'), 'export const l = 2;\n');
   writeFileSync(join(pkgDir, 'sidecars', 'archive_manager', 'index.html'), '<html>new</html>');
+  const hookManifest = {
+    'archive-manager-context-guard': {
+      PreInvocation: [{ type: 'command', command: 'node hooks/hook-pre-invocation.mjs', timeout: 5 }],
+      Stop: [{ type: 'command', command: 'node hooks/hook-stop.mjs', timeout: 5 }],
+    },
+  };
+  if (!omitHooks) {
+    mkdirSync(join(pkgDir, 'hooks'));
+    writeFileSync(join(pkgDir, 'hooks.json'), JSON.stringify(hookManifest));
+    writeFileSync(join(pkgDir, 'hooks', 'hook-pre-invocation.mjs'), 'export const pre = true;\n');
+    if (!omitHookFile) writeFileSync(join(pkgDir, 'hooks', 'hook-stop.mjs'), 'export const stop = true;\n');
+    writeFileSync(join(pkgDir, 'hooks', 'run-hook.mjs'), 'export const runHook = true;\n');
+    writeFileSync(join(pkgDir, 'sidecars', 'archive_manager', 'context-guard.mjs'), 'export const guard = true;\n');
+    writeFileSync(join(pkgDir, 'sidecars', 'archive_manager', 'transcript-tail.mjs'), 'export const tail = true;\n');
+  }
   writeFileSync(join(pkgDir, 'README.md'), Array.from({ length: 80 }, (_, i) => `Release note line ${i}: ${Math.sin(i).toFixed(8)}`).join('\n'));
   const tarFile = join(base, 'archive-manager.tar.gz');
   execFileSync('tar', ['-czf', tarFile, '-C', pkgDir, '.']);
@@ -155,19 +171,55 @@ test('archive update channel unpacks tar.gz, prunes obsolete files, and triggers
     fetchImpl: async (url) => {
       if (url.includes('api.github.com')) {
         return new Response(JSON.stringify({
-          tag_name: 'v2.5.0',
-          assets: [{ name: 'archive-manager.tar.gz', browser_download_url: 'https://github.com/YukiKaguraA/agy-archive-manager/releases/download/v2.5.0/archive-manager.tar.gz' }],
+          tag_name: 'v' + version,
+          assets: [{ name: 'archive-manager.tar.gz', browser_download_url: 'https://github.com/YukiKaguraA/agy-archive-manager/releases/download/v' + version + '/archive-manager.tar.gz' }],
         }), { status: 200 });
       }
       return new Response(tarBuf, { status: 200 });
     },
   });
 
+  return { pluginRoot, updater, hookManifest, restartCount: () => restarted };
+}
+
+test('archive update channel installs hooks, prunes obsolete files, and triggers restart', async () => {
+  const { pluginRoot, updater, hookManifest, restartCount } = makeArchiveUpdater();
   const result = await updater.applyUpdate();
   assert.equal(result.ok, true, result.message);
   assert.equal(result.mode, 'archive');
   assert.equal(result.currentVersion, '2.5.0');
-  assert.equal(restarted, 1);
+  assert.equal(restartCount(), 1);
   assert.equal(existsSync(join(pluginRoot, 'legacy-obsolete.txt')), false);
   assert.equal(readFileSync(join(pluginRoot, 'sidecars', 'archive_manager', 'index.html'), 'utf8'), '<html>new</html>');
+  assert.deepEqual(JSON.parse(readFileSync(join(pluginRoot, 'hooks.json'), 'utf8')), hookManifest);
+  assert.equal(readFileSync(join(pluginRoot, 'hooks', 'hook-pre-invocation.mjs'), 'utf8'), 'export const pre = true;\n');
+  assert.equal(readFileSync(join(pluginRoot, 'hooks', 'hook-stop.mjs'), 'utf8'), 'export const stop = true;\n');
+});
+
+test('archive update with a missing registered hook preserves the installed plugin', async () => {
+  const { pluginRoot, updater, restartCount } = makeArchiveUpdater({ omitHookFile: true });
+  const result = await updater.applyUpdate();
+  assert.equal(result.ok, false);
+  assert.equal(result.currentVersion, '2.3.4');
+  assert.equal(restartCount(), 0);
+  assert.equal(existsSync(join(pluginRoot, 'legacy-obsolete.txt')), true);
+  assert.equal(existsSync(join(pluginRoot, 'hooks.json')), false);
+});
+
+test('an archive with a missing runtime import preserves the installed plugin', async () => {
+  const { pluginRoot, updater, restartCount } = makeArchiveUpdater({ brokenImport: true });
+  const result = await updater.applyUpdate();
+  assert.equal(result.ok, false);
+  assert.equal(result.currentVersion, '2.3.4');
+  assert.equal(restartCount(), 0);
+  assert.equal(existsSync(join(pluginRoot, 'legacy-obsolete.txt')), true);
+});
+
+test('the RC upgrade rejects an archive that omits the entire hooks bundle', async () => {
+  const { pluginRoot, updater, restartCount } = makeArchiveUpdater({ version: '2.4.2-rc1', omitHooks: true });
+  const result = await updater.applyUpdate();
+  assert.equal(result.ok, false);
+  assert.equal(result.currentVersion, '2.3.4');
+  assert.equal(restartCount(), 0);
+  assert.equal(existsSync(join(pluginRoot, 'legacy-obsolete.txt')), true);
 });

@@ -1,0 +1,18 @@
+{
+  "archive-manager-context-guard": {
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "node hooks/hook-pre-invocation.mjs",
+        "timeout": 5
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "node hooks/hook-stop.mjs",
+        "timeout": 5
+      }
+    ]
+  }
+}

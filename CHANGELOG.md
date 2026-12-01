@@ -15,6 +15,19 @@ All notable changes to **Session Manager (`archive-manager`)** are documented he
 - Added `tools/lib/panel-harness.mjs`, `tools/render-demo.mjs` (zero-dependency Chrome CDP + pure-Node animated WebP `docs/screenshots/demo.webp`), and `docs/screenshots/preview-stats.png`.
 - Added the Usage Monitor integration section with acknowledgments to `yuhuan-dev/antigravity-usage-monitor`, simplified the license section, and added `#readme-top` back-to-top links.
 
+## [2.4.2-rc1] - 2026-12-02（预发布 / Pre-release）
+
+### 新增 / Added
+
+- 在面板新建会话，或用可编辑的脱敏交接简报在原工作区、其他工作区开启新会话。
+- 新建和续聊默认沿用当前模型，支持实时查看官方模型、设置默认选择和单次覆写。
+- 设置页可按需体检会话库存储，查看主会话、回收站、子代理和孤儿数据的占用，以及语言服务器内存和体积排行。
+- 上下文接近设定上限时提醒换窗，支持关闭、自动避让同类插件、调整阈值和提醒方式。
+- Create chats in any official workspace or continue in a new chat with an editable, redacted handoff.
+- Reuse the current model by default, choose from the live official model list, or override the selection for one chat.
+- Run a read-only storage check on demand, with usage by chat category, language-server memory, and a top-ten list.
+- Receive context reminders at configurable thresholds, with an option to defer to another guard or turn reminders off.
+
 ## [2.4.1] - 2026-12-01
 
 ### 新增 / Added

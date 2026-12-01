@@ -52,7 +52,7 @@ export function buildMockScript({ version }) {
   const now = Date.now();
   const h = 3600_000;
   const item = (id, title, project, hoursAgo, steps, extra = {}) => ({
-    id, title, project, projectKey: 'project:' + project, projectLabel: project, stepCount: steps,
+    id, title, project, projectId: project, projectKey: 'project:' + project, projectLabel: project, stepCount: steps,
     lastModifiedMs: now - hoursAgo * h, lastModified: new Date(now - hoursAgo * h).toISOString(),
     archived: false, pinned: false, starred: false, isRunning: false, tags: [], note: '', summary: '', matchSnippet: '',
     ...extra,
@@ -121,6 +121,82 @@ export function buildMockScript({ version }) {
         userDisplayName: '',
         assistantDisplayName: '',
         trashSummary: { totalCount: 0, expiredCount: 0 },
+        defaultNewSessionModel: '__current__',
+        contextGuardMode: 'auto',
+        contextGuardDelivery: 'banner',
+        contextGuardWarnPct: 75,
+        contextGuardCriticalPct: 90,
+        contextGuardComfortCap: 400000,
+      };
+      const noWorkspace = 'outside-of-project';
+      const workspaces = ['demo-workspace', 'agent-sdk', 'infra-kit', 'archive-manager', 'empty-project'].map(projectId => ({
+        projectId, projectKey: 'project:' + projectId, name: projectId, folders: [], createdAtMs: now - 86400_000,
+      }));
+      const unassignedLabels = { 'zh-CN': '无工作区', en: 'No workspace', 'zh-TW': '無工作區', ja: 'ワークスペースなし', ko: '작업공간 없음' };
+      const models = [
+        { modelId: 'gemini-4-neon-high', label: 'Gemini 4 Neon (High)', isDefault: true },
+        { modelId: 'claude-sonnet-4', label: 'Claude Sonnet 4', isDefault: false },
+      ];
+      const itemById = id => items.find(item => item.id === id);
+      const modelInfo = ({ sessionId, model }) => {
+        const preferred = model && model !== '__follow_settings__' ? model : preferences.defaultNewSessionModel;
+        const configured = models.find(entry => entry.modelId === preferred);
+        const match = configured ?? models[sessionId === 'c2' ? 1 : 0];
+        return {
+          ok: true, models, defaultModelId: models[0].modelId, effectiveModelId: match.modelId, effectiveModelLabel: match.label,
+          modelSource: configured ? 'configured' : sessionId ? 'session' : 'active',
+        };
+      };
+      let nextId = 0;
+      const createConversation = ({ projectId = noWorkspace, title, prompt, model, locale, tags = [], sourceId }) => {
+        const id = 'created-' + (++nextId);
+        const projectLabel = projectId === noWorkspace ? unassignedLabels[locale] : projectId;
+        const created = {
+          id, title: title || 'New conversation', project: projectId, projectId, projectLabel,
+          projectKey: projectId === noWorkspace ? 'unassigned' : 'project:' + projectId,
+          tags, note: '', archived: false, starred: false, pinned: false, isRunning: false, stepCount: Number(Boolean(prompt)),
+          lastModifiedMs: Date.now(), lastModified: new Date().toISOString(),
+        };
+        items.unshift(created);
+        previews[id] = { source: 'transcript_full', warnings: [], messages: prompt ? [{ role: 'user', content: prompt }] : [] };
+        const { effectiveModelId, effectiveModelLabel, modelSource } = modelInfo({ sessionId: sourceId, model });
+        return { ok: true, conversation: created, usedModel: effectiveModelId, usedModelLabel: effectiveModelLabel, modelSource, warnings: [] };
+      };
+      const previewHandoff = ({ conversationId, targetProjectId, locale }) => {
+        const source = itemById(conversationId);
+        if (!source) return { error: 'Conversation was not found' };
+        const dialogLabels = {
+          'zh-CN': ['在同一工作区继续', '转移至'],
+          en: ['Continue in workspace', 'Transfer to'],
+          'zh-TW': ['在同一工作區繼續', '轉移至'],
+          ja: ['同じワークスペースで続けます', '移動先'],
+          ko: ['같은 작업공간에서 계속', '이동 대상'],
+        };
+        const [same, cross] = dialogLabels[locale] ?? dialogLabels.en;
+        const target = targetProjectId || source.projectId;
+        const targetLabel = target === noWorkspace ? unassignedLabels[locale] : target;
+        const heading = target === source.projectId ? same : cross;
+        return {
+          ok: true, sourceId: source.id, sourceTitle: source.title, sourceProjectId: source.projectId,
+          sourceProjectName: source.projectLabel, sameWorkspaceDefault: true,
+          defaultPrompt: heading + ' · ' + targetLabel + '\\n\\n' + source.title + '\\n' + source.id,
+          stats: { actualTokens: 68400, totalSteps: source.stepCount, userTurns: stats[source.id]?.turnCount },
+        };
+      };
+      const scanStorage = () => {
+        const consumers = items.map((item, index) => ({
+          id: item.id, kind: 'main', title: item.title, projectLabel: item.projectLabel, archived: item.archived,
+          dbBytes: (index + 1) * 850000, walBytes: 32768, brainBytes: (index + 1) * 310000,
+          canPreview: true, hasLogsDir: true,
+        })).map(x => ({ ...x, totalBytes: x.dbBytes + x.walBytes + x.brainBytes }));
+        const sum = key => consumers.reduce((total, item) => total + item[key], 0);
+        const totalBytes = sum('totalBytes');
+        return {
+          scannedAt: Date.now(), totalBytes, conversationsBytes: sum('dbBytes') + sum('walBytes'),
+          brainBytes: sum('brainBytes'), lsMemoryMb: 318, warn: false, warnReasons: [],
+          categories: { main: { count: consumers.length, bytes: totalBytes } },
+          topConsumers: consumers.sort((a, b) => b.totalBytes - a.totalBytes).slice(0, 10),
+        };
       };
       const updateStatus = checkedAtMs => ({
         currentVersion: version,
@@ -162,7 +238,40 @@ export function buildMockScript({ version }) {
         return { ok: true, succeeded, unchanged: [], skipped: [], failed: [], merged };
       };
       const api = {
-        '/api/preferences': ({ locale, ...patch }) => ({ ...Object.assign(preferences, patch) }),
+        '/api/preferences': ({ locale, ...patch }) => ({
+          ...Object.assign(preferences, patch),
+          contextGuardStatus: { effectiveState: preferences.contextGuardMode === 'off' ? 'disabled' : 'active', competitors: [] },
+        }),
+        '/api/workspaces': ({ locale }) => {
+          const name = unassignedLabels[locale] ?? unassignedLabels.en;
+          return {
+            workspaces: [...workspaces, { projectId: noWorkspace, projectKey: 'unassigned', name, folders: [], createdAtMs: null }],
+            unassignedLabel: name,
+          };
+        },
+        '/api/models': modelInfo,
+        '/api/create-conversation': createConversation,
+        '/api/session-handoff-preview': previewHandoff,
+        '/api/transfer-conversation': ({ sourceId, targetProjectId, inheritTags, inheritPinStar, inheritGroup, inheritLocalNote, archiveSource, ...input }) => {
+          const source = itemById(sourceId);
+          if (!source) return { error: 'Conversation was not found' };
+          const result = createConversation({
+            ...input, sourceId, projectId: targetProjectId,
+            prompt: input.prompt || previewHandoff({ conversationId: sourceId, targetProjectId, locale: input.locale }).defaultPrompt,
+            tags: inheritTags ? [...source.tags] : [],
+          });
+          const created = result.conversation;
+          if (inheritPinStar) { created.pinned = source.pinned; created.starred = source.starred; }
+          if (inheritGroup) created.groupId = source.groupId;
+          if (inheritLocalNote) created.note = source.note;
+          if (archiveSource && !source.isRunning) source.archived = true;
+          if (archiveSource && source.isRunning) result.warnings.push('The source conversation is still running and was left open.');
+          return {
+            ...result, sourceId, sourceArchived: source.archived,
+            inherited: { tags: inheritTags, pinStar: inheritPinStar, group: inheritGroup, localNote: inheritLocalNote },
+          };
+        },
+        '/api/storage-health': scanStorage,
         '/api/update-status': () => updateStatus(now - 3600_000),
         '/api/check-update': () => updateStatus(now),
         '/api/conversations': ({ tab, query, tag, projectKey, timePreset }) => {
@@ -199,8 +308,7 @@ export function buildMockScript({ version }) {
             allTags: tab === 'trash' ? [] : tagNames() };
         },
         '/api/preview': ({ conversationId }) => {
-          const item = items.find(it => it.id === conversationId);
-          return { ...previews[conversationId], archived: item?.archived ?? false, tags: item?.tags ?? [] };
+          return { ...previews[conversationId], ...itemById(conversationId) };
         },
         '/api/set-archived': ({ conversationIds = [], archived, undo }) => {
           const succeeded = [];
@@ -294,10 +402,13 @@ export function buildMockScript({ version }) {
         '/api/tags/delete': ({ tag }) => ({ ...changeTag(tag), tag }),
         '/api/conversation-stats': ({ conversationIds }) => ({ stats: Object.fromEntries(conversationIds.map(id => [id, stats[id]])) }),
       };
-      window.sidecar = { fetch: async (path, req) => {
-        const data = api[path] ? api[path](JSON.parse(req?.body || '{}')) : { ok: true };
-        return { ok: true, status: 200, json: async () => data };
-      } };
+      window.sidecar = {
+        ui: { toggleConversation() {} },
+        fetch: async (path, req) => {
+          const data = api[path] ? api[path](JSON.parse(req?.body || '{}')) : { ok: true };
+          return { ok: true, status: 200, json: async () => data };
+        },
+      };
     })();
   </script>`;
 }

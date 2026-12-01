@@ -1386,18 +1386,26 @@
       border-radius: 0;
       border-bottom: 1px solid var(--am-border);
     }
-    .workspace-toggle {
+    .workspace-head {
       position: sticky;
       top: 0;
       z-index: 2;
-      width: 100%; display: flex; align-items: center; gap: 8px; padding: 8px 12px; border: 0;
-      border-bottom: 1px solid transparent;
+      display: flex;
+      align-items: stretch;
+      border-bottom: 1px solid var(--am-border);
+      background: color-mix(in srgb, var(--am-fg) 3.5%, var(--am-bg));
+    }
+    .workspace-toggle {
+      flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 8px 12px; border: 0;
       border-radius: 0; text-align: start; font: inherit; font-weight: 600; color: var(--am-fg);
-      background: color-mix(in srgb, var(--am-fg) 3.5%, var(--am-bg)); cursor: pointer;
+      background: transparent; cursor: pointer;
     }
-    .workspace-toggle[aria-expanded="true"] {
-      border-bottom-color: color-mix(in srgb, var(--am-border) 68%, transparent);
+    .workspace-create-btn {
+      flex: none; padding-inline: 10px; border: 0; border-inline-start: 1px solid var(--am-border);
+      background: transparent; color: var(--am-accent); font: inherit; font-weight: 600; cursor: pointer;
     }
+    .workspace-create-btn:hover { background: var(--am-tag-bg); }
+    .workspace-create-btn:focus-visible { outline: 2px solid var(--am-accent); outline-offset: -2px; }
     .workspace-folder { display: block; color: var(--am-muted); }
     .workspace-toggle[aria-expanded="true"] .workspace-folder { color: var(--am-accent); }
     .workspace-toggle:hover { background: var(--am-tag-bg); }
@@ -1474,6 +1482,27 @@
     #tagDialogTitle.is-danger { color: var(--am-danger-fg); }
     #tagDialogInput { width: 100%; }
     #tagDialogHint { margin: 0; overflow-wrap: anywhere; }
+    .session-dialog { color: var(--am-fg); max-width: min(calc(100% - 24px), 520px); max-height: calc(100% - 24px); margin: auto; overflow: auto; }
+    .session-dialog:not([open]) { display: none; }
+    .session-dialog::backdrop { background: rgba(0, 0, 0, 0.5); }
+    .session-dialog form, .session-dialog fieldset { display: flex; flex-direction: column; gap: 10px; margin: 0; min-width: 0; }
+    .session-dialog fieldset { padding: 0; border: 0; }
+    .session-dialog .modal-title, .session-dialog p { margin: 0; }
+    .session-dialog .modal-title { color: var(--am-fg); }
+    .session-dialog textarea { min-height: 76px; resize: vertical; }
+    #transferPromptInput { min-height: 140px; }
+    .session-source { display: grid; gap: 3px; padding: 8px 10px; border-radius: 7px; background: var(--am-subtle-bg); overflow-wrap: anywhere; }
+    .session-field-head, .session-options, .session-tag-suggestions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+    .session-field-head { justify-content: space-between; }
+    .session-options label { display: inline-flex; align-items: center; gap: 4px; }
+    .session-settings-form { display: grid; gap: 10px; }
+    .settings-state-badge { padding: 3px 8px; border-radius: 999px; background: var(--am-tag-bg); color: var(--am-fg); overflow-wrap: anywhere; }
+    .settings-state-badge.is-warn { background: var(--am-archive-bg); color: var(--am-archive-fg); }
+    .storage-category, .storage-consumer { padding-block: 8px; border-bottom: 1px solid var(--am-border); overflow-wrap: anywhere; }
+    .storage-category progress { display: block; width: 100%; margin-top: 4px; accent-color: var(--am-accent); }
+    .storage-consumer .session-field-head { margin-top: 4px; }
+    .storage-consumer button { margin-inline-end: 6px; }
+    @media(max-width:480px){ .new-session-label{display:none;} }
     @media(max-width:360px){ .primary-nav .nav-btn{padding-inline:8px;white-space:nowrap;} }
   </style>
 </head>
@@ -1510,6 +1539,7 @@
           </nav>
         </div>
         <div class="header-actions">
+          <button id="newSessionBtn" type="button" class="btn" data-i18n-label="newSession" data-i18n-title="newSession"><span aria-hidden="true">+</span> <span class="new-session-label" data-i18n="newSessionShort">新建</span></button>
           <button id="refreshBtn" type="button" class="btn refresh-icon-btn" data-i18n-title="refreshHelp" data-i18n-label="refreshHelp">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M21 12a9 9 0 1 1-2.64-6.36"/>
@@ -1654,6 +1684,67 @@
     <section id="settingsPane" aria-labelledby="settingsBtn" hidden>
       <div class="settings-content">
         <div id="settingsLoadStatus" class="data-status" role="status" hidden></div>
+
+        <section class="settings-card" aria-labelledby="defaultModelHeading">
+          <div class="settings-card-head">
+            <h2 id="defaultModelHeading" class="settings-card-title" data-i18n="defaultModelHeading">新建与续聊默认模型</h2>
+            <button id="refreshModelsBtn" type="button" class="btn btn-sm" data-i18n="refreshModels">↻ 刷新模型列表</button>
+          </div>
+          <select id="defaultModelSelect" class="ctrl-select settings-select-wide" data-i18n-label="defaultModelHeading" aria-describedby="defaultModelHint"></select>
+          <p id="defaultModelHint"></p>
+          <div id="defaultModelStatus" class="settings-status" role="status" hidden></div>
+        </section>
+
+        <section class="settings-card" aria-labelledby="ctxGuardHeading">
+          <div class="settings-card-head">
+            <h2 id="ctxGuardHeading" class="settings-card-title" data-i18n="ctxGuardHeading">上下文超比例换窗提醒</h2>
+            <span id="ctxGuardStateBadge" class="settings-state-badge" role="status" hidden></span>
+          </div>
+          <form id="ctxGuardForm" class="session-settings-form" novalidate>
+            <div class="stats-grid">
+              <label class="settings-row"><span class="settings-row-label" data-i18n="ctxGuardMode">运行模式</span>
+                <select id="ctxGuardModeSelect" class="ctrl-select settings-select-wide">
+                  <option value="auto" data-i18n="ctxGuardAuto">自动避让同类插件</option>
+                  <option value="on" data-i18n="ctxGuardOn">始终开启</option>
+                  <option value="off" data-i18n="ctxGuardOff">关闭</option>
+                </select>
+              </label>
+              <label class="settings-row"><span class="settings-row-label" data-i18n="ctxGuardDelivery">提醒方式</span>
+                <select id="ctxGuardDeliverySelect" class="ctrl-select settings-select-wide">
+                  <option value="banner" data-i18n="ctxGuardBanner">仅提示条</option>
+                  <option value="hybrid" data-i18n="ctxGuardHybrid">提示条和高水位 AI 提醒</option>
+                  <option value="ai" data-i18n="ctxGuardAi">仅 AI 提醒</option>
+                </select>
+              </label>
+              <label class="settings-row"><span class="settings-row-label" data-i18n="ctxGuardWarn">预警比例（%）</span>
+                <input id="ctxGuardWarnInput" class="inline-input" type="number" min="50" max="95" step="1">
+              </label>
+              <label class="settings-row"><span class="settings-row-label" data-i18n="ctxGuardCritical">紧急比例（%）</span>
+                <input id="ctxGuardCriticalInput" class="inline-input" type="number" min="60" max="98" step="1">
+              </label>
+              <label class="settings-row"><span class="settings-row-label" data-i18n="ctxGuardCap">舒适上限</span>
+                <select id="ctxGuardComfortCapSelect" class="ctrl-select settings-select-wide"></select>
+              </label>
+            </div>
+            <div><button id="saveCtxGuardBtn" class="btn btn-sm btn-primary" type="submit" data-i18n="save">保存</button></div>
+          </form>
+          <div id="ctxGuardStatus" class="settings-status" role="status" hidden></div>
+        </section>
+
+        <section class="settings-card" aria-labelledby="storageHealthHeading">
+          <div class="settings-card-head">
+            <h2 id="storageHealthHeading" class="settings-card-title" data-i18n="storageHealthHeading">对话库存储体积体检</h2>
+            <button id="storageScanBtn" type="button" class="btn btn-sm" data-i18n="storageScan">开始体检</button>
+          </div>
+          <p data-i18n="storageHealthHelp">只读统计。大量历史子代理 .db 可用 Obsidian Prism 离线冷迁移。</p>
+          <div id="storageScanStatus" class="settings-status" role="status" hidden></div>
+          <div id="storageResults" hidden>
+            <div id="storageKpis" class="stats-grid"></div>
+            <div id="storageCategories"></div>
+            <h3 data-i18n="storageTop">体积前 10 的会话</h3>
+            <div id="storageConsumers"></div>
+          </div>
+        </section>
 
         <section class="settings-card" aria-labelledby="appearanceHeading">
           <div class="settings-card-head">
@@ -1868,6 +1959,7 @@
             </div>
             <div id="pvToolbar" class="preview-toolbar">
               <button id="pvOpenBtn" class="btn btn-sm btn-primary" data-i18n="openChat">↗ 打开对话</button>
+              <button id="pvTransferBtn" class="btn btn-sm" type="button" data-i18n="transferSession" disabled hidden>↪ 转移 / 续聊</button>
               <button id="pvArchiveToggleBtn" class="btn btn-sm btn-restore">♻️ 恢复</button>
               <button id="pvExportFileBtn" class="btn btn-sm" data-i18n="exportMarkdown">📥 导出 .md</button>
               <button id="pvRevealLogsBtn" class="btn btn-sm" type="button" data-i18n="revealLogs" disabled>📄 日志目录</button>
@@ -1931,6 +2023,75 @@
       </div>
     </form>
   </dialog>
+  <dialog id="createSessionDialog" class="modal-box session-dialog" aria-labelledby="createSessionHeading">
+    <form method="dialog">
+      <h3 id="createSessionHeading" class="modal-title" data-i18n="newSession">新建会话</h3>
+      <fieldset id="createSessionFields">
+        <label class="settings-row"><span class="settings-row-label" data-i18n="sessionWorkspace">目标工作区</span>
+          <select id="createWorkspaceSelect" class="ctrl-select settings-select-wide" required></select>
+        </label>
+        <label class="settings-row"><span class="settings-row-label" data-i18n="sessionOptionalTitle">标题（可选）</span>
+          <input id="createTitleInput" class="inline-input" maxlength="160">
+        </label>
+        <label class="settings-row"><span class="settings-row-label" data-i18n="initialPrompt">初始提问（可选）</span>
+          <textarea id="createPromptInput" class="inline-input" maxlength="32000"></textarea>
+        </label>
+        <label class="settings-row"><span class="settings-row-label" data-i18n="createTags">标签（可选）</span>
+          <input id="createTagsInput" class="inline-input" data-i18n-placeholder="createTagsPlaceholder">
+        </label>
+        <div id="createTagSuggestions" class="session-tag-suggestions" hidden></div>
+        <label class="settings-row"><span class="settings-row-label" data-i18n="sessionModel">会话模型</span>
+          <select id="createModelSelect" class="ctrl-select settings-select-wide"></select>
+        </label>
+        <div class="session-options"><label><input id="createOpenAfter" type="checkbox" checked><span data-i18n="sessionOpenAfter">创建后立即打开新对话</span></label></div>
+      </fieldset>
+      <p id="createSessionStatus" class="modal-desc" role="status" hidden></p>
+      <div class="modal-actions">
+        <button id="createSessionCancel" type="button" class="btn" data-i18n="cancel">取消</button>
+        <button id="createSessionSubmit" type="submit" class="btn btn-primary" data-i18n="newSessionShort" disabled>新建</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="transferSessionDialog" class="modal-box session-dialog" aria-labelledby="transferSessionHeading">
+    <form method="dialog">
+      <h3 id="transferSessionHeading" class="modal-title" data-i18n="transferSession">↪ 转移 / 续聊</h3>
+      <div class="session-source">
+        <strong id="transferSourceTitle"></strong>
+        <p id="transferSourceStats" class="modal-desc"></p>
+      </div>
+      <fieldset id="transferSessionFields">
+        <label class="settings-row"><span class="settings-row-label" data-i18n="sessionWorkspace">目标工作区</span>
+          <select id="transferWorkspaceSelect" class="ctrl-select settings-select-wide" required></select>
+        </label>
+        <label class="settings-row"><span class="settings-row-label" data-i18n="conversationTitle">会话标题</span>
+          <input id="transferTitleInput" class="inline-input" maxlength="160">
+        </label>
+        <div class="settings-row">
+          <div class="session-field-head">
+            <label class="settings-row-label" for="transferPromptInput" data-i18n="handoffPrompt">脱敏交接内容</label>
+            <button id="regenerateHandoffBtn" type="button" class="btn btn-sm" data-i18n="regenerateHandoff">重新生成</button>
+          </div>
+          <textarea id="transferPromptInput" class="inline-input" maxlength="32000"></textarea>
+        </div>
+        <label class="settings-row"><span class="settings-row-label" data-i18n="sessionModel">会话模型</span>
+          <select id="transferModelSelect" class="ctrl-select settings-select-wide"></select>
+        </label>
+        <div class="session-options">
+          <label><input id="transferInheritTags" type="checkbox" checked><span data-i18n="handoffTags">继承标签</span></label>
+          <label><input id="transferInheritPinStar" type="checkbox" checked><span data-i18n="handoffPinStar">继承置顶与星标</span></label>
+          <label><input id="transferInheritGroup" type="checkbox" checked><span data-i18n="handoffGroup">继承分组</span></label>
+          <label><input id="transferInheritLocalNote" type="checkbox" checked><span data-i18n="handoffLocalNote">继承本地备注</span></label>
+          <label><input id="transferArchiveSource" type="checkbox" checked><span data-i18n="handoffArchive">转移后归档原会话</span></label>
+          <label><input id="transferOpenAfter" type="checkbox" checked><span data-i18n="sessionOpenAfter">创建后立即打开新对话</span></label>
+        </div>
+      </fieldset>
+      <p id="transferSessionStatus" class="modal-desc" role="status" hidden></p>
+      <div class="modal-actions">
+        <button id="transferSessionCancel" type="button" class="btn" data-i18n="cancel">取消</button>
+        <button id="transferSessionSubmit" type="submit" class="btn btn-primary" data-i18n="handoffSubmit" disabled>转移 / 续聊</button>
+      </div>
+    </form>
+  </dialog>
   <!-- Confirmation for moving chats to trash or permanently deleting them -->
   <div id="deleteModal" class="modal-backdrop">
     <div class="modal-box" role="alertdialog" aria-modal="true" aria-labelledby="deleteModalTitle" aria-describedby="deleteModalDesc">
@@ -1963,6 +2124,92 @@
   <script>
     const messages = {
       'zh-CN': {
+        newSession: "新建会话",
+        newSessionShort: "新建",
+        workspaceCreate: (name) => `在 ${name} 新建会话`,
+        transferSession: "↪ 转移 / 续聊",
+        transferShortcut: "↪ 续聊",
+        sessionWorkspace: "目标工作区",
+        sessionNoWorkspace: "无工作区",
+        handoffChooseWorkspace: "原工作区不可用，请选择目标工作区。",
+        sessionOptionalTitle: "标题（可选）",
+        initialPrompt: "初始提问（可选）",
+        createTags: "标签（可选）",
+        createTagsPlaceholder: "用逗号分隔标签",
+        createTagsInvalid: "最多 20 个标签，每个不超过 64 字符。",
+        sessionModel: "会话模型",
+        sessionOpenAfter: "创建后立即打开新对话",
+        modelFollowSettings: "跟随设置",
+        modelFollowResolved: (label) => `跟随设置（当前解析：${label}）`,
+        modelHostDefault: "宿主默认模型",
+        modelConfigured: "保存的模型",
+        modelSourceSession: "来源会话",
+        modelSourceActive: "最近活跃会话",
+        modelSourceDefault: "官方默认",
+        modelResolved: (label, source) => `当前将使用：${label} · 来源：${source}`,
+        modelFallback: (label) => `已改用其他模型：${label} 不在官方列表中。`,
+        modelsUnavailable: "暂时无法刷新官方模型列表。",
+        modelMissing: (label) => `${label}（当前列表中不可用）`,
+        defaultModelHeading: "新建与续聊默认模型",
+        defaultModelCurrent: "沿用当前模型（推荐）",
+        refreshModels: "↻ 刷新模型列表",
+        handoffPrompt: "脱敏交接内容",
+        regenerateHandoff: "重新生成",
+        handoffSameWorkspace: (name) => `${name}（原工作区 · 换窗续聊）`,
+        handoffTokens: (count) => `${count} 个实测 Token`,
+        handoffTags: "继承标签",
+        handoffPinStar: "继承置顶与星标",
+        handoffGroup: "继承分组",
+        handoffLocalNote: "继承本地备注",
+        handoffArchive: "转移后归档原会话",
+        handoffSubmit: "转移 / 续聊",
+        handoffWorkspaceChanged: "目标工作区已更改。请检查手工编辑的交接内容。",
+        sessionCreated: "已新建会话",
+        sessionTransferred: "已创建续聊会话",
+        sessionCreateFailed: "未能创建会话",
+        sessionOpenFailed: "新会话已创建，未能在宿主中打开。",
+        ctxGuardHeading: "上下文超比例换窗提醒",
+        ctxGuardMode: "运行模式",
+        ctxGuardAuto: "自动避让同类插件",
+        ctxGuardOn: "始终开启",
+        ctxGuardOff: "关闭",
+        ctxGuardDelivery: "提醒方式",
+        ctxGuardBanner: "仅提示条",
+        ctxGuardHybrid: "提示条和高水位 AI 提醒",
+        ctxGuardAi: "仅 AI 提醒",
+        ctxGuardWarn: "预警比例（%）",
+        ctxGuardCritical: "紧急比例（%）",
+        ctxGuardCap: "舒适上限",
+        ctxGuardCapValue: (count) => `${count} 个 Token`,
+        ctxGuardCapUnlimited: "使用模型窗口上限",
+        ctxGuardStateActive: "生效中",
+        ctxGuardStateYielded: "已自动避让",
+        ctxGuardStateYieldedWith: (name) => `已自动避让（检测到 ${name}）`,
+        ctxGuardStateDisabled: "已关闭",
+        ctxGuardInvalid: "预警比例须为 50–95 的整数，紧急比例须为 60–98 的整数且高于预警比例。",
+        storageHealthHeading: "对话库存储体积体检",
+        storageHealthHelp: "只读统计。可使用 Obsidian Prism 离线迁移大量历史子代理 .db。",
+        storageScan: "开始体检",
+        storageRescan: "重新扫描",
+        storageScanning: "正在扫描对话存储…",
+        storageScanned: (date) => `扫描时间：${date}`,
+        storageTotal: "总体积",
+        storageConversations: "conversations/（含 WAL）",
+        storageProcess: "language_server 内存",
+        storageMain: "主对话",
+        storageTrashed: "回收站",
+        storageSubagent: "子代理",
+        storageOrphan: "孤立数据",
+        storageHealthy: "正常",
+        storageReview: "可检查",
+        storageWarnTotal: "对话库存储超过 1.5 GiB。",
+        storageWarnSubagent: "子代理数据超过 512 MiB。",
+        storageWarnMemory: "language_server 内存超过 4 GiB。",
+        storageWarnIncomplete: "部分存储数据暂时无法读取。",
+        storageTop: "体积前 10 的会话",
+        storageEmpty: "暂无存储条目。",
+        storagePreview: "预览",
+        storageLogs: "打开目录",
         filterTime: "按活跃时间筛选",
         allTime: "全部时间",
         timeToday: "今天",
@@ -2129,6 +2376,92 @@
         languageFailed: '未能保存界面语言，请重试。',
       },
       en: {
+        newSession: "New conversation",
+        newSessionShort: "New",
+        workspaceCreate: (name) => `New conversation in ${name}`,
+        transferSession: "↪ Transfer / Continue",
+        transferShortcut: "↪ Continue",
+        sessionWorkspace: "Destination workspace",
+        sessionNoWorkspace: "No workspace",
+        handoffChooseWorkspace: "The original workspace is unavailable. Choose a destination.",
+        sessionOptionalTitle: "Title (optional)",
+        initialPrompt: "First message (optional)",
+        createTags: "Tags (optional)",
+        createTagsPlaceholder: "Separate tags with commas",
+        createTagsInvalid: "Use up to 20 tags with at most 64 characters each.",
+        sessionModel: "Conversation model",
+        sessionOpenAfter: "Open the new conversation immediately",
+        modelFollowSettings: "Follow settings",
+        modelFollowResolved: (label) => `Follow settings (${label})`,
+        modelHostDefault: "Host default",
+        modelConfigured: "Saved model",
+        modelSourceSession: "Source conversation",
+        modelSourceActive: "Recently active conversation",
+        modelSourceDefault: "Official default",
+        modelResolved: (label, source) => `Effective model: ${label} · Source: ${source}`,
+        modelFallback: (label) => `Using a fallback because ${label} is unavailable.`,
+        modelsUnavailable: "The official model list could not be refreshed.",
+        modelMissing: (label) => `${label} (unavailable)`,
+        defaultModelHeading: "Default model for new conversations and handoffs",
+        defaultModelCurrent: "Reuse current model (recommended)",
+        refreshModels: "↻ Refresh models",
+        handoffPrompt: "Redacted handoff message",
+        regenerateHandoff: "Regenerate",
+        handoffSameWorkspace: (name) => `${name} (current workspace · continue in a new chat)`,
+        handoffTokens: (count) => `${count} measured tokens`,
+        handoffTags: "Keep tags",
+        handoffPinStar: "Keep pin and star",
+        handoffGroup: "Keep group",
+        handoffLocalNote: "Keep local note",
+        handoffArchive: "Archive the source afterward",
+        handoffSubmit: "Transfer / Continue",
+        handoffWorkspaceChanged: "Destination changed. Review your edited handoff message.",
+        sessionCreated: "Conversation created",
+        sessionTransferred: "Handoff conversation created",
+        sessionCreateFailed: "Could not create the conversation",
+        sessionOpenFailed: "The conversation was created, but the host could not open it.",
+        ctxGuardHeading: "Context-limit reminders",
+        ctxGuardMode: "Mode",
+        ctxGuardAuto: "Automatic (detect similar plugins)",
+        ctxGuardOn: "Always on",
+        ctxGuardOff: "Off",
+        ctxGuardDelivery: "Delivery",
+        ctxGuardBanner: "Banner only",
+        ctxGuardHybrid: "Banner and AI reminder at the critical threshold",
+        ctxGuardAi: "AI reminder only",
+        ctxGuardWarn: "Warning threshold (%)",
+        ctxGuardCritical: "Critical threshold (%)",
+        ctxGuardCap: "Preferred context cap",
+        ctxGuardCapValue: (count) => `${count} tokens`,
+        ctxGuardCapUnlimited: "Use the model’s context limit",
+        ctxGuardStateActive: "Active",
+        ctxGuardStateYielded: "Yielded to another context guard",
+        ctxGuardStateYieldedWith: (name) => `Yielded to ${name}`,
+        ctxGuardStateDisabled: "Disabled",
+        ctxGuardInvalid: "Set a whole-number warning threshold of 50–95 and a higher critical threshold of 60–98.",
+        storageHealthHeading: "Conversation storage check",
+        storageHealthHelp: "Read-only scan. Obsidian Prism can move older subagent .db files to offline storage.",
+        storageScan: "Scan storage",
+        storageRescan: "Scan again",
+        storageScanning: "Scanning conversation storage…",
+        storageScanned: (date) => `Scanned ${date}`,
+        storageTotal: "Total size",
+        storageConversations: "conversations/ (including WAL)",
+        storageProcess: "language_server memory",
+        storageMain: "Main conversations",
+        storageTrashed: "Trash",
+        storageSubagent: "Subagents",
+        storageOrphan: "Orphaned data",
+        storageHealthy: "Healthy",
+        storageReview: "Review",
+        storageWarnTotal: "Conversation storage exceeds 1.5 GiB.",
+        storageWarnSubagent: "Subagent data exceeds 512 MiB.",
+        storageWarnMemory: "language_server memory exceeds 4 GiB.",
+        storageWarnIncomplete: "Some storage data could not be read.",
+        storageTop: "Top 10 by storage size",
+        storageEmpty: "No storage entries found.",
+        storagePreview: "Preview",
+        storageLogs: "Open folder",
         filterTime: "Filter by activity time",
         allTime: "All time",
         timeToday: "Today",
@@ -2295,6 +2628,92 @@
         languageFailed: 'Could not save the display language. Please try again.',
       },
       'zh-TW': {
+        newSession: "新增會話",
+        newSessionShort: "新增",
+        workspaceCreate: (name) => `在 ${name} 新增會話`,
+        transferSession: "↪ 轉移 / 續聊",
+        transferShortcut: "↪ 續聊",
+        sessionWorkspace: "目標工作區",
+        sessionNoWorkspace: "無工作區",
+        handoffChooseWorkspace: "原工作區無法使用，請選擇目標工作區。",
+        sessionOptionalTitle: "標題（選填）",
+        initialPrompt: "初始提問（選填）",
+        createTags: "標籤（選填）",
+        createTagsPlaceholder: "用逗號分隔標籤",
+        createTagsInvalid: "最多 20 個標籤，每個不超過 64 字元。",
+        sessionModel: "會話模型",
+        sessionOpenAfter: "建立後立即開啟新對話",
+        modelFollowSettings: "依照設定",
+        modelFollowResolved: (label) => `依照設定（目前解析：${label}）`,
+        modelHostDefault: "宿主預設模型",
+        modelConfigured: "儲存的模型",
+        modelSourceSession: "來源會話",
+        modelSourceActive: "最近活躍會話",
+        modelSourceDefault: "官方預設",
+        modelResolved: (label, source) => `目前將使用：${label} · 來源：${source}`,
+        modelFallback: (label) => `已改用其他模型：${label} 不在官方清單中。`,
+        modelsUnavailable: "暫時無法重新整理官方模型清單。",
+        modelMissing: (label) => `${label}（目前清單中無法使用）`,
+        defaultModelHeading: "新增與續聊預設模型",
+        defaultModelCurrent: "沿用目前模型（建議）",
+        refreshModels: "↻ 重新整理模型清單",
+        handoffPrompt: "去識別化交接內容",
+        regenerateHandoff: "重新產生",
+        handoffSameWorkspace: (name) => `${name}（原工作區 · 換窗續聊）`,
+        handoffTokens: (count) => `${count} 個實測 Token`,
+        handoffTags: "繼承標籤",
+        handoffPinStar: "繼承置頂與星號",
+        handoffGroup: "繼承分組",
+        handoffLocalNote: "繼承本機備註",
+        handoffArchive: "轉移後封存原會話",
+        handoffSubmit: "轉移 / 續聊",
+        handoffWorkspaceChanged: "目標工作區已變更。請檢查手動編輯的交接內容。",
+        sessionCreated: "會話已建立",
+        sessionTransferred: "已建立續聊會話",
+        sessionCreateFailed: "無法建立會話",
+        sessionOpenFailed: "新會話已建立，無法在宿主中開啟。",
+        ctxGuardHeading: "上下文超比例換窗提醒",
+        ctxGuardMode: "執行模式",
+        ctxGuardAuto: "自動避讓同類外掛",
+        ctxGuardOn: "一律開啟",
+        ctxGuardOff: "關閉",
+        ctxGuardDelivery: "提醒方式",
+        ctxGuardBanner: "只顯示橫幅",
+        ctxGuardHybrid: "橫幅與高水位 AI 提醒",
+        ctxGuardAi: "只顯示 AI 提醒",
+        ctxGuardWarn: "預警比例（%）",
+        ctxGuardCritical: "緊急比例（%）",
+        ctxGuardCap: "舒適上限",
+        ctxGuardCapValue: (count) => `${count} 個 Token`,
+        ctxGuardCapUnlimited: "使用模型視窗上限",
+        ctxGuardStateActive: "生效中",
+        ctxGuardStateYielded: "已自動避讓",
+        ctxGuardStateYieldedWith: (name) => `已自動避讓（偵測到 ${name}）`,
+        ctxGuardStateDisabled: "已關閉",
+        ctxGuardInvalid: "預警比例須為 50–95 的整數，緊急比例須為 60–98 的整數且高於預警比例。",
+        storageHealthHeading: "對話庫儲存體積檢查",
+        storageHealthHelp: "唯讀統計。可使用 Obsidian Prism 離線遷移大量歷史子代理 .db。",
+        storageScan: "開始檢查",
+        storageRescan: "重新掃描",
+        storageScanning: "正在掃描對話儲存…",
+        storageScanned: (date) => `掃描時間：${date}`,
+        storageTotal: "總體積",
+        storageConversations: "conversations/（含 WAL）",
+        storageProcess: "language_server 記憶體",
+        storageMain: "主對話",
+        storageTrashed: "資源回收筒",
+        storageSubagent: "子代理",
+        storageOrphan: "孤立資料",
+        storageHealthy: "正常",
+        storageReview: "可檢查",
+        storageWarnTotal: "對話庫儲存超過 1.5 GiB。",
+        storageWarnSubagent: "子代理資料超過 512 MiB。",
+        storageWarnMemory: "language_server 記憶體超過 4 GiB。",
+        storageWarnIncomplete: "部分儲存資料暫時無法讀取。",
+        storageTop: "體積前 10 的會話",
+        storageEmpty: "目前沒有儲存項目。",
+        storagePreview: "預覽",
+        storageLogs: "開啟目錄",
         filterTime: "依活躍時間篩選",
         allTime: "全部時間",
         timeToday: "今天",
@@ -2461,6 +2880,92 @@
         languageFailed: '無法儲存介面語言，請再試一次。',
       },
       ja: {
+        newSession: "新しい会話",
+        newSessionShort: "新規",
+        workspaceCreate: (name) => `${name} で会話を新規作成`,
+        transferSession: "↪ 移動・続きから",
+        transferShortcut: "↪ 続ける",
+        sessionWorkspace: "移動先のワークスペース",
+        sessionNoWorkspace: "ワークスペースなし",
+        handoffChooseWorkspace: "元のワークスペースを利用できません。移動先を選択してください。",
+        sessionOptionalTitle: "タイトル（任意）",
+        initialPrompt: "最初のメッセージ（任意）",
+        createTags: "タグ（任意）",
+        createTagsPlaceholder: "タグをカンマで区切る",
+        createTagsInvalid: "タグは最大20個、各64文字までです。",
+        sessionModel: "会話モデル",
+        sessionOpenAfter: "作成後すぐに新しい会話を開く",
+        modelFollowSettings: "設定に従う",
+        modelFollowResolved: (label) => `設定に従う（${label}）`,
+        modelHostDefault: "ホストの既定モデル",
+        modelConfigured: "保存済みモデル",
+        modelSourceSession: "引き継ぎ元の会話",
+        modelSourceActive: "最近アクティブな会話",
+        modelSourceDefault: "公式の既定モデル",
+        modelResolved: (label, source) => `使用するモデル：${label} · 取得元：${source}`,
+        modelFallback: (label) => `${label} が利用できないため、代替モデルを使用します。`,
+        modelsUnavailable: "公式モデル一覧を更新できませんでした。",
+        modelMissing: (label) => `${label}（利用不可）`,
+        defaultModelHeading: "新規作成・引き継ぎ時の既定モデル",
+        defaultModelCurrent: "現在のモデルを引き継ぐ（推奨）",
+        refreshModels: "↻ モデル一覧を更新",
+        handoffPrompt: "機密情報を除いた引き継ぎメッセージ",
+        regenerateHandoff: "再生成",
+        handoffSameWorkspace: (name) => `${name}（元のワークスペース · 新しい会話で続ける）`,
+        handoffTokens: (count) => `実測 ${count} トークン`,
+        handoffTags: "タグを引き継ぐ",
+        handoffPinStar: "ピン留めとスターを引き継ぐ",
+        handoffGroup: "グループを引き継ぐ",
+        handoffLocalNote: "ローカルメモを引き継ぐ",
+        handoffArchive: "引き継ぎ後に元の会話をアーカイブ",
+        handoffSubmit: "移動・続きから",
+        handoffWorkspaceChanged: "移動先が変わりました。編集した引き継ぎメッセージを確認してください。",
+        sessionCreated: "会話を作成しました",
+        sessionTransferred: "引き継ぎ用の会話を作成しました",
+        sessionCreateFailed: "会話を作成できませんでした",
+        sessionOpenFailed: "会話は作成されましたが、ホストで開けませんでした。",
+        ctxGuardHeading: "コンテキスト上限の通知",
+        ctxGuardMode: "動作モード",
+        ctxGuardAuto: "自動（同種のプラグインを検出）",
+        ctxGuardOn: "常に有効",
+        ctxGuardOff: "無効",
+        ctxGuardDelivery: "通知方法",
+        ctxGuardBanner: "バナーのみ",
+        ctxGuardHybrid: "バナーと危険しきい値でのAI通知",
+        ctxGuardAi: "AI通知のみ",
+        ctxGuardWarn: "警告しきい値（%）",
+        ctxGuardCritical: "危険しきい値（%）",
+        ctxGuardCap: "推奨コンテキスト上限",
+        ctxGuardCapValue: (count) => `${count} トークン`,
+        ctxGuardCapUnlimited: "モデルのコンテキスト上限を使う",
+        ctxGuardStateActive: "有効",
+        ctxGuardStateYielded: "他のコンテキストガードを優先",
+        ctxGuardStateYieldedWith: (name) => `${name} を優先`,
+        ctxGuardStateDisabled: "無効",
+        ctxGuardInvalid: "警告は50～95の整数、危険は60～98の整数で警告より大きい値を指定してください。",
+        storageHealthHeading: "会話ストレージ診断",
+        storageHealthHelp: "読み取り専用の診断です。古いサブエージェントの .db ファイルは Obsidian Prism でオフライン保存できます。",
+        storageScan: "診断を開始",
+        storageRescan: "再スキャン",
+        storageScanning: "会話ストレージをスキャン中…",
+        storageScanned: (date) => `スキャン日時：${date}`,
+        storageTotal: "合計サイズ",
+        storageConversations: "conversations/（WAL を含む）",
+        storageProcess: "language_server メモリ",
+        storageMain: "メインの会話",
+        storageTrashed: "ゴミ箱",
+        storageSubagent: "サブエージェント",
+        storageOrphan: "孤立データ",
+        storageHealthy: "正常",
+        storageReview: "要確認",
+        storageWarnTotal: "会話ストレージが 1.5 GiB を超えています。",
+        storageWarnSubagent: "サブエージェントのデータが 512 MiB を超えています。",
+        storageWarnMemory: "language_server のメモリが 4 GiB を超えています。",
+        storageWarnIncomplete: "一部のストレージデータを読み取れませんでした。",
+        storageTop: "ストレージ使用量上位10件",
+        storageEmpty: "ストレージ項目がありません。",
+        storagePreview: "プレビュー",
+        storageLogs: "フォルダーを開く",
         filterTime: "最終アクティブ日時で絞り込む",
         allTime: "すべての期間",
         timeToday: "今日",
@@ -2628,6 +3133,92 @@
         languageFailed: '表示言語を保存できませんでした。もう一度お試しください。',
       },
       ko: {
+        newSession: "새 대화",
+        newSessionShort: "새로 만들기",
+        workspaceCreate: (name) => `${name}에서 대화 만들기`,
+        transferSession: "↪ 이동 / 이어가기",
+        transferShortcut: "↪ 이어가기",
+        sessionWorkspace: "대상 작업공간",
+        sessionNoWorkspace: "작업공간 없음",
+        handoffChooseWorkspace: "원래 워크스페이스를 사용할 수 없습니다. 대상 워크스페이스를 선택하세요.",
+        sessionOptionalTitle: "제목 (선택 사항)",
+        initialPrompt: "첫 메시지 (선택 사항)",
+        createTags: "태그 (선택 사항)",
+        createTagsPlaceholder: "쉼표로 태그 구분",
+        createTagsInvalid: "태그는 최대 20개이며 각 태그는 64자 이하여야 합니다.",
+        sessionModel: "대화 모델",
+        sessionOpenAfter: "만든 후 새 대화 바로 열기",
+        modelFollowSettings: "설정 따르기",
+        modelFollowResolved: (label) => `설정 따르기 (${label})`,
+        modelHostDefault: "호스트 기본 모델",
+        modelConfigured: "저장된 모델",
+        modelSourceSession: "원본 대화",
+        modelSourceActive: "최근 활성 대화",
+        modelSourceDefault: "공식 기본값",
+        modelResolved: (label, source) => `사용할 모델: ${label} · 출처: ${source}`,
+        modelFallback: (label) => `${label}을(를) 사용할 수 없어 대체 모델을 사용합니다.`,
+        modelsUnavailable: "공식 모델 목록을 새로 고칠 수 없습니다.",
+        modelMissing: (label) => `${label} (사용할 수 없음)`,
+        defaultModelHeading: "새 대화 및 이어가기 기본 모델",
+        defaultModelCurrent: "현재 모델 유지 (권장)",
+        refreshModels: "↻ 모델 새로 고침",
+        handoffPrompt: "민감정보를 가린 인계 메시지",
+        regenerateHandoff: "다시 생성",
+        handoffSameWorkspace: (name) => `${name} (현재 작업공간 · 새 대화에서 이어가기)`,
+        handoffTokens: (count) => `측정 토큰 ${count}개`,
+        handoffTags: "태그 유지",
+        handoffPinStar: "고정 및 별표 유지",
+        handoffGroup: "그룹 유지",
+        handoffLocalNote: "로컬 메모 유지",
+        handoffArchive: "이동 후 원본 보관",
+        handoffSubmit: "이동 / 이어가기",
+        handoffWorkspaceChanged: "대상 작업공간이 변경되었습니다. 편집한 인계 메시지를 확인하세요.",
+        sessionCreated: "대화를 만들었습니다",
+        sessionTransferred: "이어갈 대화를 만들었습니다",
+        sessionCreateFailed: "대화를 만들 수 없습니다",
+        sessionOpenFailed: "대화를 만들었지만 호스트에서 열 수 없습니다.",
+        ctxGuardHeading: "컨텍스트 한도 알림",
+        ctxGuardMode: "실행 모드",
+        ctxGuardAuto: "자동 (유사 플러그인 감지)",
+        ctxGuardOn: "항상 사용",
+        ctxGuardOff: "끄기",
+        ctxGuardDelivery: "알림 방식",
+        ctxGuardBanner: "배너만",
+        ctxGuardHybrid: "배너와 긴급 임계값에서 AI 알림",
+        ctxGuardAi: "AI 알림만",
+        ctxGuardWarn: "경고 임계값 (%)",
+        ctxGuardCritical: "긴급 임계값 (%)",
+        ctxGuardCap: "권장 컨텍스트 상한",
+        ctxGuardCapValue: (count) => `${count} 토큰`,
+        ctxGuardCapUnlimited: "모델 컨텍스트 한도 사용",
+        ctxGuardStateActive: "활성",
+        ctxGuardStateYielded: "다른 컨텍스트 가드 우선",
+        ctxGuardStateYieldedWith: (name) => `${name} 우선`,
+        ctxGuardStateDisabled: "비활성",
+        ctxGuardInvalid: "경고는 50–95 사이의 정수, 긴급은 60–98 사이의 더 높은 정수로 설정하세요.",
+        storageHealthHeading: "대화 저장 공간 점검",
+        storageHealthHelp: "읽기 전용 검사입니다. Obsidian Prism으로 오래된 하위 에이전트 .db 파일을 오프라인 저장소로 옮길 수 있습니다.",
+        storageScan: "점검 시작",
+        storageRescan: "다시 점검",
+        storageScanning: "대화 저장 공간을 점검하는 중…",
+        storageScanned: (date) => `점검 시간: ${date}`,
+        storageTotal: "전체 크기",
+        storageConversations: "conversations/ (WAL 포함)",
+        storageProcess: "language_server 메모리",
+        storageMain: "기본 대화",
+        storageTrashed: "휴지통",
+        storageSubagent: "하위 에이전트",
+        storageOrphan: "고립 데이터",
+        storageHealthy: "정상",
+        storageReview: "확인 필요",
+        storageWarnTotal: "대화 저장 공간이 1.5 GiB를 초과합니다.",
+        storageWarnSubagent: "하위 에이전트 데이터가 512 MiB를 초과합니다.",
+        storageWarnMemory: "language_server 메모리가 4 GiB를 초과합니다.",
+        storageWarnIncomplete: "일부 저장소 데이터를 읽을 수 없습니다.",
+        storageTop: "저장 공간 상위 10개",
+        storageEmpty: "저장 공간 항목이 없습니다.",
+        storagePreview: "미리 보기",
+        storageLogs: "폴더 열기",
         filterTime: "최근 활동 시간으로 필터링",
         allTime: "전체 기간",
         timeToday: "오늘",
@@ -3322,6 +3913,13 @@
       previewData: null,
       previewMatchIndex: -1,
       preferences: {},
+      sessionDialog: null,
+      settingsModels: null,
+      modelsBusy: false,
+      storageHealth: null,
+      storageBusy: false,
+      storageError: '',
+      guardFormReady: false,
       updateStatus: null,
       settingsBusy: false,
       updateBusy: false,
@@ -3334,6 +3932,17 @@
 
     const MSG_COLLAPSE_THRESHOLD = 450;
     const ROLE_NAME_FIELDS = ['userDisplayName', 'assistantDisplayName'];
+    const NO_WORKSPACE = 'outside-of-project';
+    const FOLLOW_SETTINGS = '__follow_settings__';
+    const CURRENT_MODEL = '__current__';
+    const HANDOFF_OPTIONS = ['inheritTags', 'inheritPinStar', 'inheritGroup', 'inheritLocalNote', 'archiveSource'];
+    const CONTEXT_GUARD_FIELDS = {
+      contextGuardMode: ['ctxGuardModeSelect', 'auto'],
+      contextGuardDelivery: ['ctxGuardDeliverySelect', 'banner'],
+      contextGuardWarnPct: ['ctxGuardWarnInput', 75],
+      contextGuardCriticalPct: ['ctxGuardCriticalInput', 90],
+      contextGuardComfortCap: ['ctxGuardComfortCapSelect', 400000],
+    };
 
     const $ = (id) => document.getElementById(id);
     const searchClientId = globalThis.crypto?.randomUUID?.() || Math.random().toString(36).slice(2);
@@ -3480,6 +4089,7 @@
       if (state.previewTab === 'stats') renderDetailStats();
       updateToastText();
       renderSettings();
+      renderStorageHealth();
       syncAllGliders();
     }
 
@@ -3690,7 +4300,9 @@
         body: JSON.stringify({ ...body, locale }),
       });
       const data = await res.json();
-      if (!res.ok || (data.error && !(path === '/api/pick-directory' && data.unavailable))) {
+      const usableError = (path === '/api/pick-directory' && data.unavailable) ||
+        (path === '/api/models' && Array.isArray(data.models));
+      if (!res.ok || (data.error && !usableError)) {
         throw new Error(data.error || `HTTP ${res.status}`);
       }
       return data;
@@ -3735,6 +4347,269 @@
       const status = $(id);
       status.textContent = text;
       status.hidden = !text || (id === 'listWarning' && state.surface !== 'library');
+    }
+
+    function setSelectOptions(select, options, selected) {
+      select.innerHTML = '';
+      for (const [value, label] of options) {
+        const option = document.createElement('option');
+        option.value = value;
+        option.textContent = label;
+        select.appendChild(option);
+      }
+      select.value = options.some(([value]) => value === selected) ? selected : (options[0]?.[0] ?? '');
+    }
+
+    function modelOptions(info) {
+      return (info?.models ?? []).map(({ modelId, label }) => [modelId, label]);
+    }
+
+    function effectiveModelLabel(info) {
+      return info.effectiveModelLabel || info.effectiveModelId || t('modelHostDefault');
+    }
+
+    function renderDialogModels(session, info) {
+      const select = $(session.kind + 'ModelSelect');
+      const label = info ? t('modelFollowResolved', effectiveModelLabel(info)) : t('modelFollowSettings');
+      setSelectOptions(select, [[FOLLOW_SETTINGS, label], ...modelOptions(info)], select.value);
+    }
+
+    function workspaceOptions(data, sourceId) {
+      const entries = data.workspaces ?? [];
+      const options = entries.map(({ projectId, name }) => [
+        projectId, projectId === NO_WORKSPACE ? (data.unassignedLabel || name) : name,
+      ]);
+      if (!entries.some(({ projectId }) => projectId === NO_WORKSPACE)) {
+        options.push([NO_WORKSPACE, data.unassignedLabel || t('sessionNoWorkspace')]);
+      }
+      return options.map(([id, name]) => [id, id === sourceId ? t('handoffSameWorkspace', name) : name]);
+    }
+
+    function renderSessionControls(session) {
+      const { kind, submitting, workspaces, preview, previewPending } = session;
+      const workspace = $(kind + 'WorkspaceSelect');
+      $(kind + 'SessionFields').disabled = submitting;
+      workspace.disabled = !workspaces;
+      $(kind + 'SessionCancel').disabled = submitting;
+      $(kind + 'SessionSubmit').disabled = !workspaces || !workspace.value || submitting ||
+        (kind === 'transfer' && (!preview || previewPending || session.previewTarget !== workspace.value));
+      if (kind === 'transfer') $('regenerateHandoffBtn').disabled = !workspaces || !workspace.value || previewPending;
+    }
+
+    function createTagCandidates() {
+      return $('createTagsInput').value.split(/[,，、]/u).map(normalizeTagInput).filter(Boolean);
+    }
+
+    function renderCreateTagSuggestions(session) {
+      const box = $('createTagSuggestions');
+      const filter = createTagCandidates().at(-1)?.toLocaleLowerCase(state.locale) ?? '';
+      const matches = [...session.selectedTags, ...state.allTags.filter(tag =>
+        !session.selectedTags.has(tag) && (!filter || tag.toLocaleLowerCase(state.locale).includes(filter)))].slice(0, 20);
+      box.innerHTML = '';
+      box.hidden = !matches.length;
+      for (const tag of matches) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'pill pill-tag';
+        button.textContent = '#' + tag;
+        button.classList.toggle('is-active', session.selectedTags.has(tag));
+        button.setAttribute('aria-pressed', String(session.selectedTags.has(tag)));
+        button.addEventListener('click', () => {
+          if (session.selectedTags.has(tag)) session.selectedTags.delete(tag);
+          else session.selectedTags.add(tag);
+          button.classList.toggle('is-active', session.selectedTags.has(tag));
+          button.setAttribute('aria-pressed', String(session.selectedTags.has(tag)));
+        });
+        box.appendChild(button);
+      }
+    }
+
+    function mayTransfer(item) {
+      return Boolean(item?.id && !item.isSubagent && item.trashedAt == null && state.tab !== 'trash');
+    }
+
+    async function openSessionDialog(kind, { projectId = NO_WORKSPACE, source } = {}) {
+      if (state.sessionDialog || (kind === 'transfer' && !mayTransfer(source))) return;
+      const session = {
+        kind, source, selectedTags: new Set(), submitting: false, workspaces: null,
+        preview: null, previewPending: false, previewRequest: 0, previewTarget: null, generatedPrompt: '',
+      };
+      state.sessionDialog = session;
+      const dialog = $(kind + 'SessionDialog');
+      const select = $(kind + 'WorkspaceSelect');
+      const title = $(kind + 'TitleInput');
+      title.value = '';
+      $(kind + 'PromptInput').value = '';
+      $(kind + 'OpenAfter').checked = true;
+      $(kind + 'ModelSelect').value = FOLLOW_SETTINGS;
+      renderDialogModels(session);
+      setSelectOptions(select, [], '');
+      if (kind === 'create') {
+        $('createTagsInput').value = '';
+        renderCreateTagSuggestions(session);
+      } else {
+        $('transferSourceTitle').textContent = source.title ?? '';
+        $('transferSourceStats').textContent = '';
+        for (const field of HANDOFF_OPTIONS) $(handoffOptionId(field)).checked = true;
+      }
+      renderSessionControls(session);
+      showDataStatus(kind + 'SessionStatus', t('loading'));
+      dialog.showModal();
+      title.focus();
+      const models = apiPost('/api/models', source ? { sessionId: source.id } : {})
+        .then(info => { if (state.sessionDialog === session) renderDialogModels(session, info); })
+        .catch(() => { if (state.sessionDialog === session) renderDialogModels(session); });
+      try {
+        const [workspaces, preview] = await Promise.all([
+          apiPost('/api/workspaces'),
+          source ? apiPost('/api/session-handoff-preview', { conversationId: source.id }) : null,
+        ]);
+        if (state.sessionDialog !== session) return;
+        session.workspaces = workspaces;
+        const sourceProjectId = source ? preview.sourceProjectId : null;
+        const options = workspaceOptions(workspaces, sourceProjectId);
+        const preferred = source ? sourceProjectId : projectId;
+        const knownTarget = options.some(([id]) => id === preferred);
+        if (source && !knownTarget) options.unshift(['', t('handoffChooseWorkspace')]);
+        setSelectOptions(select, options, knownTarget ? preferred : source ? '' : NO_WORKSPACE);
+        if (source) {
+          const { actualTokens, totalSteps, userTurns } = preview.stats ?? {};
+          $('transferSourceTitle').textContent = [preview.sourceTitle, preview.sourceProjectName].filter(Boolean).join(' · ');
+          $('transferSourceStats').textContent = [
+            Number.isFinite(actualTokens) ? t('handoffTokens', number(actualTokens)) : '',
+            Number.isFinite(userTurns) ? t('turns', userTurns) : Number.isFinite(totalSteps) ? t('steps', totalSteps) : '',
+          ].filter(Boolean).join(' · ');
+          if (!title.value) title.value = [...(preview.sourceTitle ?? '')].slice(0, 160).join('');
+          session.preview = preview;
+          session.previewTarget = sourceProjectId;
+          session.generatedPrompt = preview.defaultPrompt || '';
+          const input = $('transferPromptInput');
+          if (!input.value) input.value = session.generatedPrompt;
+        }
+        showDataStatus(kind + 'SessionStatus', source && !knownTarget ? t('handoffChooseWorkspace') : '');
+      } catch (err) {
+        if (state.sessionDialog === session) showDataStatus(kind + 'SessionStatus', err.message);
+      } finally {
+        if (state.sessionDialog === session) renderSessionControls(session);
+        await models;
+      }
+    }
+
+    async function refreshHandoffPrompt(session, replace = false) {
+      if (session?.kind !== 'transfer' || !session.workspaces || session.submitting) return;
+      const request = ++session.previewRequest;
+      const targetProjectId = $('transferWorkspaceSelect').value;
+      if (!targetProjectId) {
+        session.previewTarget = null;
+        session.previewPending = false;
+        renderSessionControls(session);
+        showDataStatus('transferSessionStatus', t('handoffChooseWorkspace'));
+        return;
+      }
+      session.previewPending = true;
+      renderSessionControls(session);
+      showDataStatus('transferSessionStatus', t('loading'));
+      try {
+        const preview = await apiPost('/api/session-handoff-preview', { conversationId: session.source.id, targetProjectId });
+        if (state.sessionDialog !== session || request !== session.previewRequest) return;
+        const input = $('transferPromptInput');
+        const current = input.value;
+        const previousPrompt = session.generatedPrompt;
+        const nextPrompt = preview.defaultPrompt || '';
+        const previousHeading = previousPrompt.split('\n', 1)[0];
+        const nextHeading = nextPrompt.split('\n', 1)[0];
+        let status = '';
+        if (replace || current === previousPrompt) input.value = nextPrompt;
+        else if (previousHeading && nextHeading && current.startsWith(previousHeading + '\n')) {
+          input.value = nextHeading + current.slice(previousHeading.length);
+        } else status = t('handoffWorkspaceChanged');
+        session.preview = preview;
+        session.previewTarget = targetProjectId;
+        session.generatedPrompt = nextPrompt;
+        showDataStatus('transferSessionStatus', status);
+      } catch (err) {
+        if (state.sessionDialog === session && request === session.previewRequest) showDataStatus('transferSessionStatus', err.message);
+      } finally {
+        if (state.sessionDialog === session && request === session.previewRequest) {
+          session.previewPending = false;
+          renderSessionControls(session);
+        }
+      }
+    }
+
+    function handoffOptionId(field) {
+      return 'transfer' + field[0].toUpperCase() + field.slice(1);
+    }
+
+    async function submitSessionDialog(event, kind) {
+      event.preventDefault();
+      const session = state.sessionDialog;
+      if (session?.kind !== kind || $(kind + 'SessionSubmit').disabled) return;
+      const workspace = $(kind + 'WorkspaceSelect').value;
+      const payload = {
+        title: $(kind + 'TitleInput').value.trim(), prompt: $(kind + 'PromptInput').value,
+        model: $(kind + 'ModelSelect').value,
+      };
+      const transfer = kind === 'transfer';
+      if (transfer) {
+        Object.assign(payload, { sourceId: session.source.id, targetProjectId: workspace });
+        for (const field of HANDOFF_OPTIONS) payload[field] = $(handoffOptionId(field)).checked;
+      } else {
+        const tags = [...new Set([...session.selectedTags, ...createTagCandidates()])];
+        if (tags.length > 20 || tags.some(tag => [...tag].length > 64)) {
+          showDataStatus('createSessionStatus', t('createTagsInvalid'));
+          return;
+        }
+        Object.assign(payload, { projectId: workspace, tags });
+      }
+      session.submitting = true;
+      renderSessionControls(session);
+      showDataStatus(kind + 'SessionStatus', t('saving'));
+      let result;
+      try {
+        result = await apiPost(transfer ? '/api/transfer-conversation' : '/api/create-conversation', payload);
+        if (!result.ok || !result.conversation?.id) throw new Error(t('sessionCreateFailed'));
+      } catch (err) {
+        showDataStatus(kind + 'SessionStatus', err.message);
+        session.submitting = false;
+        renderSessionControls(session);
+        return;
+      }
+      const openInHost = $(kind + 'OpenAfter').checked;
+      $(kind + 'SessionDialog').close();
+      state.sessionDialog = null;
+      const warnings = [...(result.warnings ?? [])];
+      if (openInHost) {
+        try {
+          if (!window.sidecar?.ui?.toggleConversation) throw new Error();
+          await window.sidecar.ui.toggleConversation(result.conversation.id);
+        } catch {
+          warnings.push(t('sessionOpenFailed'));
+        }
+      }
+      if (transfer && result.sourceArchived && state.previewData?.id === session.source.id) {
+        applyPreviewPatch(session.source.id, { archived: true });
+      }
+      showToast(() => [t(transfer ? 'sessionTransferred' : 'sessionCreated'), ...warnings].join(t('noticeSeparator')));
+      state.snapshotId = null;
+      return loadList({ refresh: true });
+    }
+
+    $('newSessionBtn').addEventListener('click', () => openSessionDialog('create'));
+    $('createTagsInput').addEventListener('input', () => {
+      if (state.sessionDialog?.kind === 'create') renderCreateTagSuggestions(state.sessionDialog);
+    });
+    $('pvTransferBtn').addEventListener('click', () => openSessionDialog('transfer', { source: state.previewData }));
+    $('transferWorkspaceSelect').addEventListener('change', () => refreshHandoffPrompt(state.sessionDialog));
+    $('regenerateHandoffBtn').addEventListener('click', () => refreshHandoffPrompt(state.sessionDialog, true));
+    for (const kind of ['create', 'transfer']) {
+      const dialog = $(kind + 'SessionDialog');
+      dialog.addEventListener('submit', event => submitSessionDialog(event, kind));
+      dialog.addEventListener('cancel', event => { if (state.sessionDialog?.submitting) event.preventDefault(); });
+      dialog.addEventListener('close', () => { if (!dialog.open && state.sessionDialog?.kind === kind) state.sessionDialog = null; });
+      $(kind + 'SessionCancel').addEventListener('click', () => {
+        if (!state.sessionDialog?.submitting) dialog.close();
+      });
     }
 
     function listOptions() {
@@ -4035,6 +4910,8 @@
       for (const [index, group] of state.groups.entries()) {
         const section = document.createElement('section');
         section.className = 'workspace';
+        const head = document.createElement('div');
+        head.className = 'workspace-head';
         const toggle = document.createElement('button');
         toggle.type = 'button';
         toggle.className = 'workspace-toggle';
@@ -4070,7 +4947,23 @@
           syncGroupItems();
           renderWorkspace(group.key);
         });
-        section.appendChild(toggle);
+        head.appendChild(toggle);
+        const projectId = group.key === 'unassigned' ? NO_WORKSPACE :
+          (group.key.startsWith('project:') ? group.key.slice('project:'.length) : '');
+        if (projectId && state.tab !== 'trash') {
+          const create = document.createElement('button');
+          create.type = 'button';
+          create.className = 'workspace-create-btn';
+          create.textContent = '+';
+          create.title = t('workspaceCreate', group.label);
+          create.setAttribute('aria-label', create.title);
+          create.addEventListener('click', event => {
+            event.stopPropagation();
+            return openSessionDialog('create', { projectId });
+          });
+          head.appendChild(create);
+        }
+        section.appendChild(head);
         section.appendChild(content);
         pane.appendChild(section);
         workspaceNodes.set(group.key, { group, toggle, content, marker, cards: [] });
@@ -4126,6 +5019,7 @@
         ${snippetHtml}
         <div class="card-actions">
           <button class="btn btn-sm js-open" ${trash ? 'hidden' : ''}>${escapeHtml(t('openChat'))}</button>
+          ${mayTransfer(item) ? `<button type="button" class="btn btn-sm js-transfer">${escapeHtml(t('transferShortcut'))}</button>` : ''}
           <button class="btn btn-sm btn-${archiveAction} js-toggle-archive" title="${escapeHtml(t(archiveHelp))}" ${item.isRunning && !item.archived ? 'disabled' : ''}>${escapeHtml(t(trash ? 'trashRestore' : `${archiveAction}Button`))}</button>
           ${trash ? `<button class="btn btn-sm btn-danger js-purge" ${item.isRunning ? 'disabled' : ''}>${escapeHtml(t('trashPurge'))}</button>` : ''}
         </div>
@@ -4161,6 +5055,10 @@
       card.querySelector('.js-open').addEventListener('click', (e) => {
         e.stopPropagation();
         openConversationInHost(item.id);
+      });
+      card.querySelector('.js-transfer')?.addEventListener('click', event => {
+        event.stopPropagation();
+        return openSessionDialog('transfer', { source: item });
       });
       card.querySelector('.js-toggle-archive').addEventListener('click', async (e) => {
         e.stopPropagation();
@@ -4211,6 +5109,14 @@
       if (!Number.isFinite(bytes) || !Number.isFinite(stats?.fileCount) || stats.storageStatus === 'unavailable') {
         return { label: `${t('storageLabel')} —${partial}`, title: t('storageScope') };
       }
+      return {
+        label: `${t('storageLabel')} ${t('files', stats.fileCount)} · ${formatBytes(bytes)}${partial}`,
+        title: `${number(bytes)} ${t('bytes')} · ${t('storageScope')}${partial}`,
+      };
+    }
+
+    function formatBytes(bytes) {
+      if (!Number.isFinite(bytes)) return '—';
       const units = [t('bytes'), 'KiB', 'MiB', 'GiB', 'TiB', 'PiB'];
       let value = bytes;
       let unit = 0;
@@ -4219,10 +5125,7 @@
         unit++;
       }
       const size = value.toLocaleString(state.locale, { maximumFractionDigits: 1 });
-      return {
-        label: `${t('storageLabel')} ${t('files', stats.fileCount)} · ${size} ${units[unit]}${partial}`,
-        title: `${number(bytes)} ${t('bytes')} · ${t('storageScope')}${partial}`,
-      };
+      return `${size} ${units[unit]}`;
     }
 
     function paintStats(card, stats) {
@@ -4415,6 +5318,8 @@
         $(id).disabled = !ready;
       }
       $('pvMetaEditor').style.display = ready ? '' : 'none';
+      $('pvTransferBtn').disabled = !ready;
+      $('pvTransferBtn').hidden = !ready;
     }
 
     function closeDeleteModal() {
@@ -4524,6 +5429,8 @@
       updatePreviewArchiveButton();
       $('pvRawBtn').textContent = t(state.rawMode ? 'formatted' : 'raw');
       const trash = d.trashedAt != null || state.tab === 'trash';
+      $('pvTransferBtn').disabled = !mayTransfer(d);
+      $('pvTransferBtn').hidden = $('pvTransferBtn').disabled;
       $('pvDeleteBtn').disabled = Boolean(d.isRunning || state.deleteBusy);
       $('pvDeleteBtn').textContent = t(trash ? 'trashPurge' : 'trashMove');
       for (const id of ['pvRenameBtn', 'pvOpenBtn', 'pvMetaEditor']) $(id).hidden = trash;
@@ -4862,6 +5769,186 @@
       }
     }
 
+    const MODEL_SOURCES = {
+      configured: 'modelConfigured', session: 'modelSourceSession', active: 'modelSourceActive',
+      default: 'modelSourceDefault', host: 'modelHostDefault',
+    };
+    const STORAGE_CATEGORIES = {
+      main: 'storageMain', trashed: 'storageTrashed', subagent: 'storageSubagent', orphan: 'storageOrphan',
+    };
+    const STORAGE_WARNINGS = {
+      total: 'storageWarnTotal', subagent: 'storageWarnSubagent', memory: 'storageWarnMemory', incomplete: 'storageWarnIncomplete',
+    };
+
+    function renderSettingsModels() {
+      const info = state.settingsModels;
+      const configured = state.preferences.defaultNewSessionModel || CURRENT_MODEL;
+      const options = [[CURRENT_MODEL, t('defaultModelCurrent')], ...modelOptions(info)];
+      if (!options.some(([id]) => id === configured)) {
+        options.push([configured, info ? t('modelMissing', configured) : configured]);
+      }
+      setSelectOptions($('defaultModelSelect'), options, configured);
+      const busy = state.settingsBusy || state.updateBusy || state.modelsBusy;
+      $('defaultModelSelect').disabled = busy;
+      $('refreshModelsBtn').disabled = busy;
+      const source = MODEL_SOURCES[info?.modelSource];
+      $('defaultModelHint').textContent = [
+        info && source ? t('modelResolved', effectiveModelLabel(info), t(source)) : '',
+        info?.fallbackFrom ? t('modelFallback', info.fallbackFrom) : '',
+      ].filter(Boolean).join(' ');
+    }
+
+    async function refreshSettingsModels(force = false, saved = false) {
+      if (state.modelsBusy) return;
+      state.modelsBusy = true;
+      renderSettingsModels();
+      showDataStatus('defaultModelStatus', saved ? t('settingsSaved') : t('loading'));
+      try {
+        const info = await apiPost('/api/models', { force });
+        state.settingsModels = info;
+        showDataStatus('defaultModelStatus', [saved ? t('settingsSaved') : '', info.ok === false ? t('modelsUnavailable') : '']
+          .filter(Boolean).join(t('noticeSeparator')));
+      } catch {
+        showDataStatus('defaultModelStatus', t('modelsUnavailable'));
+      } finally {
+        state.modelsBusy = false;
+        renderSettingsModels();
+      }
+    }
+
+    function setGuardCap(value) {
+      const caps = [...new Set([200000, 400000, 512000, Number(value)])].filter(cap => cap > 0).sort((a, b) => a - b);
+      setSelectOptions($('ctxGuardComfortCapSelect'), [
+        ...caps.map(cap => [String(cap), t('ctxGuardCapValue', number(cap))]),
+        ['0', t('ctxGuardCapUnlimited')],
+      ], String(value));
+    }
+
+    function renderContextGuard() {
+      for (const [field, [id, fallback]] of Object.entries(CONTEXT_GUARD_FIELDS)) {
+        const control = $(id);
+        if (!state.guardFormReady) control.value = String(state.preferences[field] ?? fallback);
+        control.disabled = state.settingsBusy || state.updateBusy;
+      }
+      const [, defaultCap] = CONTEXT_GUARD_FIELDS.contextGuardComfortCap;
+      setGuardCap(state.guardFormReady ? ($('ctxGuardComfortCapSelect').value || defaultCap) :
+        (state.preferences.contextGuardComfortCap ?? defaultCap));
+      state.guardFormReady = true;
+      $('saveCtxGuardBtn').disabled = state.settingsBusy || state.updateBusy;
+      const status = state.preferences.contextGuardStatus;
+      const competitors = (status?.competitors ?? []).map(entry => typeof entry === 'string' ? entry : (entry.name ?? entry.id)).filter(Boolean);
+      const badge = $('ctxGuardStateBadge');
+      badge.classList.toggle('is-warn', status?.effectiveState === 'yielded');
+      const labels = { active: 'ctxGuardStateActive', yielded: 'ctxGuardStateYielded', disabled: 'ctxGuardStateDisabled' };
+      const label = labels[status?.effectiveState];
+      showDataStatus('ctxGuardStateBadge', label
+        ? (status.effectiveState === 'yielded' && competitors.length ? t('ctxGuardStateYieldedWith', competitors.join(', ')) : t(label))
+        : '');
+    }
+
+    function renderStorageHealth() {
+      const result = state.storageHealth;
+      $('storageScanBtn').disabled = state.storageBusy;
+      $('storageScanBtn').textContent = t(result ? 'storageRescan' : 'storageScan');
+      $('storageResults').hidden = !result;
+      const scannedAt = Number.isFinite(result?.scannedAt) ? result.scannedAt : Date.parse(result?.scannedAt);
+      const reasons = result?.warnReasons ?? [];
+      const warnings = reasons.map(reason => STORAGE_WARNINGS[reason]).filter(Boolean).map(key => t(key));
+      const summary = [
+        Number.isFinite(scannedAt) ? t('storageScanned', new Date(scannedAt).toLocaleString(state.locale)) : '',
+        ...warnings,
+      ].filter(Boolean).join(t('noticeSeparator'));
+      showDataStatus('storageScanStatus', state.storageBusy ? t('storageScanning') : (state.storageError || summary));
+      if (!result) return;
+      const memory = Number.isFinite(result.lsMemoryMb) ? formatBytes(result.lsMemoryMb * 1024 ** 2) : '—';
+      $('storageKpis').innerHTML = [
+        [t('storageTotal'), formatBytes(result.totalBytes)],
+        [t('storageConversations'), formatBytes(result.conversationsBytes)],
+        ['brain/', formatBytes(result.brainBytes)],
+        [t('storageProcess'), memory],
+      ].map(([label, value]) => `<div><strong>${escapeHtml(value)}</strong>${escapeHtml(label)}</div>`).join('');
+      $('storageCategories').innerHTML = Object.entries(STORAGE_CATEGORIES).map(([kind, label]) => {
+        const { count = 0, bytes = 0 } = result.categories?.[kind] ?? {};
+        const review = (kind === 'orphan' && count > 0) || reasons.includes(kind) || reasons.includes('incomplete');
+        const text = t(label) + ' · ' + number(count) + ' · ' + formatBytes(bytes);
+        const share = result.totalBytes > 0 ? Math.min(100, bytes / result.totalBytes * 100) : 0;
+        return `<div class="storage-category"><div class="session-field-head"><span>${escapeHtml(text)}</span>
+          <span class="settings-state-badge${review ? ' is-warn' : ''}">${escapeHtml(t(review ? 'storageReview' : 'storageHealthy'))}</span></div>
+          <progress max="100" value="${share}" aria-label="${escapeHtml(t(label))}"></progress></div>`;
+      }).join('');
+      $('storageConsumers').innerHTML = (result.topConsumers ?? []).slice(0, 10).map(item => {
+        const id = escapeHtml(item.id);
+        const kind = STORAGE_CATEGORIES[item.kind];
+        const actions = [
+          item.canPreview ? `<button type="button" class="btn btn-sm" data-storage-action="preview" data-storage-id="${id}">${escapeHtml(t('storagePreview'))}</button>` : '',
+          item.hasLogsDir ? `<button type="button" class="btn btn-sm" data-storage-action="logs" data-storage-id="${id}">${escapeHtml(t('storageLogs'))}</button>` : '',
+        ].join('');
+        return `<div class="storage-consumer"><div><strong>${escapeHtml(item.title || item.id)}</strong>
+          · ${escapeHtml(kind ? t(kind) : '')} · ${escapeHtml(formatBytes(item.totalBytes))}</div>
+          <p>.db ${escapeHtml(formatBytes(item.dbBytes))} · WAL ${escapeHtml(formatBytes(item.walBytes))} · brain/ ${escapeHtml(formatBytes(item.brainBytes))}</p>
+          ${actions ? `<div class="session-field-head"><div>${actions}</div></div>` : ''}</div>`;
+      }).join('') || `<p>${escapeHtml(t('storageEmpty'))}</p>`;
+    }
+
+    async function scanStorageHealth() {
+      if (state.storageBusy) return;
+      state.storageBusy = true;
+      state.storageError = '';
+      renderStorageHealth();
+      try {
+        state.storageHealth = await apiPost('/api/storage-health', { force: Boolean(state.storageHealth) });
+      } catch (err) {
+        state.storageError = err.message;
+      } finally {
+        state.storageBusy = false;
+        renderStorageHealth();
+      }
+    }
+
+    $('defaultModelSelect').addEventListener('change', () => {
+      const defaultNewSessionModel = $('defaultModelSelect').value;
+      if (defaultNewSessionModel === (state.preferences.defaultNewSessionModel || CURRENT_MODEL)) return;
+      return runSettingsAction('defaultModelStatus', async () => {
+        showDataStatus('defaultModelStatus', t('saving'));
+        const saved = await apiPost('/api/preferences', { defaultNewSessionModel });
+        updatePreferences(saved);
+        await refreshSettingsModels(false, true);
+      });
+    });
+    $('refreshModelsBtn').addEventListener('click', () => refreshSettingsModels(true));
+    $('ctxGuardForm').addEventListener('submit', event => {
+      event.preventDefault();
+      const patch = Object.fromEntries(Object.entries(CONTEXT_GUARD_FIELDS).map(([field, [id, fallback]]) => {
+        const value = $(id).value;
+        return [field, typeof fallback === 'number' ? (value === '' ? NaN : Number(value)) : value];
+      }));
+      const { contextGuardWarnPct: warn, contextGuardCriticalPct: critical } = patch;
+      if (!Number.isInteger(warn) || warn < 50 || warn > 95 ||
+          !Number.isInteger(critical) || critical < 60 || critical > 98 || warn >= critical) {
+        showDataStatus('ctxGuardStatus', t('ctxGuardInvalid'));
+        return;
+      }
+      return runSettingsAction('ctxGuardStatus', async () => {
+        const saved = await apiPost('/api/preferences', patch);
+        updatePreferences(saved);
+        showDataStatus('ctxGuardStatus', t('settingsSaved'));
+      });
+    });
+    $('storageScanBtn').addEventListener('click', scanStorageHealth);
+    $('storageConsumers').addEventListener('click', event => {
+      const button = event.target.closest('[data-storage-action]');
+      if (!button) return;
+      const { storageAction, storageId } = button.dataset;
+      const entry = state.storageHealth?.topConsumers?.find(item => item.id === storageId);
+      if (storageAction === 'logs' && entry?.hasLogsDir) return revealConversationLogs(storageId);
+      if (storageAction === 'preview' && entry?.canPreview) {
+        const tab = entry.kind === 'trashed' ? 'trash' : 'all';
+        showSurface('library');
+        void switchTab(tab);
+        return openPreview(storageId);
+      }
+    });
+
     function renderSettings() {
       const { exportDir, defaultExportDir, trashSummary } = state.preferences;
       $('exportDirEffective').textContent = defaultExportDir
@@ -4876,6 +5963,8 @@
         if (control) control.disabled = state.settingsBusy || state.updateBusy;
       }
       renderRoleNamesPreview();
+      renderSettingsModels();
+      renderContextGuard();
       for (const btn of $('themeAccentPicker')?.querySelectorAll?.('button') || []) {
         btn.disabled = state.settingsBusy;
       }
@@ -4891,6 +5980,14 @@
       const oldPath = previous.exportDir || previous.defaultExportDir || '';
       const oldDays = previous.trashRetentionDays ?? 7;
       state.preferences = { ...previous, ...data };
+      for (const [field, [id, fallback]] of Object.entries(CONTEXT_GUARD_FIELDS)) {
+        const control = $(id);
+        if (!state.guardFormReady || control.value === String(previous[field] ?? fallback)) {
+          const value = state.preferences[field] ?? fallback;
+          if (field === 'contextGuardComfortCap') setGuardCap(value);
+          else control.value = String(value);
+        }
+      }
       const path = $('exportDirInput');
       const days = $('trashRetentionInput');
       if (replacePath || path.value == null || path.value === oldPath) {
@@ -5236,7 +6333,7 @@
         visibleStats.clear();
         statsObserver?.disconnect?.();
         syncAllGliders();
-        return settings ? loadSettings() : loadTagsSurface();
+        return settings ? Promise.all([loadSettings(), refreshSettingsModels()]) : loadTagsSurface();
       } else {
         if (state.listReady) renderList();
         if (state.previewTab === 'stats' && state.previewData) loadDetailStats();
@@ -5815,15 +6912,15 @@
     $('pvExportFileBtn').addEventListener('click', () => {
       if (state.previewData) exportConversationToFile(state.previewData.id);
     });
-    $('pvRevealLogsBtn').addEventListener('click', async () => {
-      const id = state.previewData?.id;
+    async function revealConversationLogs(id) {
       if (!id) return;
       try {
         await apiPost('/api/reveal-logs', { conversationId: id });
       } catch (err) {
         showToast(() => err.message);
       }
-    });
+    }
+    $('pvRevealLogsBtn').addEventListener('click', () => revealConversationLogs(state.previewData?.id));
     $('pvRawBtn').addEventListener('click', () => {
       state.rawMode = !state.rawMode;
       renderPreview();

@@ -7,6 +7,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { after, beforeEach, test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { runInNewContext } from 'node:vm';
+import { handoffMessages } from '../sidecars/archive_manager/handoff-locale.mjs';
 
 const home = mkdtempSync(join(tmpdir(), 'archive-manager-test-'));
 const agyDir = join(home, '.gemini', 'antigravity');
@@ -29,6 +30,7 @@ let sparseUpdates;
 let deleteReply;
 let getReply;
 let beforeRpc;
+let createdCount;
 
 const testBindings = Symbol.for('archive-manager-test');
 globalThis[testBindings] = {
@@ -81,6 +83,19 @@ globalThis.fetch = async (url, request) => {
   }
   const conv = conversations.get(input.conversationId);
   if (method === 'ListConversations') return Response.json({ conversations: [...conversations.values()] });
+  if (method === 'GetUserStatus') return Response.json({ userStatus: { cascadeModelConfigData: {
+    defaultOverrideModelConfig: { modelOrAlias: { model: 'MODEL_TEST' } },
+    clientModelConfigs: [{ modelId: 'gemini-test', label: 'Gemini Test', modelOrAlias: { model: 'MODEL_TEST' } }],
+  } } });
+  if (method === 'CreateConversation') {
+    const id = 'new-session-' + ++createdCount;
+    addConversation(id);
+    const created = conversations.get(id);
+    created.annotations.title = input.title || id;
+    created.metadata.projectId = input.projectId;
+    created.metadata.tags = input.tags || [];
+    return Response.json({ conversation: created });
+  }
   if (method === 'GetConversation' && getReply) return getReply(input.conversationId);
   if (method === 'GetConversation') return conv ? Response.json(conv.topLevel ? conv : { conversation: conv }) : Response.json({ code: 'not_found' }, { status: 404 });
   if (method === 'UpdateConversation') {
@@ -101,6 +116,7 @@ globalThis.fetch = async (url, request) => {
 for (const key of ['HOME', 'USERPROFILE', 'ANTIGRAVITY_EXECUTABLE_DATA_DIR']) {
   process.env[key] = key === 'ANTIGRAVITY_EXECUTABLE_DATA_DIR' ? dataDir : home;
 }
+process.env.ANTIGRAVITY_CSRF_TOKEN = 'fixture-token';
 const server = await import('../sidecars/archive_manager/server.mjs');
 hooks.deregister();
 
@@ -115,6 +131,7 @@ beforeEach(() => {
   deleteReply = null;
   getReply = null;
   beforeRpc = null;
+  createdCount = 0;
   invalidations = 0;
   explorerCalls.length = 0;
   commandOutput = '';
@@ -147,6 +164,149 @@ function call(path, input) {
 function mutationIds(method) {
   return requests.filter((request) => request.method === method).map((request) => request.input.conversationId);
 }
+
+function testProject(context, id, value) {
+  const path = join(home, '.gemini', 'config', 'projects', id + '.json');
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, JSON.stringify({ id, ...value }));
+  context.after(() => rmSync(path, { force: true }));
+}
+
+test('official workspaces include empty projects and keep native order, excluding sidecar projects', async context => {
+  testProject(context, 'older', { name: 'Older', folderUri: 'file:///d:/older' });
+  testProject(context, 'empty', { name: 'Empty', projectResources: { resources: [{ folderUri: 'file:///D:/empty' }] } });
+  testProject(context, 'internal', { name: 'Internal', sidecar: {} });
+  onProjectOrder(['Empty', 'Older']);
+  const { workspaces } = await call('workspaces', { locale: 'en' });
+  const relevant = workspaces.filter(workspace => ['older', 'empty', 'internal', 'outside-of-project'].includes(workspace.projectId));
+  assert.deepEqual(relevant.map(workspace => workspace.projectId), ['empty', 'older', 'outside-of-project']);
+  assert.deepEqual(relevant[0].folders, ['file:///D:/empty']);
+});
+
+test('create resolves the selected model and verifies the annotation tags in the new workspace', async context => {
+  testProject(context, 'new-workspace', { name: 'Empty Workspace' });
+  const models = await call('models', { force: true, locale: 'en' });
+  assert.equal(models.effectiveModelId, 'gemini-test');
+  assert.equal(models.models[0].label, 'Gemini Test');
+  const created = await call('create-conversation', {
+    projectId: 'new-workspace', title: ' New Chat ', prompt: 'Start here', tags: [' alpha ', 'alpha'], model: 'gemini-test',
+  });
+  const callArgs = requests.find(request => request.method === 'CreateConversation').input;
+  assert.deepEqual(callArgs, { title: 'New Chat', projectId: 'new-workspace', model: 'gemini-test', tags: ['alpha'], prompt: [{ text: 'Start here' }] });
+  assert.deepEqual(conversations.get(created.conversation.id).annotations.tags, ['alpha']);
+  const preview = await call('preview', { conversationId: created.conversation.id });
+  assert.equal(preview.tagConflict, false);
+  assert.deepEqual(created.warnings, []);
+  await assert.rejects(call('create-conversation', { projectId: 'unknown-project' }));
+  assert.equal(mutationIds('CreateConversation').length, 1);
+});
+
+test('transfer supports same and other workspaces, safe inheritance and a fresh idle check before archiving', async context => {
+  testProject(context, 'src', { name: 'Source' });
+  testProject(context, 'dst', { name: 'Target' });
+  addConversation('transfer-origin', { pinned: true, starred: true });
+  const source = conversations.get('transfer-origin');
+  source.metadata.projectId = 'src';
+  source.annotations.tags = ['tag'];
+  source.annotations.conversationGroupId = 'group-test';
+  writeFileSync(metaFile, JSON.stringify({ conversations: { [source.id]: { note: 'Keep note' } } }));
+  writeTranscript(source.id, 'transcript_full.jsonl', [user(0, 'Fix the widget; token=private-example'),
+    { type: 'PLANNER_RESPONSE', step_index: 1, content: 'Verified', input_tokens: 110, cache_read_tokens: 90 }]);
+  const preview = await call('session-handoff-preview', { conversationId: source.id, locale: 'en' });
+  assert.equal(preview.sourceProjectId, 'src');
+  assert.match(preview.defaultPrompt, /Source/);
+  assert.match(preview.defaultPrompt, /Fix the widget/);
+  assert.doesNotMatch(preview.defaultPrompt, /private-example/);
+  assert.equal(preview.stats.actualTokens, 200);
+
+  const first = await call('transfer-conversation', { sourceId: source.id, targetProjectId: 'src', archiveSource: false, locale: 'en' });
+  const firstConversation = conversations.get(first.conversation.id);
+  assert.equal(firstConversation.metadata.projectId, 'src');
+  assert.deepEqual(firstConversation.annotations.tags, ['tag']);
+  assert.equal(firstConversation.annotations.starred, true);
+  assert.equal(firstConversation.annotations.pinned, true);
+  assert.equal(firstConversation.annotations.conversationGroupId, 'group-test');
+  assert.equal(JSON.parse(readFileSync(metaFile, 'utf8')).conversations[firstConversation.id].note, 'Keep note');
+
+  beforeRpc = method => {
+    if (method === 'CreateConversation') source.state.runState = 'RUN_STATE_RUNNING';
+  };
+  const second = await call('transfer-conversation', { sourceId: source.id, targetProjectId: 'dst', locale: 'en' });
+  assert.equal(conversations.get(second.conversation.id).metadata.projectId, 'dst');
+  assert.equal(second.sourceArchived, false);
+  assert.ok(second.warnings.length);
+  assert.equal(source.annotations.archived, false);
+  assert.match(requests.filter(request => request.method === 'CreateConversation').at(-1).input.prompt[0].text, /Target/);
+
+  beforeRpc = null;
+  source.state.runState = 'RUN_STATE_IDLE';
+  const third = await call('transfer-conversation', { sourceId: source.id, targetProjectId: 'dst', prompt: 'Ready' });
+  assert.equal(third.sourceArchived, true);
+  assert.equal(source.annotations.archived, true);
+});
+
+test('transfer rejects child and pending Trash entries and retains the original if inheritance fails', async () => {
+  addConversation('child', { parentConversationId: 'origin' });
+  addConversation('indexed-child');
+  addConversation('trash-moving');
+  addConversation('origin', { pinned: true });
+  mkdirSync(agyDir, { recursive: true });
+  const db = new DatabaseSync(dbFile);
+  db.exec(`
+    CREATE TABLE conversation_summaries (
+      conversation_id TEXT, step_count INTEGER, workspace_uris TEXT, preview TEXT, nesting_depth INTEGER
+    );
+    INSERT INTO conversation_summaries VALUES ('indexed-child', 1, '[]', '', 1);
+  `);
+  db.close();
+  writeFileSync(metaFile, JSON.stringify({ conversations: {
+    'trash-moving': { trash: { previousArchived: false, trashedAt: Date.now(), phase: 'moving' } },
+  } }));
+  for (const id of ['child', 'indexed-child', 'trash-moving']) {
+    await assert.rejects(call('session-handoff-preview', { conversationId: id }));
+    await assert.rejects(call('transfer-conversation', { sourceId: id }));
+  }
+  assert.equal(mutationIds('CreateConversation').length, 0);
+  ignoredUpdates.add('new-session-1');
+  const partial = await call('transfer-conversation', { sourceId: 'origin', prompt: 'Reviewed handoff' });
+  assert.equal(partial.conversation.id, 'new-session-1');
+  assert.equal(partial.sourceArchived, false);
+  assert.ok(partial.warnings.length);
+  assert.equal(conversations.get('origin').annotations.archived, false);
+});
+
+test('preferences validate context thresholds together and do not write on invalid updates', async () => {
+  const defaults = await call('preferences', {});
+  assert.equal(defaults.defaultNewSessionModel, '__current__');
+  assert.equal(defaults.contextGuardWarnPct, 75);
+  assert.equal(defaults.contextGuardCriticalPct, 90);
+  assert.equal(defaults.contextGuardComfortCap, 400000);
+  const saved = await call('preferences', {
+    contextGuardMode: 'off', contextGuardDelivery: 'hybrid', contextGuardWarnPct: 80,
+    contextGuardCriticalPct: 94, contextGuardComfortCap: 512000, defaultNewSessionModel: 'gemini-test',
+  });
+  assert.equal(saved.contextGuardStatus.effectiveState, 'disabled');
+  assert.equal(saved.defaultNewSessionModel, 'gemini-test');
+  const disk = readFileSync(preferencesFile, 'utf8');
+  await assert.rejects(call('preferences', { contextGuardWarnPct: 95 }));
+  await assert.rejects(call('preferences', { contextGuardComfortCap: 100 }));
+  await assert.rejects(call('preferences', { defaultNewSessionModel: 'bad model' }));
+  assert.equal(readFileSync(preferencesFile, 'utf8'), disk);
+});
+
+test('storage health is loaded only when requested and sees conversation metadata', async () => {
+  addConversation('health-main');
+  const path = join(agyDir, 'conversations');
+  mkdirSync(path, { recursive: true });
+  writeFileSync(join(path, 'health-main.db'), Buffer.alloc(17));
+  await call('preferences', {});
+  assert.equal(mutationIds('ListConversations').length, 0);
+  const health = await call('storage-health', { force: true });
+  assert.equal(health.categories.main.bytes, 17);
+  assert.equal(health.topConsumers.find(item => item.id === 'health-main')?.canPreview, true);
+  await call('storage-health', {});
+  assert.equal(mutationIds('ListConversations').length, 1);
+});
 
 test('time presets use local activity dates and half-open boundaries across a Sunday and a new year', async context => {
   context.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 0, 11, 12) });
@@ -641,7 +801,7 @@ test('invalid preference data stays on disk until a valid language is saved', as
 test('all five server dictionaries agree on keys, types, and translation function arity', () => {
   const source = readFileSync(new URL('../sidecars/archive_manager/server-locale.mjs', import.meta.url), 'utf8');
   const literal = source.slice(source.indexOf('const messages ='), source.indexOf('export function isSupportedLanguage'));
-  const dictionaries = runInNewContext(literal + '\nmessages;', { UNASSIGNED_PROJECT: '' });
+  const dictionaries = runInNewContext(literal + '\nmessages;', { UNASSIGNED_PROJECT: '', handoffMessages });
   const signature = dictionary => Object.keys(dictionary).sort().map(key => {
     const value = dictionary[key];
     return [key, typeof value, typeof value === 'function' ? value.length : null];

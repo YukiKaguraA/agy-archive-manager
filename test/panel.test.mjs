@@ -6,7 +6,7 @@ import { createContext, runInContext } from 'node:vm';
 const html = readFileSync(new URL('../sidecars/archive_manager/index.html', import.meta.url), 'utf8');
 const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
 
-function createPanel(fetch, language, { renderCards = false, IntersectionObserver } = {}) {
+function createPanel(fetch, language, { renderCards = false, IntersectionObserver, toggleConversation } = {}) {
   const elements = new Map();
   const windowHandlers = {};
   function makeElement() {
@@ -15,6 +15,8 @@ function createPanel(fetch, language, { renderCards = false, IntersectionObserve
       set innerHTML(value) { this.children = []; this.markup = value; },
       get innerHTML() { return this.markup; },
       focus() { context.document.activeElement = this; },
+      showModal() { this.open = true; },
+      close() { this.open = false; this.handlers.close?.(); },
       getBoundingClientRect() { return { top: 10, bottom: 12, height: 2 }; },
       scrollBy() { this.scrolled = (this.scrolled ?? 0) + 1; },
       removeAttribute(name) { delete this[name]; },
@@ -51,7 +53,7 @@ function createPanel(fetch, language, { renderCards = false, IntersectionObserve
     },
     window: {
       addEventListener(event, handler) { windowHandlers[event] = handler; },
-      sidecar: { fetch: async (path, req) => ({
+      sidecar: { ui: { toggleConversation }, fetch: async (path, req) => ({
         ok: true, json: async () => fetch(path, JSON.parse(req.body)),
       }) },
     },
@@ -78,6 +80,154 @@ function deferred() {
   const promise = new Promise((res, rej) => { resolve = res; reject = rej; });
   return { promise, resolve, reject };
 }
+
+const sessionWorkspaces = [
+  { projectId: 'p1', projectKey: 'project:p1', name: 'First project', folders: [] },
+  { projectId: 'p2', projectKey: 'project:p2', name: 'Second project', folders: [] },
+  { projectId: 'outside-of-project', projectKey: 'unassigned', name: 'No workspace', folders: [] },
+];
+const sessionModels = {
+  models: [{ modelId: 'first-model', label: 'First Model' }, { modelId: 'second-model', label: 'Second Model' }],
+  effectiveModelId: 'first-model', effectiveModelLabel: 'First Model', modelSource: 'active',
+};
+
+test('workspace create opens the dialog without folding the list and sends the chosen model and tags', async () => {
+  const opened = [];
+  const requests = [];
+  const { element, run } = createPanel((path, body) => {
+    requests.push([path, body]);
+    if (path === '/api/workspaces') return { workspaces: sessionWorkspaces, unassignedLabel: 'No workspace' };
+    if (path === '/api/models') return sessionModels;
+    if (path === '/api/create-conversation') return { ok: true, conversation: { id: 'new' } };
+    return { groups: [], items: [] };
+  }, 'en', { renderCards: true, toggleConversation: id => opened.push(id) });
+  run("applyLocale('en'); state.listReady = true; state.groups = [{ key: 'project:p1', label: 'First project', total: 1 }]; renderList()");
+  const workspace = element('listPane').children[0].children[0];
+  assert.equal(workspace.className, 'workspace-head');
+  let stopped = false;
+  await workspace.children[1].handlers.click({ stopPropagation() { stopped = true; } });
+  assert.equal(stopped, true);
+  assert.equal(element('createSessionDialog').open, true);
+  assert.equal(element('createWorkspaceSelect').value, 'p1');
+  assert.deepEqual(element('createWorkspaceSelect').children.map(option => option.value), ['p1', 'p2', 'outside-of-project']);
+  assert.match(element('createModelSelect').children[0].textContent, /First Model/);
+  element('createTitleInput').value = 'New title';
+  element('createPromptInput').value = 'Initial request';
+  element('createTagsInput').value = '#new, #new, second';
+  element('createModelSelect').value = 'second-model';
+  await element('createSessionDialog').handlers.submit({ preventDefault() {} });
+  assert.deepEqual(requests.find(([path]) => path === '/api/create-conversation')[1], {
+    projectId: 'p1', title: 'New title', prompt: 'Initial request', tags: ['new', 'second'],
+    model: 'second-model', locale: 'en',
+  });
+  assert.equal(element('createSessionDialog').open, false);
+  assert.deepEqual(opened, ['new']);
+});
+
+test('handoff starts in the source workspace, updates its heading while preserving edits and submits inheritance choices', async () => {
+  const requests = [];
+  const { element, run } = createPanel((path, body) => {
+    requests.push([path, body]);
+    if (path === '/api/workspaces') return { workspaces: sessionWorkspaces, unassignedLabel: 'No workspace' };
+    if (path === '/api/models') return sessionModels;
+    if (path === '/api/session-handoff-preview') return {
+      ok: true, sourceId: 'source', sourceTitle: 'Source session', sourceProjectId: 'p1', sourceProjectName: 'First project',
+      defaultPrompt: (body.targetProjectId === 'p2' ? 'Cross-workspace' : 'Same workspace') + '\nOriginal detail',
+      stats: { actualTokens: 12345, totalSteps: 12 },
+    };
+    if (path === '/api/transfer-conversation') return { ok: true, conversation: { id: 'new' }, warnings: ['The source is still running'] };
+    return { groups: [], items: [] };
+  }, 'en');
+  run("applyLocale('en'); state.previewData = { id: 'source' }; updatePreviewHeaderState()");
+  await element('pvTransferBtn').handlers.click();
+  assert.equal(element('transferSessionDialog').open, true);
+  assert.equal(element('transferWorkspaceSelect').value, 'p1');
+  assert.match(element('transferWorkspaceSelect').children[0].textContent, /First project.*current workspace/i);
+  assert.equal(element('transferTitleInput').value, 'Source session');
+  assert.match(element('transferSourceStats').textContent, /12,345.*12/);
+  assert.equal(requests.find(([path]) => path === '/api/models')[1].sessionId, 'source');
+  element('transferPromptInput').value = 'Same workspace\nEdited detail';
+  element('transferWorkspaceSelect').value = 'p2';
+  await element('transferWorkspaceSelect').handlers.change();
+  assert.equal(element('transferPromptInput').value, 'Cross-workspace\nEdited detail');
+  element('transferModelSelect').value = 'second-model';
+  element('transferInheritGroup').checked = false;
+  element('transferOpenAfter').checked = false;
+  await element('transferSessionDialog').handlers.submit({ preventDefault() {} });
+  assert.deepEqual(requests.find(([path]) => path === '/api/transfer-conversation')[1], {
+    sourceId: 'source', targetProjectId: 'p2', title: 'Source session', prompt: 'Cross-workspace\nEdited detail',
+    model: 'second-model', inheritTags: true, inheritPinStar: true, inheritGroup: false, inheritLocalNote: true,
+    archiveSource: true, locale: 'en',
+  });
+  assert.match(run('toast.message'), /still running/);
+  run("state.previewData = { id: 'source', isSubagent: true }; updatePreviewHeaderState()");
+  assert.equal(element('pvTransferBtn').disabled, true);
+  run("state.tab = 'trash'; state.previewData = { id: 'source' }; updatePreviewHeaderState()");
+  assert.equal(element('pvTransferBtn').hidden, true);
+});
+
+test('handoff requires a destination choice when the original workspace is no longer available', async () => {
+  const requested = [];
+  const { element, run } = createPanel((path, body) => {
+    if (path === '/api/workspaces') return { workspaces: sessionWorkspaces };
+    if (path === '/api/models') return sessionModels;
+    if (path === '/api/session-handoff-preview') {
+      requested.push(body.targetProjectId);
+      return { ok: true, sourceId: 'source', sourceProjectId: 'removed', defaultPrompt: 'Review this' };
+    }
+    return {};
+  }, 'en');
+  run("applyLocale('en'); state.previewData = { id: 'source' }; updatePreviewHeaderState()");
+  await element('pvTransferBtn').handlers.click();
+  assert.equal(element('transferWorkspaceSelect').value, '');
+  assert.equal(element('transferSessionSubmit').disabled, true);
+  assert.deepEqual(requested, [undefined]);
+  element('transferWorkspaceSelect').value = 'p2';
+  await element('transferWorkspaceSelect').handlers.change();
+  assert.equal(element('transferSessionSubmit').disabled, false);
+  assert.deepEqual(requested, [undefined, 'p2']);
+});
+
+test('session settings save model and reminder choices and scan storage only on request', async () => {
+  const requests = [];
+  const { element, run } = createPanel((path, body) => {
+    requests.push([path, body]);
+    if (path === '/api/preferences') return {
+      defaultNewSessionModel: '__current__', contextGuardMode: 'auto', contextGuardDelivery: 'banner',
+      contextGuardWarnPct: 75, contextGuardCriticalPct: 90, contextGuardComfortCap: 400000,
+      contextGuardStatus: { effectiveState: 'yielded', competitors: ['agy-ctx-guard'] }, ...body,
+    };
+    if (path === '/api/models') return sessionModels;
+    if (path === '/api/storage-health') return {
+      scannedAt: 1700000000000, totalBytes: 2097152, conversationsBytes: 1048576, brainBytes: 1048576, lsMemoryMb: 128,
+      categories: { main: { count: 1, bytes: 2097152 } }, topConsumers: [{
+        id: 'source', title: '<Safe & redacted>', kind: 'main', totalBytes: 2097152, dbBytes: 1048576, brainBytes: 1048576,
+        canPreview: true, hasLogsDir: true,
+      }],
+    };
+    return {};
+  }, 'en');
+  run("applyLocale('en')");
+  await element('settingsBtn').handlers.click();
+  assert.equal(element('defaultModelSelect').value, '__current__');
+  assert.match(element('ctxGuardStateBadge').textContent, /agy-ctx-guard/);
+  assert.equal(element('ctxGuardWarnInput').value, '75');
+  assert.equal(requests.some(([path]) => path === '/api/storage-health'), false);
+  element('defaultModelSelect').value = 'second-model';
+  await element('defaultModelSelect').handlers.change();
+  assert.deepEqual(requests.find(([, body]) => body.defaultNewSessionModel === 'second-model')[1], {
+    defaultNewSessionModel: 'second-model', locale: 'en',
+  });
+  element('ctxGuardModeSelect').value = 'on';
+  element('ctxGuardWarnInput').value = '80';
+  await element('ctxGuardForm').handlers.submit({ preventDefault() {} });
+  assert.equal(requests.find(([, body]) => body.contextGuardWarnPct === 80)[1].contextGuardMode, 'on');
+  await element('storageScanBtn').handlers.click();
+  assert.match(element('storageKpis').innerHTML, /2 MiB.*128 MiB/s);
+  assert.match(element('storageConsumers').innerHTML, /&lt;Safe &amp; redacted&gt;/);
+  await element('storageScanBtn').handlers.click();
+  assert.deepEqual(requests.filter(([path]) => path === '/api/storage-health').map(([, body]) => body.force), [false, true]);
+});
 
 test('focus checks a fresh snapshot at most once per five seconds and keeps equivalent cards and stats', async () => {
   const requests = [];
@@ -633,7 +783,7 @@ test('time presets open a matching workspace and travel with its grouped request
   assert.equal(calls.at(-1).projectKey, 'old');
   assert.equal(calls.at(-1).timePreset, 'older');
   assert.equal(filtered, true);
-  assert.equal(element('listPane').children[0].children[0]['aria-expanded'], true);
+  assert.equal(element('listPane').children[0].children[0].children[0]['aria-expanded'], true);
   filter.value = '';
   await filter.handlers.change({ target: filter });
   assert.equal(calls.at(-1).timePreset, '');
@@ -688,7 +838,7 @@ test('grouped list requests only the newest workspace until another is expanded 
   assert.equal(calls[0].grouped, true);
   assert.deepEqual(calls.map(call => call.projectKey), [undefined, 'new']);
   assert.equal(calls[1].snapshotId, 'root');
-  const firstGroup = element('listPane').children[0].children[0];
+  const firstGroup = element('listPane').children[0].children[0].children[0];
   assert.equal(firstGroup.type, 'button');
   assert.equal(firstGroup['aria-expanded'], false);
   await firstGroup.handlers.click();
@@ -1021,12 +1171,12 @@ test('first workspace follows recency within assigned groups and scrolls once', 
   const pane = element('listPane');
   pane.getBoundingClientRect = () => ({ top: 0, bottom: 6, height: 6 });
   await run('loadList()');
-  let toggles = pane.children.map(section => section.children[0]);
+  let toggles = pane.children.map(section => section.children[0].children[0]);
   assert.deepEqual(toggles.map(toggle => toggle['aria-expanded']), [false, true, false]);
   assert.match(toggles[1].children[0].innerHTML, /<svg .*workspace-folder/);
   assert.equal(pane.scrolled, 1);
   await run('loadList()');
-  toggles = element('listPane').children.map(section => section.children[0]);
+  toggles = element('listPane').children.map(section => section.children[0].children[0]);
   assert.equal(toggles[1]['aria-expanded'], true);
   assert.equal(pane.scrolled, 1);
 });

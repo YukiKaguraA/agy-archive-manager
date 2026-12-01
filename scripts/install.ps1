@@ -66,7 +66,7 @@ function Sync-Directory {
         }
 }
 
-$files = @('plugin.json', 'logo.svg', 'README.md', 'README.en.md', 'README.zh-TW.md', 'README.ja.md', 'README.ko.md', 'CHANGELOG.md', 'LICENSE')
+$files = @('plugin.json', 'hooks.json', 'logo.svg', 'README.md', 'README.en.md', 'README.zh-TW.md', 'README.ja.md', 'README.ko.md', 'CHANGELOG.md', 'LICENSE')
 foreach ($f in $files) {
     $src = Join-Path $repoRoot $f
     if (Test-Path -LiteralPath $src -PathType Leaf) {
@@ -79,7 +79,7 @@ if (Test-Path -LiteralPath $screenshots -PathType Container) {
     Sync-Directory -SourceDir $screenshots -DestDir (Join-Path $TargetDir 'docs\screenshots')
 }
 
-$dirs = @('skills', 'sidecars')
+$dirs = @('skills', 'sidecars', 'hooks')
 foreach ($d in $dirs) {
     $src = Join-Path $repoRoot $d
     $dst = Join-Path $TargetDir $d
