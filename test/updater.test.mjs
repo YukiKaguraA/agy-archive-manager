@@ -215,11 +215,17 @@ test('an archive with a missing runtime import preserves the installed plugin', 
   assert.equal(existsSync(join(pluginRoot, 'legacy-obsolete.txt')), true);
 });
 
-test('the RC upgrade rejects an archive that omits the entire hooks bundle', async () => {
-  const { pluginRoot, updater, restartCount } = makeArchiveUpdater({ version: '2.4.2-rc1', omitHooks: true });
-  const result = await updater.applyUpdate();
-  assert.equal(result.ok, false);
-  assert.equal(result.currentVersion, '2.3.4');
-  assert.equal(restartCount(), 0);
-  assert.equal(existsSync(join(pluginRoot, 'legacy-obsolete.txt')), true);
+test('upgrades from 2.4.2-rc1 onward reject an archive that omits the entire hooks bundle', async () => {
+  for (const version of ['2.4.2-rc1', '2.4.2', '2.5.0']) {
+    const { pluginRoot, updater, restartCount } = makeArchiveUpdater({ version, omitHooks: true });
+    const result = await updater.applyUpdate();
+    assert.equal(result.ok, false, version);
+    assert.equal(result.currentVersion, '2.3.4');
+    assert.equal(restartCount(), 0);
+    assert.equal(existsSync(join(pluginRoot, 'legacy-obsolete.txt')), true);
+  }
+  const legacy = makeArchiveUpdater({ version: '2.4.1', omitHooks: true });
+  const legacyResult = await legacy.updater.applyUpdate();
+  assert.equal(legacyResult.ok, true, legacyResult.message);
+  assert.equal(legacyResult.currentVersion, '2.4.1');
 });

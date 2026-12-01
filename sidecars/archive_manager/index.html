@@ -5936,7 +5936,7 @@
     });
     $('storageScanBtn').addEventListener('click', scanStorageHealth);
     $('storageConsumers').addEventListener('click', event => {
-      const button = event.target.closest('[data-storage-action]');
+      const button = event.target?.closest?.('[data-storage-action]');
       if (!button) return;
       const { storageAction, storageId } = button.dataset;
       const entry = state.storageHealth?.topConsumers?.find(item => item.id === storageId);

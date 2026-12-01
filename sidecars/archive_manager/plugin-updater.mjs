@@ -353,7 +353,7 @@ export function createPluginUpdater({
     const manifestPath = join(rootDir, 'hooks.json');
     const hooksDir = join(rootDir, 'hooks');
     const guardModule = join(rootDir, 'sidecars', 'archive_manager', 'context-guard.mjs');
-    if (version !== '2.4.2-rc1' && !existsSync(manifestPath) && !existsSync(hooksDir) && !existsSync(guardModule)) return;
+    if (compareSemver(version, '2.4.2-rc1') < 0 && !existsSync(manifestPath) && !existsSync(hooksDir) && !existsSync(guardModule)) return;
     const guard = readJsonSafe(manifestPath)?.['archive-manager-context-guard'];
     const hooks = [['PreInvocation', 'hook-pre-invocation.mjs'], ['Stop', 'hook-stop.mjs']];
     if (!guard || hooks.some(([event, file]) => !Array.isArray(guard[event]) ||

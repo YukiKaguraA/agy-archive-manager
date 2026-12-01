@@ -25,7 +25,7 @@ const CONTINUE_URL = 'sidecar://archive-manager/archive_manager/';
 const TRANSCRIPT_NAMES = [COMPACT_TRANSCRIPT, FULL_TRANSCRIPT];
 const MODEL_WINDOWS = [
   ['gemini-4', 512000], ['gemini-3', 1000000], ['gemini-2.5', 1000000], ['gemini-2', 1000000],
-  ['claude', 200000], ['gpt-5', 256000], ['codex', 256000], ['qwen', 256000], ['deepseek', 128000],
+  ['gemini-pro', 512000], ['claude', 200000], ['gpt-5', 256000], ['codex', 256000], ['qwen', 256000], ['deepseek', 128000],
 ];
 const NOTICE_RANK = { normal: 0, warn: 1, critical: 2 };
 const MAX_CONTEXT_ENTRIES = 50;
