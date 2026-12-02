@@ -847,6 +847,7 @@
       border-bottom: 0;
       cursor: pointer;
     }
+    .msg-block.is-folded .msg-activity,
     .msg-block.is-folded .msg-body-wrap,
     .msg-block.is-folded .msg-expand-btn {
       display: none !important;
@@ -865,6 +866,33 @@
     }
     .msg-role { min-width: 0; overflow-wrap: anywhere; }
     .msg-ts { flex-shrink: 0; font-weight: 400; }
+    .msg-activity {
+      margin: 7px 11px 0;
+      color: var(--am-muted);
+      font-size: var(--am-fs-sm);
+    }
+    .msg-activity summary {
+      width: fit-content;
+      max-width: 100%;
+      padding: 3px 8px;
+      border-radius: 10px;
+      background: var(--am-subtle-bg);
+      cursor: pointer;
+    }
+    .msg-activity-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 4px;
+      margin-top: 5px;
+      overflow-wrap: anywhere;
+    }
+    .msg-activity-item {
+      padding: 2px 6px;
+      border-radius: 6px;
+      background: var(--am-subtle-bg);
+    }
+    .msg-activity-file { white-space: normal; text-align: start; overflow-wrap: anywhere; }
     .msg-body {
       padding: 10px 12px;
       font-size: var(--am-fs-base);
@@ -1622,6 +1650,7 @@
           <div class="sub-bar-right">
             <button id="batchRestoreBtn" class="btn btn-sm btn-restore" data-i18n="restoreAll">♻️ 批量恢复</button>
             <button id="batchArchiveBtn" class="btn btn-sm btn-archive" data-i18n="archiveAll">📦 批量归档</button>
+            <button id="batchExportBtn" type="button" class="btn btn-sm" data-i18n="batchExport" hidden disabled>📥 批量导出</button>
             <button id="batchDeleteBtn" class="btn btn-sm btn-danger" hidden disabled>移入回收站</button>
             <button id="batchExitBtn" class="btn btn-sm" data-i18n="done">完成</button>
           </div>
@@ -1802,6 +1831,10 @@
               <button id="resetExportDirBtn" type="button" class="btn btn-sm" data-i18n="resetExportDir" disabled>恢复默认</button>
             </div>
           </form>
+          <div class="session-options">
+            <label><input id="exportRedactToggle" type="checkbox" disabled><span data-i18n="exportRedactOption">导出时自动脱敏密钥与 Token</span></label>
+            <label><input id="exportFrontmatterToggle" type="checkbox" disabled><span data-i18n="exportFrontmatterOption">附带 YAML Frontmatter（适配 Obsidian）</span></label>
+          </div>
           <div id="exportDirStatus" class="settings-status" role="status" hidden></div>
         </section>
 
@@ -2059,6 +2092,7 @@
         <strong id="transferSourceTitle"></strong>
         <p id="transferSourceStats" class="modal-desc"></p>
       </div>
+      <p id="transferForkNotice" class="modal-desc" hidden></p>
       <fieldset id="transferSessionFields">
         <label class="settings-row"><span class="settings-row-label" data-i18n="sessionWorkspace">目标工作区</span>
           <select id="transferWorkspaceSelect" class="ctrl-select settings-select-wide" required></select>
@@ -2128,6 +2162,19 @@
         newSessionShort: "新建",
         workspaceCreate: (name) => `在 ${name} 新建会话`,
         transferSession: "↪ 转移 / 续聊",
+        exportRedactOption: "导出时自动脱敏密钥与 Token",
+        exportFrontmatterOption: "附带 YAML Frontmatter（适配 Obsidian）",
+        batchExport: "📥 批量导出",
+        tagExport: "导出此标签下的会话",
+        batchExported: count => '已导出 ' + count + ' 条',
+        batchExportEmpty: "未导出任何会话",
+        batchExportFailedCount: count => count + ' 条失败',
+        batchExportRevealFailed: error => '无法打开导出目录 · ' + error,
+        ctxForkFromMessage: "从此消息分叉开新对话",
+        forkTurnLabel: turn => '第 ' + turn + ' 轮',
+        forkNotice: turn => '将从' + turn + '的所选消息分叉，交接内容截至该消息。',
+        msgActivitySummary: (tools, files) => '🔧 工具 ' + tools + ' 次 · 改动 ' + files + ' 个文件',
+        msgActivityRevealFailed: error => '无法定位文件 · ' + error,
         transferShortcut: "↪ 续聊",
         sessionWorkspace: "目标工作区",
         sessionNoWorkspace: "无工作区",
@@ -2380,6 +2427,19 @@
         newSessionShort: "New",
         workspaceCreate: (name) => `New conversation in ${name}`,
         transferSession: "↪ Transfer / Continue",
+        exportRedactOption: "Redact keys and tokens on export",
+        exportFrontmatterOption: "Include YAML frontmatter (Obsidian compatible)",
+        batchExport: "📥 Batch export",
+        tagExport: "Export sessions with this tag",
+        batchExported: count => 'Exported ' + count,
+        batchExportEmpty: "No sessions were exported",
+        batchExportFailedCount: count => count + ' failed',
+        batchExportRevealFailed: error => 'Could not open the export folder · ' + error,
+        ctxForkFromMessage: "Fork from this message",
+        forkTurnLabel: turn => 'Turn ' + turn,
+        forkNotice: turn => 'The new session will fork at the selected message in ' + turn + '. The handoff ends at that message.',
+        msgActivitySummary: (tools, files) => '🔧 ' + tools + (tools === '1' ? ' tool call' : ' tool calls') + ' · ' + files + (files === '1' ? ' file changed' : ' files changed'),
+        msgActivityRevealFailed: error => 'Could not show the file · ' + error,
         transferShortcut: "↪ Continue",
         sessionWorkspace: "Destination workspace",
         sessionNoWorkspace: "No workspace",
@@ -2632,6 +2692,19 @@
         newSessionShort: "新增",
         workspaceCreate: (name) => `在 ${name} 新增會話`,
         transferSession: "↪ 轉移 / 續聊",
+        exportRedactOption: "匯出時自動遮蔽金鑰與權杖",
+        exportFrontmatterOption: "附上 YAML Frontmatter（相容 Obsidian）",
+        batchExport: "📥 批次匯出",
+        tagExport: "匯出此標籤下的會話",
+        batchExported: count => '已匯出 ' + count + ' 筆',
+        batchExportEmpty: "未匯出任何會話",
+        batchExportFailedCount: count => count + ' 筆失敗',
+        batchExportRevealFailed: error => '無法開啟匯出資料夾 · ' + error,
+        ctxForkFromMessage: "從此訊息分支建立新對話",
+        forkTurnLabel: turn => '第 ' + turn + ' 輪',
+        forkNotice: turn => '將從' + turn + '選取的訊息建立分支，交接內容截至該訊息。',
+        msgActivitySummary: (tools, files) => '🔧 工具 ' + tools + ' 次 · 修改 ' + files + ' 個檔案',
+        msgActivityRevealFailed: error => '無法顯示檔案 · ' + error,
         transferShortcut: "↪ 續聊",
         sessionWorkspace: "目標工作區",
         sessionNoWorkspace: "無工作區",
@@ -2884,6 +2957,19 @@
         newSessionShort: "新規",
         workspaceCreate: (name) => `${name} で会話を新規作成`,
         transferSession: "↪ 移動・続きから",
+        exportRedactOption: "エクスポート時にキーとトークンを伏せる",
+        exportFrontmatterOption: "YAML フロントマターを含める（Obsidian 対応）",
+        batchExport: "📥 一括エクスポート",
+        tagExport: "このタグのセッションをエクスポート",
+        batchExported: count => count + ' 件をエクスポートしました',
+        batchExportEmpty: "エクスポートされたセッションはありません",
+        batchExportFailedCount: count => count + ' 件失敗',
+        batchExportRevealFailed: error => '保存先を開けませんでした · ' + error,
+        ctxForkFromMessage: "このメッセージから分岐",
+        forkTurnLabel: turn => 'ターン ' + turn,
+        forkNotice: turn => turn + ' の選択したメッセージから分岐します。引き継ぎはそのメッセージまでです。',
+        msgActivitySummary: (tools, files) => '🔧 ツール ' + tools + ' 回 · 変更ファイル ' + files + ' 件',
+        msgActivityRevealFailed: error => 'ファイルを表示できませんでした · ' + error,
         transferShortcut: "↪ 続ける",
         sessionWorkspace: "移動先のワークスペース",
         sessionNoWorkspace: "ワークスペースなし",
@@ -3137,6 +3223,19 @@
         newSessionShort: "새로 만들기",
         workspaceCreate: (name) => `${name}에서 대화 만들기`,
         transferSession: "↪ 이동 / 이어가기",
+        exportRedactOption: "내보낼 때 키와 토큰 가리기",
+        exportFrontmatterOption: "YAML 프런트매터 포함 (Obsidian 호환)",
+        batchExport: "📥 일괄 내보내기",
+        tagExport: "이 태그의 대화 내보내기",
+        batchExported: count => count + '개를 내보냈습니다',
+        batchExportEmpty: "내보낸 대화가 없습니다",
+        batchExportFailedCount: count => count + '개 실패',
+        batchExportRevealFailed: error => '내보내기 폴더를 열지 못했습니다 · ' + error,
+        ctxForkFromMessage: "이 메시지에서 새 대화로 분기",
+        forkTurnLabel: turn => turn + '번째 턴',
+        forkNotice: turn => turn + '에서 선택한 메시지를 기준으로 분기합니다. 인계 내용은 해당 메시지까지 포함합니다.',
+        msgActivitySummary: (tools, files) => '🔧 도구 ' + tools + '회 · 변경 파일 ' + files + '개',
+        msgActivityRevealFailed: error => '파일을 표시하지 못했습니다 · ' + error,
         transferShortcut: "↪ 이어가기",
         sessionWorkspace: "대상 작업공간",
         sessionNoWorkspace: "작업공간 없음",
@@ -3925,6 +4024,7 @@
       updateBusy: false,
       rawMode: false,
       batchMode: false,
+      batchExportBusy: false,
       checkedIds: new Set(),
       pendingDeleteId: null,
       pendingDeleteAction: null,
@@ -3936,6 +4036,10 @@
     const FOLLOW_SETTINGS = '__follow_settings__';
     const CURRENT_MODEL = '__current__';
     const HANDOFF_OPTIONS = ['inheritTags', 'inheritPinStar', 'inheritGroup', 'inheritLocalNote', 'archiveSource'];
+    const EXPORT_OPTIONS = {
+      exportRedactSecrets: 'exportRedactToggle',
+      exportFrontmatter: 'exportFrontmatterToggle',
+    };
     const CONTEXT_GUARD_FIELDS = {
       contextGuardMode: ['ctxGuardModeSelect', 'auto'],
       contextGuardDelivery: ['ctxGuardDeliverySelect', 'banner'],
@@ -4184,6 +4288,8 @@
         const toggle = block.querySelector?.('.msg-expand-btn');
         const collapsed = block.classList.contains('is-collapsed');
         if (toggle) toggle.textContent = t(collapsed ? 'expandMessage' : 'foldMessage');
+        const summary = block.querySelector?.('.msg-activity summary');
+        if (summary && msg.activity) summary.textContent = messageActivitySummary(msg.activity);
       }
       const marks = box?.querySelectorAll?.('mark');
       if (state.previewMatchIndex >= 0 && marks?.length) {
@@ -4326,6 +4432,11 @@
       $('selectAllBtn').disabled = !canApply || state.items.length === 0;
       $('batchRestoreBtn').disabled = !canApply || count === 0;
       $('batchArchiveBtn').disabled = !canApply || count === 0;
+      const exportButton = $('batchExportBtn');
+      if (exportButton) {
+        exportButton.hidden = trash || !state.batchMode;
+        exportButton.disabled = exportButton.hidden || !canApply || count === 0 || state.batchExportBusy;
+      }
       const staleBtn = $('archiveAllStaleBtn');
       staleBtn.disabled = !canApply || state.tab !== 'stale' || state.staleIds.length === 0;
       if (!staleBtn.dataset.pendingAction) {
@@ -4428,10 +4539,10 @@
       return Boolean(item?.id && !item.isSubagent && item.trashedAt == null && state.tab !== 'trash');
     }
 
-    async function openSessionDialog(kind, { projectId = NO_WORKSPACE, source } = {}) {
+    async function openSessionDialog(kind, { projectId = NO_WORKSPACE, source, fork } = {}) {
       if (state.sessionDialog || (kind === 'transfer' && !mayTransfer(source))) return;
       const session = {
-        kind, source, selectedTags: new Set(), submitting: false, workspaces: null,
+        kind, source, fork, selectedTags: new Set(), submitting: false, workspaces: null,
         preview: null, previewPending: false, previewRequest: 0, previewTarget: null, generatedPrompt: '',
       };
       state.sessionDialog = session;
@@ -4451,6 +4562,8 @@
         $('transferSourceTitle').textContent = source.title ?? '';
         $('transferSourceStats').textContent = '';
         for (const field of HANDOFF_OPTIONS) $(handoffOptionId(field)).checked = true;
+        $('transferArchiveSource').checked = !fork;
+        showDataStatus('transferForkNotice', fork ? t('forkNotice', fork.forkTurnLabel) : '');
       }
       renderSessionControls(session);
       showDataStatus(kind + 'SessionStatus', t('loading'));
@@ -4462,7 +4575,7 @@
       try {
         const [workspaces, preview] = await Promise.all([
           apiPost('/api/workspaces'),
-          source ? apiPost('/api/session-handoff-preview', { conversationId: source.id }) : null,
+          source ? apiPost('/api/session-handoff-preview', { conversationId: source.id, ...fork }) : null,
         ]);
         if (state.sessionDialog !== session) return;
         session.workspaces = workspaces;
@@ -4510,7 +4623,7 @@
       renderSessionControls(session);
       showDataStatus('transferSessionStatus', t('loading'));
       try {
-        const preview = await apiPost('/api/session-handoff-preview', { conversationId: session.source.id, targetProjectId });
+        const preview = await apiPost('/api/session-handoff-preview', { conversationId: session.source.id, targetProjectId, ...session.fork });
         if (state.sessionDialog !== session || request !== session.previewRequest) return;
         const input = $('transferPromptInput');
         const current = input.value;
@@ -4552,7 +4665,7 @@
       };
       const transfer = kind === 'transfer';
       if (transfer) {
-        Object.assign(payload, { sourceId: session.source.id, targetProjectId: workspace });
+        Object.assign(payload, { sourceId: session.source.id, targetProjectId: workspace, ...session.fork });
         for (const field of HANDOFF_OPTIONS) payload[field] = $(handoffOptionId(field)).checked;
       } else {
         const tags = [...new Set([...session.selectedTags, ...createTagCandidates()])];
@@ -5376,7 +5489,8 @@
         const unchangedMessages = keepMessagesWhileLoading && query === state.query && searchMode === state.searchMode &&
           currentMessages?.length === previous.messages.length &&
           currentMessages.every((message, index) =>
-            ['role', 'stepIndex', 'timestamp', 'content'].every(key => message[key] === previous.messages[index][key]));
+            ['role', 'stepIndex', 'timestamp', 'content'].every(key => message[key] === previous.messages[index][key]) &&
+            JSON.stringify(message.activity) === JSON.stringify(previous.messages[index].activity));
         if (unchangedMessages) {
           updatePreviewHeaderState();
           refreshPreviewMessageLocale();
@@ -5570,6 +5684,23 @@
       return true;
     }
 
+    function messageActivitySummary(activity) {
+      return t('msgActivitySummary', number(activity.toolCount), number(activity.files?.length ?? 0));
+    }
+
+    function renderMessageActivity(activity) {
+      if (!(activity?.toolCount > 0)) return '';
+      const tools = (activity.tools ?? []).map(tool =>
+        '<span class="msg-activity-item">' + safe(tool.name) + ' × ' + safe(number(tool.count)) + '</span>');
+      const files = (activity.files ?? []).map((file, index) => file.path
+        ? '<button type="button" class="btn btn-sm msg-activity-file" data-activity-file="' + index + '" title="' + safe(file.path) + '">' + safe(file.name) + '</button>'
+        : '<span class="msg-activity-item">' + safe(file.name) + '</span>');
+      const commands = (activity.commands ?? []).map(command => '<code class="msg-activity-item">' + safe(command) + '</code>');
+      const rows = [tools, files, commands].filter(items => items.length).map(items =>
+        '<div class="msg-activity-row">' + items.join('') + '</div>');
+      return '<details class="msg-activity"><summary>' + safe(messageActivitySummary(activity)) + '</summary>' + rows.join('') + '</details>';
+    }
+
     function renderPreview() {
       const d = state.previewData;
       if (!d) return;
@@ -5601,6 +5732,7 @@
             <span class="msg-role">${escapeHtml(roleLabel)}</span>
             <span class="msg-ts">${escapeHtml(tsLabel)}</span>
           </div>
+          ${m.role === 'assistant' ? renderMessageActivity(m.activity) : ''}
           <div class="msg-body-wrap">
             <div class="msg-body ${state.rawMode ? 'raw' : ''}">${bodyHtml}</div>
             <div class="msg-fade"></div>
@@ -5635,6 +5767,16 @@
       syncCollapseAllBtn();
       stepPreviewMatch(1);
     }
+
+    $('pvMessages')?.addEventListener('click', async event => {
+      const button = event.target?.closest?.('[data-activity-file]');
+      if (!button) return;
+      const block = event.target?.closest?.('.msg-block');
+      const file = state.previewData?.messages?.[Number(block?.dataset?.msgIndex)]?.activity?.files?.[Number(button.dataset.activityFile)];
+      if (!file?.path) return;
+      try { await apiPost('/api/reveal-file', { path: file.path, isFile: true }); }
+      catch (err) { showToast(() => t('msgActivityRevealFailed', err.message)); }
+    });
 
     function enqueueTagMutation(convId, computeNextTags) {
       const task = async () => {
@@ -5699,6 +5841,31 @@
         });
       } catch (err) {
         showToast(() => t('exportFailed', err.message));
+      }
+    }
+
+    async function exportConversationBatch(scope) {
+      if (state.batchExportBusy) return;
+      state.batchExportBusy = true;
+      updateBatchBar();
+      try {
+        const result = await apiPost('/api/export-batch', scope);
+        const failedCount = result.failed?.length ?? 0;
+        const batchNotice = () => [
+          result.ok ? t('batchExported', number(result.exportedCount)) : t('batchExportEmpty'),
+          failedCount ? t('batchExportFailedCount', number(failedCount)) : '',
+          !result.ok && failedCount ? result.failed[0].error : '',
+          ...(result.warnings ?? []),
+        ].filter(Boolean).join(t('noticeSeparator'));
+        showToast(batchNotice, result.ok && result.batchDir ? 'openExportDir' : null, async () => {
+          try { await apiPost('/api/reveal-file', { path: result.batchDir, isFile: false }); }
+          catch (err) { showToast(() => t('batchExportRevealFailed', err.message)); }
+        });
+      } catch (err) {
+        showToast(() => t('exportFailed', err.message));
+      } finally {
+        state.batchExportBusy = false;
+        updateBatchBar();
       }
     }
 
@@ -5962,6 +6129,12 @@
         const control = $(id);
         if (control) control.disabled = state.settingsBusy || state.updateBusy;
       }
+      for (const [field, id] of Object.entries(EXPORT_OPTIONS)) {
+        const control = $(id);
+        if (!control) continue;
+        control.disabled = state.settingsBusy || state.updateBusy;
+        if (!state.settingsBusy) control.checked = state.preferences[field] === true;
+      }
       renderRoleNamesPreview();
       renderSettingsModels();
       renderContextGuard();
@@ -6195,6 +6368,18 @@
       if (response.unavailable) showDataStatus('exportDirStatus', t('pickerUnavailable'));
       else if (response.path) $('exportDirInput').value = response.path;
     }));
+    for (const [field, id] of Object.entries(EXPORT_OPTIONS)) {
+      const control = $(id);
+      control?.addEventListener('change', () => {
+        if (control.disabled) return;
+        const checked = control.checked;
+        return runSettingsAction('exportDirStatus', async () => {
+          updatePreferences(await apiPost('/api/preferences', { [field]: checked }));
+          showDataStatus('settingsLoadStatus', '');
+          showDataStatus('exportDirStatus', t('settingsSaved'));
+        });
+      });
+    }
 
     $('trashRetentionForm').addEventListener('submit', event => {
       event.preventDefault();
@@ -6628,6 +6813,8 @@
           (tag.conflictCount ? '<span class="tag-conflict-pill">⚠ ' + safe(number(tag.conflictCount)) + '</span>' : '') + '</div>' +
           '</button>' +
           '<div class="tag-card-actions">' +
+           (tag.totalCount > 0 ? '<button type="button" class="btn btn-sm js-tag-export" data-tag-action="export" title="' +
+             safe(t('tagExport')) + '" aria-label="' + safe(t('tagExport')) + '">📥</button>' : '') +
           '<button type="button" class="btn btn-sm" data-tag-action="rename">' + safe(t('tagRename')) + '</button>' +
           '<button type="button" class="btn btn-sm btn-danger" data-tag-action="delete">' + safe(t('tagRemove')) + '</button>' +
           '</div></article>';
@@ -6748,6 +6935,7 @@
       const name = btn.closest('[data-tag]')?.dataset.tag;
       const tag = state.tagInventory?.tags?.find(item => item.name === name);
       if (!tag) return;
+      if (btn.dataset.tagAction === 'export') return exportConversationBatch({ tag: tag.name });
       return btn.dataset.tagAction === 'select' ? selectInventoryTag(tag) : openTagDialog(tag, btn.dataset.tagAction);
     });
     $('tagsSearchInput')?.addEventListener('input', renderTagsInventory);
@@ -6888,6 +7076,10 @@
     });
     $('batchArchiveBtn').addEventListener('click', (e) => {
       if (state.listReady) return setConversationsArchived([...state.checkedIds], true, e.currentTarget);
+    });
+    $('batchExportBtn')?.addEventListener('click', () => {
+      if ($('batchExportBtn')?.disabled) return;
+      return exportConversationBatch({ conversationIds: [...state.checkedIds] });
     });
     $('archiveAllStaleBtn').addEventListener('click', (e) => {
       if (!state.listReady || state.tab !== 'stale') return;
@@ -7068,6 +7260,34 @@
       };
     }
 
+    function mayForkFromMessage(ctx) {
+      return ctx.conversation?.forkable === true && mayTransfer(ctx.conversation);
+    }
+
+    function canForkAtMessage({ message }) {
+      return Number.isSafeInteger(message?.stepIndex) && message.stepIndex >= 0;
+    }
+
+    function openForkFromMessage(ctx) {
+      if (!mayForkFromMessage(ctx) || !canForkAtMessage(ctx)) return;
+      const upToStepIndex = ctx.message.stepIndex;
+      const turn = ctx.messages.slice(0, ctx.index + 1).filter(message => message.role === 'user').length;
+      const compact = ctx.conversation.source === 'transcript' || ctx.conversation.forkCompactSteps?.includes(upToStepIndex);
+      const { role, content, timestamp = '' } = ctx.message;
+      const boundary = typeof content === 'string' && content.length <= 1024 * 1024 &&
+        typeof timestamp === 'string' && timestamp.length <= 128
+        ? { role, content, timestamp } : null;
+      return openSessionDialog('transfer', {
+        source: ctx.conversation,
+        fork: {
+          upToStepIndex,
+          forkTurnLabel: t('forkTurnLabel', number(Math.max(1, turn))),
+          forkTranscriptSource: compact ? 'transcript' : 'transcript_full',
+          ...(boundary ? { forkBoundary: boundary } : {}),
+        },
+      });
+    }
+
     const MSG_CONTEXT_MENU_ITEMS = [
       {
         icon: '📋',
@@ -7081,6 +7301,14 @@
         visible: ctx => ctx.turnMessages.isMultiCard,
         disabled: ctx => !ctx.turnMessages.items.some(item => item.content),
         action: ctx => copyMessageText(formatTurnPlainText(ctx.turnMessages.items), 'copiedTurnText'),
+      },
+      { type: 'separator', visible: mayForkFromMessage },
+      {
+        icon: '🌿',
+        label: 'ctxForkFromMessage',
+        visible: mayForkFromMessage,
+        disabled: ctx => !canForkAtMessage(ctx),
+        action: openForkFromMessage,
       },
     ];
 
@@ -7137,7 +7365,7 @@
     $('pvMessages')?.addEventListener('contextmenu', event => {
       const menu = $('msgContextMenu');
       const block = event.target?.closest?.('.msg-block');
-      const interactive = event.target?.closest?.('a, button, input, textarea, select, [contenteditable="true"]');
+      const interactive = event.target?.closest?.('a, button, input, textarea, select, .msg-activity summary, [contenteditable="true"]');
       const selection = window.getSelection?.()?.toString?.();
       const context = menu && block && !interactive && !selection?.trim() && buildMessageMenuContext(block);
       if (!context) { closeMsgContextMenu(); return; }

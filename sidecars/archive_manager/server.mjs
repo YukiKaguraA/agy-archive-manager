@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { accessSync, closeSync, constants, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, dirname, isAbsolute, join, parse, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, parse, relative, resolve, sep } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
@@ -14,7 +14,12 @@ import { createSessionDetailStats } from './session-detail-stats.mjs';
 import { createPluginUpdater } from './plugin-updater.mjs';
 import { startSidebarInjector } from './sidebar_injector.mjs';
 import { createModelsService } from './models-service.mjs';
-import { buildTransferPrompt, inspectHandoffSnapshot, redactSensitiveText } from './session-handoff.mjs';
+import {
+  buildTransferPrompt, filePaths, inspectHandoffSnapshot, isWriteTool, normalizedPath,
+  normalizeToolName, redactSensitiveText, toolArgs,
+} from './session-handoff.mjs';
+import { COMPACT_TRANSCRIPT, FULL_TRANSCRIPT, getVisibleTranscriptMessage, stripUserPromptWrappers } from './transcript-tail.mjs';
+import { buildMarkdownExport, normalizeRoleDisplayName, sanitizeFilename, saveBatchMarkdownExport } from './markdown-export.mjs';
 import { createStorageHealthScanner, readLanguageServerMemory } from './storage-health.mjs';
 import {
   CONTEXT_GUARD_DEFAULTS, getContextGuardStatus, resolveDataDir, validContextGuardComfortCap,
@@ -225,14 +230,8 @@ const VALID_THEME_ACCENTS = new Set(['host', 'blue', 'emerald', 'amber', 'violet
 const VALID_FONT_SCALES = new Set(['sm', 'md', 'lg', 'xl']);
 const VALID_UPDATE_MODES = new Set(['manual', 'auto', 'off']);
 const ROLE_NAME_FIELDS = ['userDisplayName', 'assistantDisplayName'];
-const MAX_ROLE_NAME_LENGTH = 32;
-
-function normalizeRoleDisplayName(value) {
-  if (value == null) return '';
-  if (typeof value !== 'string' || /[\p{Cc}\u2028\u2029]/u.test(value)) return null;
-  const name = value.replace(/\s+/gu, ' ').trim();
-  return [...name].length <= MAX_ROLE_NAME_LENGTH ? name : null;
-}
+const EXPORT_BOOLEAN_FIELDS = ['exportRedactSecrets', 'exportFrontmatter'];
+const EXPORT_BATCH_LIMIT = 100;
 
 function validRetention(days) {
   return Number.isInteger(days) && days >= 1 && days <= 365;
@@ -287,6 +286,7 @@ function readPreferences() {
       (store.themeAccent !== undefined && !VALID_THEME_ACCENTS.has(store.themeAccent)) ||
       (store.fontScale !== undefined && !VALID_FONT_SCALES.has(store.fontScale)) ||
       (store.pluginUpdateMode !== undefined && !VALID_UPDATE_MODES.has(store.pluginUpdateMode)) ||
+      EXPORT_BOOLEAN_FIELDS.some(field => Object.hasOwn(store, field) && typeof store[field] !== 'boolean') ||
       contextPreferenceError(store) ||
       ROLE_NAME_FIELDS.some(field => normalizeRoleDisplayName(store[field]) === null)) {
     throw new Error(t('preferencesInvalid'));
@@ -413,20 +413,6 @@ function getStaleExclusion(status, staleDays) {
   if (status.runState !== 'RUN_STATE_IDLE') return t('staleUnknown');
   if (status.idleDays < staleDays) return t('staleRecent', staleDays);
   return '';
-}
-
-function stripUserPromptWrappers(raw) {
-  if (!raw || typeof raw !== 'string') return '';
-  let text = raw;
-  const m = text.match(/<USER_REQUEST>\s*([\s\S]*?)\s*<\/USER_REQUEST>/i);
-  if (m) {
-    text = m[1];
-  } else {
-    text = text.replace(/<ADDITIONAL_METADATA>[\s\S]*?<\/ADDITIONAL_METADATA>/gi, '');
-    text = text.replace(/<USER_SETTINGS_CHANGE>[\s\S]*?<\/USER_SETTINGS_CHANGE>/gi, '');
-    text = text.replace(/<SYSTEM_MESSAGE>[\s\S]*?<\/SYSTEM_MESSAGE>/gi, '');
-  }
-  return text.trim();
 }
 
 let summaryDb;
@@ -604,7 +590,74 @@ async function getArchivedCount() {
     !inTrash(store.conversations[c.id])).length;
 }
 
-function readTranscript(logsDir, source, warnings) {
+function activityFilePath(path, workspaceRoot) {
+  if (path.length > 4096 || path.startsWith('//') || /[\p{Cc}"]/u.test(path) || redactSensitiveText(path) !== path) return null;
+  if (isAbsolute(path)) return process.platform !== 'win32' || /^[A-Za-z]:\//u.test(path) ? path : null;
+  if (!workspaceRoot || /^[A-Za-z][A-Za-z0-9+.-]*:/u.test(path)) return null;
+  const target = resolve(workspaceRoot, path);
+  const fromRoot = relative(workspaceRoot, target);
+  return !fromRoot || isAbsolute(fromRoot) || fromRoot === '..' || fromRoot.startsWith('..' + sep) ? null : target;
+}
+
+function appendToolCount(tools, name, count) {
+  const known = tools.find(tool => tool.name === name);
+  if (known) known.count += count;
+  else if (tools.length < 12) tools.push({ name, count });
+}
+
+function appendActivityFile(files, entry) {
+  if (files.length === 12) return;
+  const identity = entry.path || entry.name;
+  const key = process.platform === 'win32' ? identity.toLowerCase() : identity;
+  if (!files.some(file => {
+    const value = file.path || file.name;
+    return (process.platform === 'win32' ? value.toLowerCase() : value) === key;
+  })) files.push(entry);
+}
+
+function appendActivityCommand(commands, command) {
+  if (command && commands.length < 5 && !commands.includes(command)) commands.push(command);
+}
+
+function summarizeStepTools(calls, workspaceRoot) {
+  if (!Array.isArray(calls) || !calls.length) return null;
+  const result = { toolCount: 0, tools: [], files: [], commands: [] };
+  for (const call of calls) {
+    const tool = normalizeToolName(call);
+    if (!tool) continue;
+    result.toolCount++;
+    appendToolCount(result.tools, redactSensitiveText(tool).slice(0, 80), 1);
+    if (isWriteTool(tool) && result.files.length < 12) {
+      for (const raw of filePaths(toolArgs(call), tool)) {
+        const path = normalizedPath(raw);
+        if (!path) continue;
+        const display = redactSensitiveText(path);
+        const name = basename(display).slice(0, 160);
+        if (!name) continue;
+        appendActivityFile(result.files, { name, path: activityFilePath(path, workspaceRoot), action: /^write/u.test(tool) ? 'write' : 'edit' });
+        if (result.files.length === 12) break;
+      }
+    }
+    if (tool === 'run_command' && result.commands.length < 5) {
+      const args = toolArgs(call);
+      const summary = [args.toolSummary, call.toolSummary, args.CommandLine, args.commandLine, args.command]
+        .find(text => typeof text === 'string' && text.trim());
+      appendActivityCommand(result.commands, redactSensitiveText(summary).replace(/\s+/gu, ' ').trim().slice(0, 160));
+    }
+  }
+  return result.toolCount ? result : null;
+}
+
+function combineActivity(previous, next) {
+  if (!previous || !next) return previous || next;
+  previous.toolCount += next.toolCount;
+  for (const { name, count } of next.tools) appendToolCount(previous.tools, name, count);
+  for (const file of next.files) appendActivityFile(previous.files, file);
+  for (const command of next.commands) appendActivityCommand(previous.commands, command);
+  return previous;
+}
+
+function readTranscript(logsDir, source, warnings, includeActivity, workspaceRoot) {
   const filename = `${source}.jsonl`;
   let raw;
   try {
@@ -617,33 +670,51 @@ function readTranscript(logsDir, source, warnings) {
   const messages = [];
   let badLines = 0;
   let indexable = true;
+  let ordered = true;
+  let lastRawIndex = -1;
+  let pendingActivity = null;
+  let lastAssistant = null;
+  function finishActivity() {
+    if (pendingActivity && lastAssistant) lastAssistant.activity = combineActivity(lastAssistant.activity, pendingActivity);
+    pendingActivity = null;
+    lastAssistant = null;
+  }
   for (const line of raw.split(/\r?\n/)) {
     if (!line.trim()) continue;
     try {
       const step = JSON.parse(line);
       if (!isRecord(step) || typeof step.type !== 'string') throw new Error(t('transcriptInvalidRecord'));
+      const index = step.step_index;
+      if (Number.isSafeInteger(index)) {
+        if (index < lastRawIndex) ordered = false;
+        lastRawIndex = index;
+      }
+      if (step.type === 'USER_INPUT') finishActivity();
       const user = step.type === 'USER_INPUT' && step.source === 'USER_EXPLICIT';
       if (!user && step.type !== 'PLANNER_RESPONSE') continue;
+      if (!user && includeActivity) pendingActivity = combineActivity(pendingActivity, summarizeStepTools(step.tool_calls, workspaceRoot));
       if (step.content == null) continue;
       if (typeof step.content !== 'string') throw new Error(t('transcriptInvalidText'));
-      const content = user ? stripUserPromptWrappers(step.content) : step.content.trim();
-      if (!content) continue;
-      const index = step.step_index;
+      const visibleMessage = getVisibleTranscriptMessage(step);
+      if (!visibleMessage) continue;
       if (!Number.isSafeInteger(index) || index < 0 || (messages.length && index <= messages.at(-1).stepIndex)) {
         indexable = false;
       }
-      messages.push({
-        role: user ? 'user' : 'assistant',
-        stepIndex: index ?? messages.length,
-        timestamp: typeof step.created_at === 'string' ? step.created_at : '',
-        content,
-      });
+      const { role, timestamp, content } = visibleMessage;
+      const message = { role, stepIndex: index ?? messages.length, timestamp, content };
+      if (!user) {
+        if (pendingActivity) message.activity = pendingActivity;
+        lastAssistant = message;
+        pendingActivity = null;
+      }
+      messages.push(message);
     } catch {
       badLines++;
     }
   }
+  finishActivity();
   if (badLines) warnings.push(t('transcriptMalformed', filename, badLines));
-  return { source, messages, indexable };
+  return { source, messages, indexable, forkable: indexable && ordered && badLines === 0 };
 }
 
 const COMPACT_TRUNCATION_RE = /\r?\n<truncated \d+ bytes>\r?\n/;
@@ -676,6 +747,7 @@ function mergeTranscripts(full, compact) {
         (message.timestamp && original.timestamp && message.timestamp !== original.timestamp)) {
       return null;
     }
+    if (!original.activity && message.activity) indexed.set(message.stepIndex, { ...original, activity: message.activity });
     shared = true;
   }
   return shared ? [...indexed.values()].sort((a, b) => a.stepIndex - b.stepIndex) : null;
@@ -726,16 +798,22 @@ function hasUnmatchedCompactMessages(full, compact) {
   return false;
 }
 
-function loadTranscript(conversationId, warnings) {
+function loadTranscript(conversationId, warnings, includeActivity, workspaceRoot) {
   const logsDir = join(BRAIN_DIR, conversationId, '.system_generated', 'logs');
-  const full = readTranscript(logsDir, 'transcript_full', warnings);
-  const compact = readTranscript(logsDir, 'transcript', warnings);
+  const full = readTranscript(logsDir, 'transcript_full', warnings, includeActivity, workspaceRoot);
+  const compact = readTranscript(logsDir, 'transcript', warnings, includeActivity, workspaceRoot);
   if (full?.messages.length && compact?.messages.length) {
     const merged = mergeTranscripts(full, compact);
     if (merged && merged.length > full.messages.length) {
       warnings.push(t('transcriptMerged'));
-      return { source: 'transcript_full+transcript', messages: merged };
+      const fullSteps = new Set(full.messages.map(message => message.stepIndex));
+      return {
+        source: 'transcript_full+transcript', messages: merged, indexable: true,
+        forkable: full.forkable && compact.forkable,
+        forkCompactSteps: merged.filter(message => !fullSteps.has(message.stepIndex)).map(message => message.stepIndex),
+      };
     }
+    if (merged) return { ...full, messages: merged };
     if (!merged && hasUnmatchedCompactMessages(full, compact)) {
       warnings.push(t('transcriptConflict'));
     }
@@ -745,9 +823,21 @@ function loadTranscript(conversationId, warnings) {
   return loadFtsPreview(conversationId, warnings);
 }
 
-async function loadConversationPreview(conversationId) {
+function activityWorkspaceRoot(projectId) {
+  const folders = loadProjectMap().byId.get(projectId)?.folders;
+  if (folders?.length !== 1 || !folders[0].startsWith('file:')) return null;
+  try {
+    const path = fileURLToPath(folders[0]).replace(/\\/g, '/');
+    return activityFilePath(path, null);
+  } catch {
+    return null;
+  }
+}
+
+async function loadConversationPreview(conversationId, { includeActivity = true } = {}) {
   const { items: [conv], warnings } = await loadConversationData(conversationId);
-  const { source, messages } = loadTranscript(conversationId, warnings);
+  const { source, messages, forkable, forkCompactSteps } = loadTranscript(conversationId, warnings,
+    includeActivity, includeActivity ? activityWorkspaceRoot(conv.projectId) : null);
   if (source === 'transcript') warnings.push(t('transcriptCompact'));
 
   return {
@@ -756,57 +846,9 @@ async function loadConversationPreview(conversationId) {
     warnings,
     messageCount: messages.length,
     messages,
+    forkable: Boolean(forkable && !conv.isSubagent && conv.trashedAt == null),
+    ...(forkCompactSteps?.length ? { forkCompactSteps } : {}),
   };
-}
-
-function exportRoleName(value, fallback) {
-  const name = normalizeRoleDisplayName(value);
-  // Preserve the card label as literal text when Markdown renders the heading.
-  return name ? name.replace(/[\\`*_{}\[\]<>#~&]/gu, '\\$&') : fallback;
-}
-
-function buildMarkdownExport(previewData) {
-  const lines = [];
-  lines.push(`# ${previewData.title}`);
-  lines.push('');
-  lines.push(`- **${t('exportConversationId')}**: \`${previewData.id}\``);
-  lines.push(`- **${t('exportProject')}**: ${previewData.projectLabel}`);
-  lines.push(`- **${t('exportArchiveStatus')}**: ${t(previewData.archived ? 'exportArchived' : 'exportUnarchived')}`);
-  if (previewData.pinned) lines.push(`- **${t('exportPinStatus')}**: ${t('exportPinned')}`);
-  if (previewData.starred) lines.push(`- **${t('exportStarStatus')}**: ${t('exportStarred')}`);
-  if (previewData.lastModified) lines.push(`- **${t('exportUpdated')}**: ${previewData.lastModified}`);
-  if (previewData.tags?.length) lines.push(`- **${t('exportTags')}**: ${previewData.tags.map((tag) => `#${tag}`).join(' ')}`);
-  if (previewData.note) lines.push(`- **${t('exportNote')}**: ${previewData.note}`);
-  lines.push(`- **${t('exportSource')}**: \`${previewData.source}\``);
-  for (const warning of previewData.warnings) lines.push(`- **${t('exportWarning')}**: ${warning}`);
-  lines.push('');
-  lines.push('---');
-  lines.push('');
-
-  const preferences = readPreferencesOrDefault();
-  const userName = exportRoleName(preferences.userDisplayName, `👤 ${t('exportUser')}`);
-  const assistantName = exportRoleName(preferences.assistantDisplayName, `🤖 ${t('exportAssistant')}`);
-  for (const m of previewData.messages) {
-    const label = m.role === 'user' ? userName : assistantName;
-    const ts = m.timestamp ? ` _(${m.timestamp})_` : '';
-    lines.push(`## ${label}${ts}`);
-    lines.push('');
-    lines.push(m.content);
-    lines.push('');
-    lines.push('---');
-    lines.push('');
-  }
-
-  return lines.join('\n');
-}
-
-function sanitizeFilename(name) {
-  const cleaned = String(name || 'conversation')
-    .replace(/[<>:"/\\|?*\x00-\x1f]/g, '_')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, 80);
-  return cleaned || 'conversation';
 }
 
 function saveMarkdownSnapshot(stem, markdown) {
@@ -862,6 +904,8 @@ function preferenceResponse(store) {
     language: store.language ?? null,
     exportDir: store.exportDir || DEFAULT_EXPORT_DIR,
     defaultExportDir: DEFAULT_EXPORT_DIR,
+    exportRedactSecrets: store.exportRedactSecrets === true,
+    exportFrontmatter: store.exportFrontmatter === true,
     trashRetentionDays: store.trashRetentionDays ?? DEFAULT_RETENTION_DAYS,
     themeAccent: store.themeAccent ?? 'host',
     fontScale: store.fontScale ?? 'md',
@@ -886,7 +930,9 @@ registerApi('/api/preferences', serializeMutation(async data => {
     .map(field => [field, normalizeRoleDisplayName(data[field])]);
   const contextPatch = ['defaultNewSessionModel', ...Object.keys(CONTEXT_GUARD_DEFAULTS)]
     .filter(field => Object.hasOwn(data, field)).map(field => [field, data[field]]);
-  if (!writesLanguage && !writesExport && !writesRetention && !writesAccent && !writesFont && !writesUpdateMode && !rolePatch.length && !contextPatch.length) {
+  const exportPatch = EXPORT_BOOLEAN_FIELDS.filter(field => Object.hasOwn(data, field)).map(field => [field, data[field]]);
+  if (!writesLanguage && !writesExport && !writesRetention && !writesAccent && !writesFont && !writesUpdateMode &&
+      !rolePatch.length && !contextPatch.length && !exportPatch.length) {
     return preferenceResponse(readPreferences());
   }
 
@@ -897,11 +943,12 @@ registerApi('/api/preferences', serializeMutation(async data => {
   if (writesFont && !VALID_FONT_SCALES.has(fontScale)) throw new Error(t('invalidFontScale'));
   if (writesUpdateMode && !VALID_UPDATE_MODES.has(pluginUpdateMode)) throw new Error(t('invalidUpdateMode'));
   if (rolePatch.some(([, value]) => value === null)) throw new Error(t('invalidRoleDisplayName'));
+  if (exportPatch.some(([, value]) => typeof value !== 'boolean')) throw new Error(t('invalidExportOptions'));
   if (writesExport && exportDir !== null && exportDir !== '' && !validExportPath(exportDir)) {
     throw new Error(t('invalidExportDirectory'));
   }
   const previous = readPreferencesOrDefault();
-  const next = { ...previous, ...Object.fromEntries(contextPatch) };
+  const next = { ...previous, ...Object.fromEntries(contextPatch), ...Object.fromEntries(exportPatch) };
   const contextError = contextPreferenceError(next);
   if (contextError) throw new Error(t(contextError));
   if (writesLanguage) next.language = language;
@@ -1476,14 +1523,36 @@ async function transferSource(id, store) {
   return { ...item, projectId: item.projectId || indexedId || (stats.workspaceUri ? null : NO_PROJECT) };
 }
 
-async function prepareHandoff(source, targetProjectId, note) {
-  const stats = await inspectHandoffSnapshot(AGY_DIR, source.id);
+function forkOptions(data) {
+  if (!Object.hasOwn(data, 'upToStepIndex')) return {};
+  const { upToStepIndex, forkTurnLabel = '', forkTranscriptSource, forkBoundary } = data;
+  if (!Number.isSafeInteger(upToStepIndex) || upToStepIndex < 0 ||
+      typeof forkTurnLabel !== 'string' || [...forkTurnLabel.trim()].length > 40 ||
+      (forkTranscriptSource !== undefined && !['transcript', 'transcript_full'].includes(forkTranscriptSource)) ||
+      (forkBoundary !== undefined && (!isRecord(forkBoundary) || !['user', 'assistant'].includes(forkBoundary.role) ||
+        typeof forkBoundary.content !== 'string' || forkBoundary.content.length > 1024 * 1024 ||
+        typeof forkBoundary.timestamp !== 'string' || forkBoundary.timestamp.length > 128))) {
+    throw new Error(t('invalidForkRequest'));
+  }
+  return {
+    upToStepIndex, forkTurnLabel: forkTurnLabel.trim(),
+    expectedBoundary: forkBoundary,
+    ...(forkTranscriptSource ? { filenames: [forkTranscriptSource === 'transcript' ? COMPACT_TRANSCRIPT : FULL_TRANSCRIPT] } : {}),
+  };
+}
+
+async function prepareHandoff(source, targetProjectId, note, fork = {}) {
+  const stats = await inspectHandoffSnapshot(AGY_DIR, source.id, fork);
+  if (fork.upToStepIndex !== undefined && (!stats.found || stats.forkedUpToStep !== fork.upToStepIndex)) {
+    throw new Error(t('forkStepUnavailable'));
+  }
   const sameWorkspace = source.projectId === targetProjectId;
   const defaultPrompt = buildTransferPrompt({
     snapshot: stats, source, sameWorkspace, note,
     sourceProjectName: source.projectLabel,
     targetProjectName: loadProjectMap().byId.get(targetProjectId)?.name ?? t('unassignedProject'),
     locale: getRequestLanguage(),
+    upToStepIndex: fork.upToStepIndex, forkTurnLabel: fork.forkTurnLabel,
   });
   // Transcript excerpts are already in the editable, redacted prompt.
   return {
@@ -1491,24 +1560,29 @@ async function prepareHandoff(source, targetProjectId, note) {
     stats: {
       totalSteps: stats.totalSteps, actualTokens: stats.actualTokens, cacheHitRate: stats.cacheHitRate, compacted: stats.compacted,
       userTurns: stats.userTurns, lastModel: stats.lastModel, truncated: stats.truncated,
+      ...(fork.upToStepIndex !== undefined ? { forkedUpToStep: stats.forkedUpToStep } : {}),
     },
   };
 }
 
-registerApi('/api/session-handoff-preview', async ({ conversationId, targetProjectId }) => {
+registerApi('/api/session-handoff-preview', async data => {
+  const { conversationId, targetProjectId } = data;
+  const fork = forkOptions(data);
   const source = await transferSource(conversationId, readMetaStore({ writable: false }));
   const target = targetProjectId === undefined ? source.projectId : validatedProjectId(targetProjectId);
   return {
     ok: true, sourceId: source.id, sourceTitle: redactSensitiveText(source.title), sourceProjectId: source.projectId,
     sourceProjectName: source.projectLabel,
     sameWorkspaceDefault: source.projectId === NO_PROJECT || loadProjectMap().byId.has(source.projectId),
-    ...await prepareHandoff(source, target),
+    ...await prepareHandoff(source, target, undefined, fork),
   };
 });
 
 registerApi('/api/transfer-conversation', serializeMutation(async data => {
+  const fork = forkOptions(data);
+  const isFork = fork.upToStepIndex !== undefined;
   const { sourceId, note = '', inheritTags = true, inheritPinStar = true,
-    inheritGroup = true, inheritLocalNote = true, archiveSource = true } = data;
+    inheritGroup = true, inheritLocalNote = true, archiveSource = !isFork } = data;
   if ([inheritTags, inheritPinStar, inheritGroup, inheritLocalNote, archiveSource].some(value => typeof value !== 'boolean') ||
       typeof note !== 'string' || note.length > 2000) throw new Error(t('invalidCreateRequest'));
   const store = readMetaStore();
@@ -1517,9 +1591,10 @@ registerApi('/api/transfer-conversation', serializeMutation(async data => {
   const tags = inheritTags ? source.tags : [];
   const suggestedTitle = [...redactSensitiveText(source.title)].slice(0, 160).join('');
   const input = sessionInput({ ...data, title: data.title ?? suggestedTitle, tags }, target);
-  if (!input.prompt.trim()) {
+  if (isFork || !input.prompt.trim()) {
     const handoffSource = inheritLocalNote ? source : { ...source, note: '' };
-    input.prompt = (await prepareHandoff(handoffSource, target, note)).defaultPrompt;
+    const handoff = await prepareHandoff(handoffSource, target, note, fork);
+    if (!input.prompt.trim()) input.prompt = handoff.defaultPrompt;
   }
   const { native, result } = await createNativeSession(input, sourceId);
   const { id } = result.conversation;
@@ -2040,18 +2115,83 @@ function scheduleTrashSweep() {
     .finally(() => setTimeout(scheduleTrashSweep, TRASH_SWEEP_INTERVAL_MS).unref());
 }
 
+function exportOptions(data) {
+  const preferences = readPreferencesOrDefault();
+  for (const key of ['redactSecrets', 'includeFrontmatter']) {
+    if (Object.hasOwn(data, key) && typeof data[key] !== 'boolean') throw new Error(t('invalidExportOptions'));
+  }
+  return {
+    preferences, t,
+    redactSecrets: data.redactSecrets ?? (preferences.exportRedactSecrets === true),
+    includeFrontmatter: data.includeFrontmatter ?? (preferences.exportFrontmatter === true),
+  };
+}
+
 registerApi('/api/export', async (data) => {
   const id = String(data.conversationId || '').trim();
   if (!id) throw new Error(t('missingConversationId'));
-  const previewData = await loadConversationPreview(id);
-  const markdown = buildMarkdownExport(previewData);
+  const options = exportOptions(data);
+  const previewData = await loadConversationPreview(id, { includeActivity: false });
+  const markdown = buildMarkdownExport(previewData, options);
+  const title = options.redactSecrets ? redactSensitiveText(previewData.title) : previewData.title;
+  const filenameId = options.redactSecrets ? redactSensitiveText(id) : id;
   const dateTag = new Date().toISOString().slice(0, 10);
-  const stem = `${dateTag}_${sanitizeFilename(previewData.title)}_${sanitizeFilename(id.slice(0, 8))}`;
+  const stem = `${dateTag}_${sanitizeFilename(title)}_${sanitizeFilename(filenameId.slice(0, 8))}`;
 
   if (data.saveToDisk) {
     return { ok: true, ...saveMarkdownSnapshot(stem, markdown) };
   }
   return { ok: true, filename: `${stem}.md`, markdown };
+});
+
+registerApi('/api/export-batch', async data => {
+  const options = exportOptions(data);
+  let ids;
+  let label = '';
+  const warnings = [];
+  if (Object.hasOwn(data, 'conversationIds')) {
+    if (!Array.isArray(data.conversationIds) || !data.conversationIds.length ||
+        data.conversationIds.some(id => typeof id !== 'string' || !isSafeConversationId(id.trim()))) {
+      throw new Error(t('invalidBatchExportSelection'));
+    }
+    ids = [...new Set(data.conversationIds.map(id => id.trim()))];
+    if (ids.length > EXPORT_BATCH_LIMIT) throw new Error(t('exportBatchLimit', EXPORT_BATCH_LIMIT));
+  } else {
+    if (typeof data.tag !== 'string' || !data.tag.trim()) throw new Error(t('invalidBatchExportSelection'));
+    label = data.tag.trim();
+    const snapshot = await loadSnapshot({}, false);
+    ids = snapshot.items.filter(item => item.trashedAt == null && item.tags.includes(label))
+      .sort((a, b) => b.lastModifiedMs - a.lastModifiedMs || compareId(a.id, b.id)).map(item => item.id);
+    if (ids.length > EXPORT_BATCH_LIMIT) warnings.push(t('exportBatchTruncated', EXPORT_BATCH_LIMIT, ids.length));
+  }
+  const totalRequested = ids.length;
+  if (!totalRequested) {
+    return { ok: false, batchDir: null, indexPath: null, totalRequested, exportedCount: 0, failed: [], files: [],
+      warnings: [t('exportBatchNoMatches')] };
+  }
+  const store = readMetaStore({ writable: false });
+  const outcomes = await mapConcurrent(ids.slice(0, EXPORT_BATCH_LIMIT), NATIVE_BATCH_CONCURRENCY, async id => {
+    try {
+      const previewData = await loadConversationPreview(id, { includeActivity: false });
+      if (previewData.trashedAt != null || store.conversations[id]?.trash || previewData.isSubagent) {
+        return { failed: { id, error: t('exportBatchUnavailable') } };
+      }
+      const { title, projectLabel, lastModified } = previewData;
+      return { entry: { previewData: { id, title, projectLabel, lastModified }, markdown: buildMarkdownExport(previewData, options) } };
+    } catch {
+      return { failed: { id, error: t('exportBatchLoadFailed') } };
+    }
+  });
+  try {
+    const result = saveBatchMarkdownExport({
+      exportDir: options.preferences.exportDir || DEFAULT_EXPORT_DIR, label, ...options,
+      entries: outcomes.flatMap(outcome => outcome.entry ? [outcome.entry] : []),
+      failed: outcomes.flatMap(outcome => outcome.failed ? [outcome.failed] : []),
+    });
+    return { ...result, totalRequested, warnings };
+  } catch (err) {
+    throw new Error(t('exportBatchWriteFailed'), { cause: err });
+  }
 });
 
 async function openInSystemExplorer(target, isFile) {

@@ -68,9 +68,14 @@ export function buildMockScript({ version }) {
     item('c7', 'Sidecar 导出目录验证', 'archive-manager', 120, 19, { archived: true, tags: ['Sidecar'] }),
   ];
   const messages = [
-    { role: 'user', timestamp: '2026-11-26 15:10:12',
+    { role: 'user', stepIndex: 0, timestamp: '2026-11-26 15:10:12',
       content: '帮我梳理一下 Antigravity 插件 Sidecar 的进程生命周期、本地只读索引以及官方 ConversationService API 的调用方式。' },
-    { role: 'assistant', timestamp: '2026-11-26 15:11:05', content: [
+    { role: 'assistant', stepIndex: 3, timestamp: '2026-11-26 15:11:05', activity: {
+      toolCount: 3,
+      tools: [{ name: 'view_file', count: 1 }, { name: 'write_to_file', count: 1 }, { name: 'run_command', count: 1 }],
+      files: [{ name: 'notes.md', path: '/demo/workspace/notes.md', action: 'write' }],
+      commands: ['node --test'],
+    }, content: [
       '已经帮你完整梳理好 **Antigravity Sidecar 架构要点**，核心分为以下四层：',
       '',
       '### 1. Sidecar 托管与通信协议',
@@ -94,7 +99,7 @@ export function buildMockScript({ version }) {
     turnCount: 8 + i, turnStatus: 'complete', fileCount: 3 + i, sizeBytes: 230000 * (i + 1), storageStatus: 'complete',
   }]));
   const previews = Object.fromEntries(items.map((x) => [x.id,
-    { ...x, source: 'transcript_full', warnings: [], messageCount: messages.length, messages }]));
+    { ...x, source: 'transcript_full', forkable: true, warnings: [], messageCount: messages.length, messages }]));
   return `<script>
     (() => {
       const items = ${JSON.stringify(items)};
@@ -114,6 +119,8 @@ export function buildMockScript({ version }) {
         language: 'zh-CN',
         exportDir: '~/Documents/Antigravity-Exports',
         defaultExportDir: '~/Documents/Antigravity-Exports',
+        exportRedactSecrets: false,
+        exportFrontmatter: false,
         trashRetentionDays: 7,
         themeAccent: 'host',
         fontScale: 'md',
@@ -158,29 +165,43 @@ export function buildMockScript({ version }) {
           lastModifiedMs: Date.now(), lastModified: new Date().toISOString(),
         };
         items.unshift(created);
-        previews[id] = { source: 'transcript_full', warnings: [], messages: prompt ? [{ role: 'user', content: prompt }] : [] };
+        previews[id] = {
+          source: 'transcript_full', forkable: Boolean(prompt), warnings: [],
+          messages: prompt ? [{ role: 'user', stepIndex: 0, content: prompt }] : [],
+        };
         const { effectiveModelId, effectiveModelLabel, modelSource } = modelInfo({ sessionId: sourceId, model });
         return { ok: true, conversation: created, usedModel: effectiveModelId, usedModelLabel: effectiveModelLabel, modelSource, warnings: [] };
       };
-      const previewHandoff = ({ conversationId, targetProjectId, locale }) => {
+      const previewHandoff = ({ conversationId, targetProjectId, locale, upToStepIndex, forkTurnLabel, forkBoundary }) => {
         const source = itemById(conversationId);
         if (!source) return { error: 'Conversation was not found' };
+        const forked = upToStepIndex !== undefined;
+        const messages = previews[conversationId]?.messages ?? [];
+        if (forked && !messages.some(message => message.stepIndex === upToStepIndex &&
+            (!forkBoundary || (message.role === forkBoundary.role && message.content === forkBoundary.content &&
+              (message.timestamp ?? '') === forkBoundary.timestamp)))) return { error: 'Fork point was not found' };
         const dialogLabels = {
-          'zh-CN': ['在同一工作区继续', '转移至'],
-          en: ['Continue in workspace', 'Transfer to'],
-          'zh-TW': ['在同一工作區繼續', '轉移至'],
-          ja: ['同じワークスペースで続けます', '移動先'],
-          ko: ['같은 작업공간에서 계속', '이동 대상'],
+          'zh-CN': ['在同一工作区继续', '转移至', '从此节点分叉'],
+          en: ['Continue in workspace', 'Transfer to', 'Fork from this point'],
+          'zh-TW': ['在同一工作區繼續', '轉移至', '從此節點分支'],
+          ja: ['同じワークスペースで続けます', '移動先', 'この時点から分岐'],
+          ko: ['같은 작업공간에서 계속', '이동 대상', '이 지점에서 분기'],
         };
-        const [same, cross] = dialogLabels[locale] ?? dialogLabels.en;
+        const [same, cross, fork] = dialogLabels[locale] ?? dialogLabels.en;
         const target = targetProjectId || source.projectId;
         const targetLabel = target === noWorkspace ? unassignedLabels[locale] : target;
-        const heading = target === source.projectId ? same : cross;
+        const heading = forked ? fork + ' · ' + forkTurnLabel : target === source.projectId ? same : cross;
+        const details = forked
+          ? messages.filter(message => message.stepIndex <= upToStepIndex).map(message => message.content).join('\\n\\n')
+          : source.title + '\\n' + source.id;
         return {
           ok: true, sourceId: source.id, sourceTitle: source.title, sourceProjectId: source.projectId,
           sourceProjectName: source.projectLabel, sameWorkspaceDefault: true,
-          defaultPrompt: heading + ' · ' + targetLabel + '\\n\\n' + source.title + '\\n' + source.id,
-          stats: { actualTokens: 68400, totalSteps: source.stepCount, userTurns: stats[source.id]?.turnCount },
+          defaultPrompt: heading + ' · ' + targetLabel + '\\n\\n' + details,
+          stats: {
+            actualTokens: forked ? null : 68400, totalSteps: forked ? upToStepIndex + 1 : source.stepCount,
+            userTurns: forked ? messages.filter(message => message.stepIndex <= upToStepIndex && message.role === 'user').length : stats[source.id]?.turnCount,
+          },
         };
       };
       const scanStorage = () => {
@@ -255,9 +276,11 @@ export function buildMockScript({ version }) {
         '/api/transfer-conversation': ({ sourceId, targetProjectId, inheritTags, inheritPinStar, inheritGroup, inheritLocalNote, archiveSource, ...input }) => {
           const source = itemById(sourceId);
           if (!source) return { error: 'Conversation was not found' };
+          const preview = previewHandoff({ ...input, conversationId: sourceId, targetProjectId });
+          if (preview.error) return preview;
           const result = createConversation({
             ...input, sourceId, projectId: targetProjectId,
-            prompt: input.prompt || previewHandoff({ conversationId: sourceId, targetProjectId, locale: input.locale }).defaultPrompt,
+            prompt: input.prompt || preview.defaultPrompt,
             tags: inheritTags ? [...source.tags] : [],
           });
           const created = result.conversation;
@@ -309,6 +332,26 @@ export function buildMockScript({ version }) {
         },
         '/api/preview': ({ conversationId }) => {
           return { ...previews[conversationId], ...itemById(conversationId) };
+        },
+        '/api/export-batch': ({ conversationIds, tag }) => {
+          const ids = conversationIds ? [...new Set(conversationIds)] : items.filter(item => item.tags.includes(tag)).map(item => item.id);
+          const batchDir = '/demo/exports/markdown-batch';
+          const files = [];
+          const failed = [];
+          for (const [index, id] of ids.entries()) {
+            const item = itemById(id);
+            if (!item) {
+              failed.push({ id, error: 'Conversation was not found' });
+              continue;
+            }
+            const filename = String(index + 1).padStart(3, '0') + '_' + id + '.md';
+            files.push({ id, title: item.title, filename, savedPath: batchDir + '/' + filename });
+          }
+          const ok = files.length > 0;
+          return {
+            ok, batchDir: ok ? batchDir : null, indexPath: ok ? batchDir + '/index.md' : null,
+            totalRequested: ids.length, exportedCount: files.length, failed, files, warnings: [],
+          };
         },
         '/api/set-archived': ({ conversationIds = [], archived, undo }) => {
           const succeeded = [];

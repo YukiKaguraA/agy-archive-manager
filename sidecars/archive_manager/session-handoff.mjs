@@ -1,5 +1,5 @@
 import { createTranslator } from './server-locale.mjs';
-import { isSafeConversationId, readTranscriptTail } from './transcript-tail.mjs';
+import { isSafeConversationId, readTranscriptTail, readTranscriptUpToStep } from './transcript-tail.mjs';
 
 const MAX_PROMPT_LENGTH = 1500;
 const WRITE_TOOLS = new Set(['edit_file', 'write_file', 'write_to_file', 'replace_file_content', 'multi_replace_file_content', 'apply_patch']);
@@ -49,7 +49,15 @@ function messageText(content, maxLength) {
   return cleanText(unwrapped, maxLength);
 }
 
-function toolArgs(call) {
+export function normalizeToolName(call) {
+  return typeof call?.name === 'string' ? call.name.toLowerCase() : '';
+}
+
+export function isWriteTool(name) {
+  return WRITE_TOOLS.has(name);
+}
+
+export function toolArgs(call) {
   const raw = call?.args ?? call?.arguments;
   if (raw && typeof raw === 'object' && !Array.isArray(raw)) return raw;
   if (typeof raw === 'string') {
@@ -61,7 +69,7 @@ function toolArgs(call) {
   return {};
 }
 
-function* filePaths(args, tool) {
+export function* filePaths(args, tool) {
   for (const key of PATH_KEYS) {
     if (typeof args[key] === 'string') yield args[key];
   }
@@ -78,7 +86,7 @@ function* filePaths(args, tool) {
   }
 }
 
-function normalizedPath(path) {
+export function normalizedPath(path) {
   let value = path.trim();
   if (value.startsWith('"') && value.endsWith('"')) {
     try {
@@ -95,13 +103,13 @@ function addRecentTools(calls, snapshot, seenFiles) {
   const { modifiedFiles, recentCommands } = snapshot;
   for (let index = calls.length - 1; index >= 0; index--) {
     const call = calls[index];
-    const name = typeof call?.name === 'string' ? call.name.toLowerCase() : '';
+    const name = normalizeToolName(call);
     if (name === 'run_command' && recentCommands.length < 3) {
       const args = toolArgs(call);
       const summary = cleanText(args.toolSummary ?? call.toolSummary, 100);
       const command = summary || cleanText(args.CommandLine ?? args.command ?? args.commandLine, 100);
       if (command && !recentCommands.includes(command)) recentCommands.push(command);
-    } else if (WRITE_TOOLS.has(name) && modifiedFiles.length < 8) {
+    } else if (isWriteTool(name) && modifiedFiles.length < 8) {
       for (const rawPath of filePaths(toolArgs(call), name)) {
         const path = normalizedPath(rawPath);
         const identity = process.platform === 'win32' || /^(?:[a-z]:\/|\/\/)/iu.test(path) ? path.toLowerCase() : path;
@@ -121,14 +129,17 @@ function count(value) {
   return Number.isSafeInteger(value) && value >= 0 ? value : null;
 }
 
-export async function inspectHandoffSnapshot(agyDir, conversationId) {
-  const log = await readTranscriptTail(agyDir, conversationId);
+export async function inspectHandoffSnapshot(agyDir, conversationId, { upToStepIndex = null, filenames, expectedBoundary } = {}) {
+  const fork = upToStepIndex !== null;
+  const log = fork ? await readTranscriptUpToStep(agyDir, conversationId, upToStepIndex, { filenames, expectedBoundary })
+    : await readTranscriptTail(agyDir, conversationId);
+  const found = fork ? log?.boundaryFound === true : Boolean(log);
   const snapshot = {
-    found: Boolean(log), truncated: log?.truncated ?? false,
+    found, truncated: log?.truncated ?? false, forkedUpToStep: found ? upToStepIndex : null,
     recentUsers: [], modifiedFiles: [], recentCommands: [], lastReply: '', lastModel: '',
     actualTokens: null, cacheHitRate: null, totalSteps: 0, userTurns: 0, compacted: false,
   };
-  if (!log) return snapshot;
+  if (!found) return snapshot;
 
   const { rows } = log;
   const lastCheckpoint = rows.findLastIndex(row => row.type === 'CHECKPOINT');
@@ -172,16 +183,24 @@ function excerptList(values, entries, maxLength) {
   return (Array.isArray(values) ? values.slice(0, entries) : []).map(value => cleanText(value, maxLength)).filter(Boolean);
 }
 
-export function buildTransferPrompt({ snapshot = {}, source = {}, sourceProjectName, targetProjectName, sameWorkspace, note, locale }) {
+export function buildTransferPrompt({
+  snapshot = {}, source = {}, sourceProjectName, targetProjectName, sameWorkspace, note, locale,
+  upToStepIndex = snapshot.forkedUpToStep ?? null, forkTurnLabel = '',
+}) {
   const t = createTranslator(locale);
   const from = cleanText(sourceProjectName, 80) || t('unassignedProject');
   const to = cleanText(targetProjectName, 80) || t('unassignedProject');
-  const header = sameWorkspace ? t('handoffHeaderSame', from) : t('handoffHeaderCross', from, to);
+  const fork = Number.isSafeInteger(upToStepIndex) && upToStepIndex >= 0;
+  const turnLabel = fork && (cleanText(forkTurnLabel, 40) || (snapshot.userTurns > 0 && !snapshot.truncated
+    ? t('handoffTurnLabel', snapshot.userTurns) : t('handoffStepLabel', upToStepIndex)));
+  const header = fork
+    ? (sameWorkspace ? t('handoffHeaderForkSame', from, turnLabel) : t('handoffHeaderForkCross', from, to, turnLabel))
+    : (sameWorkspace ? t('handoffHeaderSame', from) : t('handoffHeaderCross', from, to));
   const id = isSafeConversationId(source.id) ? redactSensitiveText(source.id) : '';
-  const footer = id ? t('handoffFooterHint', `~/.gemini/antigravity/brain/${id}/.system_generated/logs/transcript.jsonl`) : '';
-  let title = cleanText(source.title, 150) || t('untitled');
-  let summary = cleanText(source.summary, 195);
-  let localNote = cleanText(source.note ?? source.localNote, 150);
+  const footer = id && !fork ? t('handoffFooterHint', `~/.gemini/antigravity/brain/${id}/.system_generated/logs/transcript.jsonl`) : '';
+  let title = fork ? '' : cleanText(source.title, 150) || t('untitled');
+  let summary = fork ? '' : cleanText(source.summary, 195);
+  let localNote = fork ? '' : cleanText(source.note ?? source.localNote, 150);
   let extra = cleanText(note, 165);
   let reply = cleanText(snapshot.lastReply, 220);
   const requests = excerptList(Array.isArray(snapshot.recentUsers) ? snapshot.recentUsers.slice(-3) : [], 3, 180);
@@ -189,7 +208,7 @@ export function buildTransferPrompt({ snapshot = {}, source = {}, sourceProjectN
   const commands = excerptList(snapshot.recentCommands, 3, 100);
   const render = () => [
     header,
-    t('handoffTitleLine', title),
+    title && t('handoffTitleLine', title),
     id && t('handoffIdLine', id),
     summary && t('handoffSummaryLine', summary),
     localNote && t('handoffNoteLine', localNote),

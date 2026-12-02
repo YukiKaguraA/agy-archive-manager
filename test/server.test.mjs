@@ -1212,6 +1212,86 @@ test('preview merges compatible partial transcripts without repeating text or le
   assert.ok(!exp.markdown.includes('secret'));
 });
 
+test('preview groups tool-only steps with visible assistant messages and never crosses a user turn', async () => {
+  addConversation('activity');
+  const file = join(home, 'source.mjs');
+  const planner = (step_index, tool_calls, content = '') => ({ type: 'PLANNER_RESPONSE', step_index, content, tool_calls });
+  writeTranscript('activity', 'transcript_full.jsonl', [
+    user(0, 'First'),
+    planner(1, [{ name: 'apply_patch', args: { Path: file } }]),
+    planner(2, [{ name: 'run_command', args: { CommandLine: 'test --token synthetic-hidden' } }], 'Checked'),
+    planner(3, [{ name: 'read_file' }]),
+    user(4, 'Second'),
+    reply(5, 'Visible'),
+  ]);
+  const result = await call('preview', { conversationId: 'activity' });
+  assert.equal(result.forkable, true);
+  assert.deepEqual(result.messages.map(({ content }) => content), ['First', 'Checked', 'Second', 'Visible']);
+  const activity = result.messages[1].activity;
+  assert.equal(activity.toolCount, 3);
+  assert.deepEqual(activity.tools.map(({ name, count }) => [name, count]), [['apply_patch', 1], ['run_command', 1], ['read_file', 1]]);
+  assert.equal(activity.files[0].name, 'source.mjs');
+  assert.equal(activity.files[0].path.replaceAll('\\', '/'), file.replaceAll('\\', '/'));
+  assert.doesNotMatch(activity.commands[0], /synthetic-hidden/);
+  assert.equal(Object.hasOwn(result.messages[3], 'activity'), false);
+});
+
+test('preview supplements compatible full messages with compact tool activity without duplicating calls', async () => {
+  addConversation('activity-compact');
+  writeTranscript('activity-compact', 'transcript_full.jsonl', [user(0, 'Ask'), reply(2, 'Complete')]);
+  writeTranscript('activity-compact', 'transcript.jsonl', [
+    user(0, 'Ask'), { type: 'PLANNER_RESPONSE', step_index: 1, tool_calls: [{ name: 'read_file' }] }, reply(2, 'Complete'),
+  ]);
+  const result = await call('preview', { conversationId: 'activity-compact' });
+  assert.equal(result.source, 'transcript_full');
+  assert.equal(result.messages[1].activity.toolCount, 1);
+  assert.equal(result.messages[1].activity.tools[0].name, 'read_file');
+});
+
+test('fork preview and submission isolate the chosen node and leave the original unarchived by default', async () => {
+  addConversation('fork-origin');
+  conversations.get('fork-origin').state.summary = 'Future summary';
+  writeFileSync(metaFile, JSON.stringify({ conversations: { 'fork-origin': { note: 'Future note' } } }));
+  writeTranscript('fork-origin', 'transcript_full.jsonl', [
+    user(0, 'Initial request'), reply(2, 'First finding'), user(3, 'Chosen request'), reply(4, 'Future result'),
+  ]);
+  const body = { conversationId: 'fork-origin', upToStepIndex: 3, forkTurnLabel: 'Turn 2', forkTranscriptSource: 'transcript_full', locale: 'en' };
+  const preview = await call('session-handoff-preview', body);
+  assert.match(preview.defaultPrompt, /Turn 2/);
+  assert.match(preview.defaultPrompt, /Chosen request/);
+  assert.doesNotMatch(preview.defaultPrompt, /Future/);
+  const transferred = await call('transfer-conversation', { ...body, sourceId: body.conversationId });
+  assert.equal(transferred.sourceArchived, false);
+  assert.equal(conversations.get('fork-origin').annotations.archived, false);
+  assert.doesNotMatch(requests.find(({ method }) => method === 'CreateConversation').input.prompt[0].text, /Future/);
+  await assert.rejects(call('transfer-conversation', { ...body, sourceId: body.conversationId, upToStepIndex: 39, prompt: 'Edited' }));
+  await assert.rejects(call('transfer-conversation', { ...body, sourceId: body.conversationId, prompt: 'Edited',
+    forkBoundary: { role: 'user', content: 'Different message at the same step', timestamp: '' } }));
+  await assert.rejects(call('session-handoff-preview', { ...body, upToStepIndex: -1 }));
+  assert.equal(mutationIds('CreateConversation').length, 1);
+});
+
+test('fork checks both mixed-transcript provenance and the existing Trash and child restrictions', async () => {
+  addConversation('mixed');
+  addConversation('child-fork', { parentConversationId: 'mixed' });
+  addConversation('trashed-fork', { archived: true });
+  writeFileSync(metaFile, JSON.stringify({ conversations: {
+    'trashed-fork': { trash: { previousArchived: false, trashedAt: Date.now() } },
+  } }));
+  writeTranscript('mixed', 'transcript_full.jsonl', [user(0, 'Start'), reply(4, 'Later full')]);
+  writeTranscript('mixed', 'transcript.jsonl', [user(0, 'Start'), reply(2, 'Compact only'), reply(4, 'Later full')]);
+  const result = await call('preview', { conversationId: 'mixed' });
+  assert.equal(result.forkable, true);
+  assert.deepEqual(result.forkCompactSteps, [2]);
+  const preview = await call('session-handoff-preview', { conversationId: 'mixed', upToStepIndex: 2, forkTranscriptSource: 'transcript' });
+  assert.match(preview.defaultPrompt, /Compact only/);
+  assert.doesNotMatch(preview.defaultPrompt, /Later full/);
+  for (const sourceId of ['child-fork', 'trashed-fork']) {
+    await assert.rejects(call('transfer-conversation', { sourceId, upToStepIndex: 0, prompt: 'Edited' }));
+  }
+  assert.equal(mutationIds('CreateConversation').length, 0);
+});
+
 test('transcript merge builds its text index only for missing step indices and rejects duplicated text', () => {
   const source = readFileSync(new URL('../sidecars/archive_manager/server.mjs', import.meta.url), 'utf8');
   const mergeCode = source.slice(source.indexOf('const COMPACT_TRUNCATION_RE'), source.indexOf('function loadFtsPreview'));
@@ -1369,6 +1449,67 @@ test('same-day exports use exclusive filenames and preserve successive snapshots
   assert.equal(new Set([first.filename, second.filename, third.filename]).size, 3);
   assert.match(readFileSync(first.savedPath, 'utf8'), /Earlier content/);
   assert.match(readFileSync(second.savedPath, 'utf8'), /Later content/);
+});
+
+test('Markdown export preferences default off and explicit overrides keep the original format', async () => {
+  addConversation('export-settings');
+  conversations.get('export-settings').annotations.title = 'API token=synthetic-file-secret';
+  writeTranscript('export-settings', 'transcript_full.jsonl', [user(0, 'Bearer synthetic-body-secret')]);
+  const input = { conversationId: 'export-settings', locale: 'en' };
+  const defaults = await call('preferences', {});
+  assert.equal(defaults.exportRedactSecrets, false);
+  assert.equal(defaults.exportFrontmatter, false);
+  const original = await call('export', input);
+  assert.match(original.markdown, /^# API token=synthetic-file-secret/u);
+  await assert.rejects(call('preferences', { exportRedactSecrets: 'false' }));
+  await call('preferences', { exportRedactSecrets: true, exportFrontmatter: true });
+  const changed = await call('export', input);
+  assert.match(changed.markdown, /^---\ntitle:/u);
+  assert.doesNotMatch(changed.markdown + changed.filename, /synthetic-.*-secret/u);
+  assert.deepEqual(await call('export', { ...input, redactSecrets: false, includeFrontmatter: false }), original);
+  await assert.rejects(call('export', { ...input, includeFrontmatter: 1 }));
+});
+
+test('batch exports deduplicate selections, isolate failures and export only matching non-Trash tagged chats', async () => {
+  const dir = join(home, 'Batch export folder');
+  await call('preferences', { exportDir: dir, exportRedactSecrets: true });
+  for (const id of ['first-export', 'second-export', 'trash-export']) {
+    addConversation(id, { archived: id === 'trash-export', days: id === 'first-export' ? 2 : 1 });
+    conversations.get(id).annotations.tags = ['Knowledge'];
+  }
+  writeFileSync(metaFile, JSON.stringify({ conversations: {
+    'trash-export': { trash: { previousArchived: true, trashedAt: Date.now() } },
+  } }));
+  const first = await call('export-batch', { conversationIds: ['first-export', 'missing-export', 'first-export', 'second-export'], locale: 'en' });
+  assert.equal(first.ok, true);
+  assert.equal(first.totalRequested, 3);
+  assert.equal(first.exportedCount, 2);
+  assert.deepEqual(first.files.map(file => file.id), ['first-export', 'second-export']);
+  assert.deepEqual(first.failed.map(file => file.id), ['missing-export']);
+  assert.match(readFileSync(first.indexPath, 'utf8'), /\]\(\.\/001_/u);
+  const second = await call('export-batch', { tag: 'Knowledge', locale: 'en' });
+  assert.deepEqual(second.files.map(file => file.id), ['second-export', 'first-export']);
+  const none = await call('export-batch', { tag: 'Unknown' });
+  assert.equal(none.ok, false);
+  assert.equal(none.batchDir, null);
+  await assert.rejects(call('export-batch', { conversationIds: Array.from({ length: 101 }, (_, index) => 'safe-' + index) }));
+  await assert.rejects(call('export-batch', { conversationIds: ['../invalid'] }));
+});
+
+test('a tag export truncates to the 100 most recently updated sessions and reports the full match count', async () => {
+  await call('preferences', { exportDir: join(home, 'Tagged export cap') });
+  for (let index = 0; index < 102; index++) {
+    const id = 'cap-' + String(index).padStart(3, '0');
+    addConversation(id, { days: 102 - index });
+    conversations.get(id).annotations.tags = ['Tag cap'];
+  }
+  const result = await call('export-batch', { tag: 'Tag cap', locale: 'en' });
+  assert.equal(result.totalRequested, 102);
+  assert.equal(result.exportedCount, 100);
+  assert.equal(result.files[0].id, 'cap-101');
+  assert.equal(result.files.at(-1).id, 'cap-002');
+  assert.equal(result.warnings.length, 1);
+  assert.match(result.warnings[0], /102/u);
 });
 
 test('snapshot pages reuse native listing, deterministic ties and full filtered stale IDs', async () => {

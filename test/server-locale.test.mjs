@@ -68,3 +68,18 @@ test('handoff and context reminder templates resolve in each runtime language', 
   }
   assert.equal(descriptions.size, 5);
 });
+
+test('export and fork templates have matching types and arities in every server locale', () => {
+  const languages = ['zh-CN', 'en', 'zh-TW', 'ja', 'ko'];
+  const shape = dictionary => Object.entries(dictionary).map(([key, value]) =>
+    [key, typeof value, typeof value === 'function' ? value.length : null]).sort(([left], [right]) => left.localeCompare(right));
+  const reference = shape(handoffMessages['zh-CN']);
+  for (const language of languages) {
+    assert.deepEqual(shape(handoffMessages[language]), reference);
+    const translate = locale.createTranslator(language);
+    assert.match(translate('exportBatchTruncated', 100, 104), /104/);
+    assert.match(translate('exportBatchLimit', 100), /100/);
+    assert.match(translate('handoffHeaderForkCross', 'Old', 'New', 'Turn X'), /Turn X/);
+    assert.equal(typeof translate('exportBatchIndexTitle'), 'string');
+  }
+});

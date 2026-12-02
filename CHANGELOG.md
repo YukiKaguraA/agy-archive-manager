@@ -6,6 +6,19 @@ All notable changes to **Session Manager (`archive-manager`)** are documented he
 
 ## [Unreleased]
 
+## [2.4.3-rc1] - 2026-12-02（预发布 / Pre-release）
+
+### 新增 / Added
+
+- Markdown 导出可选凭据脱敏和 YAML Frontmatter。两个选项默认关闭。
+- 会话库和标签页支持批量导出，每批生成独立目录和 `index.md` 索引。
+- 在消息右键菜单中可从所选节点分叉续聊。交接简报截止于所选消息，默认保留原主线会话。
+- 助手消息下方可展开查看工具调用、文件变更和脱敏后的命令摘要。
+- Markdown exports can include credential redaction and YAML frontmatter. Both options are off by default.
+- Export selected chats or a tag to a new folder with an `index.md` index.
+- Fork a new chat from a selected message. The handoff stops at that message and keeps the original chat by default.
+- Expand activity beneath an assistant message to see tool calls, changed files, and redacted command summaries.
+
 ## [2.4.2] - 2026-12-02
 
 ### 新增 / Added

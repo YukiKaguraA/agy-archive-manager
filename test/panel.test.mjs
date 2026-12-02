@@ -6,7 +6,7 @@ import { createContext, runInContext } from 'node:vm';
 const html = readFileSync(new URL('../sidecars/archive_manager/index.html', import.meta.url), 'utf8');
 const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
 
-function createPanel(fetch, language, { renderCards = false, IntersectionObserver, toggleConversation } = {}) {
+function createPanel(fetch, language, { renderCards = false, renderMessages = false, IntersectionObserver, toggleConversation } = {}) {
   const elements = new Map();
   const windowHandlers = {};
   function makeElement() {
@@ -61,7 +61,7 @@ function createPanel(fetch, language, { renderCards = false, IntersectionObserve
   const run = (code) => runInContext(code, context);
   run(script.replace(/    (?:loadList|initializePanel)\(\);\r?\n    window.addEventListener/, '    window.addEventListener'));
   if (!renderCards) run("renderList = () => {};");
-  run("renderPreview = () => { updatePreviewHeaderState(); };");
+  if (!renderMessages) run("renderPreview = () => { updatePreviewHeaderState(); };");
   run(`const originalShowToast = showToast;
     showToast = (...args) => {
       originalShowToast(...args);
@@ -1024,6 +1024,166 @@ test('settings reads and writes export and retention preferences independently',
   await element('trashRetentionForm').handlers.submit({ preventDefault() {} });
   assert.deepEqual(requests.at(-1), ['/api/preferences', { trashRetentionDays: 3, locale: 'en' }]);
   assert.match(element('trashSettingsStatus').textContent, /3.*next/i);
+});
+
+test('export option checkboxes immediately save their own preference and roll back on failure', async () => {
+  const requests = [];
+  const save = deferred();
+  const { element, run } = createPanel((path, body) => {
+    requests.push([path, body]);
+    if (body.exportRedactSecrets) return save.promise;
+    return { error: 'Could not save' };
+  }, 'en');
+  assert.match(html, /<input id="exportRedactToggle" type="checkbox"/);
+  assert.match(html, /<input id="exportFrontmatterToggle" type="checkbox"/);
+  run("applyLocale('en'); updatePreferences({ exportFrontmatter: true });");
+  const redact = element('exportRedactToggle');
+  const frontmatter = element('exportFrontmatterToggle');
+  assert.equal(redact.checked, false);
+  assert.equal(frontmatter.checked, true);
+  redact.checked = true;
+  const saved = redact.handlers.change();
+  assert.equal(redact.disabled, true);
+  assert.equal(redact.checked, true);
+  assert.equal(frontmatter.disabled, true);
+  save.resolve({ exportRedactSecrets: true, exportFrontmatter: true });
+  await saved;
+  assert.equal(redact.disabled, false);
+  assert.match(element('exportDirStatus').textContent, /saved/i);
+  frontmatter.checked = false;
+  await frontmatter.handlers.change();
+  assert.equal(frontmatter.checked, true);
+  assert.equal(element('exportDirStatus').textContent, 'Could not save');
+  assert.deepEqual(requests, [
+    ['/api/preferences', { exportRedactSecrets: true, locale: 'en' }],
+    ['/api/preferences', { exportFrontmatter: false, locale: 'en' }],
+  ]);
+});
+
+test('selected sessions export to a folder and expose a reveal action alongside warnings', async () => {
+  const requests = [];
+  const result = deferred();
+  const { element, run } = createPanel((path, body) => {
+    requests.push([path, body]);
+    return path === '/api/export-batch' ? result.promise : { ok: true };
+  }, 'en');
+  const button = element('batchExportBtn');
+  run("applyLocale('en'); state.batchMode = true; state.listReady = true; updateBatchBar()");
+  assert.equal(button.hidden, false);
+  assert.equal(button.disabled, true);
+  run("state.checkedIds.add('first').add('second'); updateBatchBar()");
+  assert.equal(button.disabled, false);
+  const saved = button.handlers.click();
+  assert.equal(button.disabled, true);
+  result.resolve({ ok: true, exportedCount: 1, failed: [{ id: 'second', error: 'Read failed' }], warnings: ['Warning text'], batchDir: 'D:\\Exports\\batch' });
+  await saved;
+  assert.equal(button.disabled, false);
+  assert.match(run('toast.message'), /Exported 1.*1 failed.*Warning text/i);
+  assert.match(run('toast.label'), /Open folder/i);
+  await run('toast.action()');
+  assert.deepEqual(requests, [
+    ['/api/export-batch', { conversationIds: ['first', 'second'], locale: 'en' }],
+    ['/api/reveal-file', { path: 'D:\\Exports\\batch', isFile: false, locale: 'en' }],
+  ]);
+  run("state.tab = 'trash'; updateBatchBar()");
+  assert.equal(button.hidden, true);
+  await button.handlers.click();
+  assert.equal(requests.length, 2);
+});
+
+test('a tag card exports its tag and an all-failed batch shows the reason without a reveal action', async () => {
+  const requests = [];
+  const { element, run } = createPanel((path, body) => {
+    requests.push([path, body]);
+    return { ok: false, exportedCount: 0, failed: [{ id: 'first', error: 'Cannot open transcript' }], warnings: [] };
+  }, 'en');
+  run("applyLocale('en'); state.tagInventory = { tags: [{ name: 'sample', totalCount: 1 }, { name: 'empty', totalCount: 0 }] }; renderTagsInventory()");
+  const grid = element('tagsGrid');
+  assert.equal([...grid.innerHTML.matchAll(/js-tag-export/g)].length, 1);
+  const button = { dataset: { tagAction: 'export' }, closest: () => ({ dataset: { tag: 'sample' } }) };
+  await grid.handlers.click({ target: { closest: () => button }, stopPropagation() {} });
+  assert.deepEqual(requests, [['/api/export-batch', { tag: 'sample', locale: 'en' }]]);
+  assert.match(run('toast.message'), /Cannot open transcript/);
+  assert.equal(run('toast.action'), null);
+});
+
+test('an assistant timeline starts closed, escapes content and reveals only available file paths', async () => {
+  const requests = [];
+  const { element, run } = createPanel((path, body) => {
+    requests.push([path, body]);
+    return { error: 'File moved' };
+  }, 'en', { renderMessages: true });
+  run("applyLocale('en'); state.previewData = { messages: [{ role: 'assistant', content: 'answer', activity: { toolCount: 3, tools: [{ name: '<edit>', count: 2 }], files: [{ name: 'source.js', path: 'D:/source.js' }, { name: 'unknown.js', path: null }], commands: ['<script>'] } }] }; renderPreview()");
+  const messages = element('pvMessages');
+  const block = messages.children[0];
+  assert.match(block.innerHTML, /<div class="msg-head">[\s\S]*<details class="msg-activity">[\s\S]*<div class="msg-body-wrap">/);
+  assert.match(block.innerHTML, /3 tool calls.*2 files changed/i);
+  assert.match(block.innerHTML, /&lt;edit&gt;/);
+  assert.match(block.innerHTML, /&lt;script&gt;/);
+  assert.match(block.innerHTML, /<button[^>]*data-activity-file="0"[^>]*>source\.js<\/button>/);
+  assert.match(block.innerHTML, /<span[^>]*>unknown\.js<\/span>/);
+  const target = { closest: selector => selector === '.msg-block' ? block : { dataset: { activityFile: '0' } } };
+  await messages.handlers.click({ target });
+  assert.deepEqual(requests, [['/api/reveal-file', { path: 'D:/source.js', isFile: true, locale: 'en' }]]);
+  assert.match(run('toast.message'), /File moved/);
+  target.closest = selector => selector === '.msg-block' ? block : { dataset: { activityFile: '1' } };
+  await messages.handlers.click({ target });
+  assert.equal(requests.length, 1);
+  let prevented = false;
+  messages.handlers.contextmenu({
+    target: { closest: selector => selector === '.msg-block' ? block : selector.includes('summary') ? {} : null },
+    preventDefault() { prevented = true; },
+  });
+  assert.equal(prevented, false);
+});
+
+test('forking from a message keeps the turn boundary and compact provenance when changing workspaces', async () => {
+  const requests = [];
+  const { element, run } = createPanel((path, body) => {
+    requests.push([path, body]);
+    if (path === '/api/workspaces') return { workspaces: sessionWorkspaces };
+    if (path === '/api/models') return sessionModels;
+    if (path === '/api/session-handoff-preview') return {
+      ok: true, sourceId: 'source', sourceTitle: 'Source', sourceProjectId: 'p1', defaultPrompt: 'Fork prompt',
+    };
+    if (path === '/api/transfer-conversation') return { ok: true, conversation: { id: 'new' } };
+    return { groups: [], items: [] };
+  }, 'en');
+  run("applyLocale('en'); state.previewData = { id: 'source', forkable: true, source: 'transcript_full+transcript', forkCompactSteps: [4], messages: [{ role: 'user', stepIndex: 0, content: 'One' }, { role: 'user', stepIndex: 3, content: 'Two' }, { role: 'assistant', stepIndex: 4, content: 'Reply' }] }");
+  const menu = element('msgContextMenu');
+  function open(index) {
+    const block = { dataset: { msgIndex: String(index) } };
+    element('pvMessages').handlers.contextmenu({
+      target: { closest: selector => selector === '.msg-block' ? block : null }, preventDefault() {},
+    });
+    return menu.children.find(button => /Fork from/.test(button.innerHTML));
+  }
+  await open(2).handlers.click();
+  assert.equal(element('transferSessionDialog').open, true);
+  assert.equal(element('transferForkNotice').hidden, false);
+  assert.match(element('transferForkNotice').textContent, /Turn 2/);
+  assert.equal(element('transferArchiveSource').checked, false);
+  element('transferWorkspaceSelect').value = 'p2';
+  await element('transferWorkspaceSelect').handlers.change();
+  await element('transferSessionDialog').handlers.submit({ preventDefault() {} });
+  const relevant = requests.filter(([path]) => ['/api/session-handoff-preview', '/api/transfer-conversation'].includes(path));
+  assert.equal(relevant.length, 3);
+  for (const [, body] of relevant) {
+    assert.equal(body.upToStepIndex, 4);
+    assert.equal(body.forkTurnLabel, 'Turn 2');
+    assert.equal(body.forkTranscriptSource, 'transcript');
+    assert.deepEqual(body.forkBoundary, { role: 'assistant', content: 'Reply', timestamp: '' });
+  }
+  assert.equal(relevant[2][1].archiveSource, false);
+  assert.equal(relevant[2][1].targetProjectId, 'p2');
+  run("state.previewData.messages[1].stepIndex = -1");
+  assert.equal(open(1).disabled, true);
+  run("state.previewData.isSubagent = true");
+  assert.equal(open(2), undefined);
+  run("state.previewData.isSubagent = false; state.tab = 'trash'");
+  assert.equal(open(2), undefined);
+  run("state.tab = 'active'; state.previewData.forkable = false");
+  assert.equal(open(2), undefined);
 });
 
 test('role settings update the example and existing card headers without rerendering the preview', async () => {
