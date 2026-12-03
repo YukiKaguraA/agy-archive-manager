@@ -6,7 +6,7 @@ All notable changes to **Session Manager (`archive-manager`)** are documented he
 
 ## [Unreleased]
 
-## [2.4.3-rc1] - 2026-12-02（预发布 / Pre-release）
+## [2.4.3] - 2026-12-04
 
 ### 新增 / Added
 
@@ -182,7 +182,8 @@ All notable changes to **Session Manager (`archive-manager`)** are documented he
 - 首个公开版本：五大视图浏览、全文检索、免恢复预览、原地归档与恢复、置顶 / 星标 / 重命名 / 删除、标签与备注、Markdown 导出，以及可选的左侧栏快捷入口。
 - First public release: five-tab browsing, full-text search, preview without restoring, in-place archive and restore, pin / star / rename / delete, tags and notes, Markdown export, and an optional left-sidebar quick entry.
 
-[Unreleased]: https://github.com/YukiKaguraA/agy-archive-manager/compare/v2.4.2...HEAD
+[Unreleased]: https://github.com/YukiKaguraA/agy-archive-manager/compare/v2.4.3...HEAD
+[2.4.3]: https://github.com/YukiKaguraA/agy-archive-manager/compare/v2.4.2...v2.4.3
 [2.4.2]: https://github.com/YukiKaguraA/agy-archive-manager/compare/v2.4.1...v2.4.2
 [2.4.1]: https://github.com/YukiKaguraA/agy-archive-manager/compare/v2.4.0...v2.4.1
 [2.4.0]: https://github.com/YukiKaguraA/agy-archive-manager/compare/v2.3.1...v2.4.0

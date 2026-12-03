@@ -168,12 +168,12 @@ Run the same script again to update to the latest version in your clone. Then en
 
 ---
 
-## 🆕 What's New in v2.4.2
+## 🆕 What's New in v2.4.3
 
-- Create chats in any official workspace from the panel, or continue in the same or another workspace with an editable, redacted handoff.
-- Reuse the current model by default, view live official models in Settings, or override the model per chat.
-- Added an on-demand read-only Storage Health check in Settings with category breakdown, `language_server` memory, and a Top 10 list.
-- Added configurable context-limit reminder hooks with automatic deference to competing guards, adjustable thresholds, and delivery modes.
+- Markdown exports now support optional credential redaction and YAML frontmatter (Obsidian-ready), both off by default.
+- Batch-export selected conversations or an entire tag into a dedicated folder with an `index.md` index.
+- Fork a new chat from any message via the preview context menu; the handoff stops at that turn and keeps the original chat by default.
+- Expand a collapsed activity summary beneath assistant messages to inspect tool calls, changed files, and redacted command summaries.
 
 [See the full changelog](./CHANGELOG.md)
 
