@@ -194,16 +194,17 @@ Run the same script again to update to the latest version in your clone. Then en
 
 ## 🔒 Permissions & Security (Hooks & Local Stdio MCP)
 
-This plugin has **zero third-party npm runtime dependencies** (no `package.json`, pure built-in Node.js modules), defines no remote MCP endpoints, and never uploads conversation data. Here are the exact boundaries of each capability:
+This plugin has **zero third-party npm runtime dependencies** (no `package.json`, pure built-in Node.js modules), defines no remote MCP endpoints, and never uploads conversation data:
 
-| Component | Config / Entry | Default State | Access & Write Scope | Outbound Network | How to Disable |
-| :--- | :--- | :--- | :--- | :---: | :--- |
-| **Sidecar Panel** | `sidecars/archive_manager/sidecar.json`, `server.mjs` | Opens on demand when enabled | Calls local `ConversationService` only on explicit user actions; SQLite opened read-only; notes & preferences saved atomically in plugin data dir | Optional GitHub Release check only | Disable plugin |
-| **Lifecycle Hooks** | `hooks.json`, `hooks/hook-pre-invocation.mjs`, `hooks/hook-stop.mjs` | **Off (`off`)** | Reads only the tail of the current conversation transcript (rejecting symlinks & unsafe paths); writes only dedupe state (up to 50 entries) inside plugin data dir; never edits chats or workspace files | **None** | Keep or switch to **Do not remind** in Settings |
-| **Local Stdio MCP (`history`)** | `mcp_config.json`, `history-mcp.mjs`, `history-query.mjs` | On (4 read-only tools) | **Strictly read-only** over local visible chats; automatic credential redaction; hard-excludes Trash and subagents; closes SQLite immediately after each query | **None** | One-click toggle in Settings (empty `tools/list`, zero injection) |
+| Component | Default State | Outbound Network | How to Disable |
+| :--- | :--- | :---: | :--- |
+| **Sidecar Panel** | Opens on demand when enabled | Optional GitHub Release check only | Disable plugin |
+| **Lifecycle Hooks** | **Off (`off`)** | None | Keep or set to **Do not remind** in Settings |
+| **Local Stdio MCP (`history`)** | On (4 read-only tools) | None | One-click toggle in Settings (zero injection) |
 
-- **Lifecycle Hooks (`PreInvocation` / `Stop`)**: Ship disabled by default (`contextGuardMode: "off"`), exiting immediately with `{}`. `hooks/run-hook.mjs` bounds `stdin` to `1 MiB` and `1200ms` (`5s` host timeout) and always **fails open** with `{}` so it never blocks or interrupts a turn. File reads use `O_RDONLY | O_NOFOLLOW` to refuse symlinks, and state updates use recoverable directory locks and atomic writes.
-- **Local Stdio MCP (`history`)**: Runs strictly over local stdio with zero third-party packages and no remote endpoints. All four tools (`list_tags`, `search`, `get_brief`, `read_excerpt`) declare `readOnlyHint: true`, `destructiveHint: false`, and `openWorldHint: false`, with no write/archive/delete actions. All returned fields pass through credential redaction, Trash (including pending states) and subagents are hard-excluded, malformed preferences **fail closed**, and turning the master toggle off in Settings immediately returns an empty `tools/list`, notifies the host, rejects all `tools/call` requests, and instructs the agent via `SKILL.md` not to bypass via shell commands.
+- **Sidecar Panel** (`sidecars/archive_manager/sidecar.json`, `server.mjs`): Calls local `ConversationService` only on explicit user actions; SQLite is opened read-only; notes and preferences are saved atomically inside the plugin data directory.
+- **Lifecycle Hooks** (`hooks.json`, `hooks/hook-pre-invocation.mjs`, `hooks/hook-stop.mjs`): Disabled by default (`contextGuardMode: "off"`), exiting immediately with `{}`. Reads only the current transcript tail (`O_RDONLY | O_NOFOLLOW` to refuse symlinks) and stores at most 50 dedupe entries in the plugin data directory via recoverable directory locks and atomic writes—never modifying chats or workspace files. `hooks/run-hook.mjs` bounds `stdin` to `1 MiB` and `1200ms` (`5s` host timeout) and always **fails open** with `{}` so it never blocks a turn.
+- **Local Stdio MCP (`history`)** (`mcp_config.json`, `history-mcp.mjs`, `history-query.mjs`): Runs strictly over local stdio with zero remote endpoints. All four tools (`list_tags`, `search`, `get_brief`, `read_excerpt`) declare `readOnlyHint: true`, `destructiveHint: false`, and `openWorldHint: false`, with no write/archive/delete actions. SQLite closes immediately after each query, all returned fields pass through credential redaction, Trash (including pending states) and subagents are hard-excluded, malformed preferences **fail closed**, and turning the master toggle off in Settings immediately returns an empty `tools/list`, notifies the host, rejects all `tools/call` calls, and instructs the agent via `SKILL.md` not to bypass via shell commands.
 
 ---
 
@@ -288,7 +289,7 @@ When enabled, simply ask Antigravity to find or recall a past conversation. The 
 </details>
 
 <details>
-<summary><strong>📁 Project layout, tests, and image rendering (click to expand)</strong></summary>
+<summary><strong>📁 Project layout and tests (click to expand)</strong></summary>
 
 #### Project layout
 
@@ -337,11 +338,7 @@ agy-archive-manager/
 │       ├── sidebar_injector.mjs        # Optional left-sidebar entry (CDP)
 │       └── index.html                  # Single-file two-pane management panel
 ├── tools/
-│   ├── lib/
-│   │   └── panel-harness.mjs           # Shared browser & mock data harness
-│   ├── benchmark-history.mjs           # 10k-chat history benchmark script
-│   ├── render-hero.mjs                 # Renders static hero & panel screenshots
-│   └── render-demo.mjs                 # Records the light animated WebP tour
+│   └── benchmark-history.mjs           # 10k-chat history benchmark script
 └── test/                               # Local regression tests
 ```
 
@@ -354,17 +351,6 @@ node --test
 ```
 
 The tests use mock Antigravity services and temporary conversation data.
-
-#### Re-rendering screenshots and animated tour
-
-After changing the panel UI, regenerate the screenshots and `demo.webp` with a local Chrome or Edge:
-
-```sh
-node tools/render-hero.mjs
-node tools/render-demo.mjs
-# If no browser is found automatically:
-node tools/render-hero.mjs --browser "/path/to/chrome"
-```
 
 </details>
 

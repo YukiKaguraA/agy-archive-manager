@@ -194,16 +194,17 @@ chmod +x scripts/install.sh
 
 ## 🔒 权限与安全说明（Hooks & 本地 Stdio MCP）
 
-全插件 **零第三方 npm 运行时依赖**（无 `package.json`，纯 Node.js 原生模块实现），不内置任何远程 MCP 服务，也不会上传任何会话内容。涉及高级能力徽章的组件边界如下：
+全插件 **零第三方 npm 运行时依赖**（无 `package.json`，纯 Node.js 原生模块实现），不内置任何远程 MCP 服务，也不会上传任何会话内容：
 
-| 组件 | 配置文件 / 入口 | 默认状态 | 访问与写权限边界 | 外部网络 | 关闭方式 |
-| :--- | :--- | :--- | :--- | :---: | :--- |
-| **Sidecar 管理面板** | `sidecars/archive_manager/sidecar.json`、`server.mjs` | 启用插件后按需打开 | 仅响应用户手动操作调用本机 `ConversationService`；SQLite 全程只读打开；备注与偏好原子写入插件自有数据目录 | 仅可选检查 GitHub Release | 停用插件 |
-| **生命周期 Hooks** | `hooks.json`、`hooks/hook-pre-invocation.mjs`、`hooks/hook-stop.mjs` | **默认关闭（`off`）** | 只读当前会话日志尾部，拒绝符号链接与非法路径；仅在插件数据目录保存去重状态（最多 50 条），绝不修改会话或工作区文件 | **无** | 设置页保持/切回「不提醒」 |
-| **本地 Stdio MCP (`history`)** | `mcp_config.json`、`history-mcp.mjs`、`history-query.mjs` | 默认开启（仅 4 个只读工具） | **严格只读**本地可见会话；自动凭据脱敏；硬排除回收站与子代理会话；单次 SQLite 查询完即 `close()` 不留锁 | **无** | 设置页一键关闭（返空列表、零注入） |
+| 组件 | 默认状态 | 外部网络 | 关闭方式 |
+| :--- | :--- | :---: | :--- |
+| **Sidecar 管理面板** | 启用插件后按需打开 | 仅可选检查 GitHub Release | 停用插件 |
+| **生命周期 Hooks** | **默认关闭（`off`）** | 无 | 设置页保持/切回「不提醒」 |
+| **本地 Stdio MCP (`history`)** | 默认开启（4 个只读工具） | 无 | 设置页一键关闭（零工具注入） |
 
-- **Hooks（`PreInvocation` / `Stop`）安全保障**：出厂默认 `contextGuardMode: "off"`，未主动开启时直接快速退出返回 `{}`；输入流在 `hooks/run-hook.mjs` 中限定上限 `1 MiB` 与超时 `1200ms`（宿主超时 `5s`），任何异常均 **fail-open** 返回 `{}`，绝不阻塞或打断对话；文件读取采用 `O_RDONLY | O_NOFOLLOW` 拒绝符号链接，状态写入采用可回收目录锁与原子替换。
-- **本地 Stdio MCP（`history`）安全保障**：纯本地标准输入输出通信，4 个工具（`list_tags`、`search`、`get_brief`、`read_excerpt`）全部声明 `readOnlyHint: true`、`destructiveHint: false`、`openWorldHint: false`，不提供任何写入/归档/删除能力；所有返回内容均强制经过凭据脱敏，回收站（含迁移中状态）与子代理会话在引擎底层硬排除；偏好文件损坏或策略异常时默认 **fail-closed 拒绝暴露**；设置页关闭主开关后立即返回空 `tools/list` 并通知宿主刷新，同时 `SKILL.md` 明确禁止 AI 改用终端命令绕路扫描本地历史。
+- **Sidecar 管理面板**（`sidecars/archive_manager/sidecar.json`、`server.mjs`）：仅响应用户手动操作调用本机 `ConversationService`；SQLite 全程只读打开；备注与偏好原子写入插件自有数据目录。
+- **生命周期 Hooks**（`hooks.json`、`hooks/hook-pre-invocation.mjs`、`hooks/hook-stop.mjs`）：出厂默认 `contextGuardMode: "off"`，未开启时直接退出返回 `{}`；仅只读当前会话日志尾部（`O_RDONLY | O_NOFOLLOW` 拒绝符号链接），仅在插件数据目录以可回收目录锁保存去重状态（最多 50 条），绝不修改会话或工作区文件；`hooks/run-hook.mjs` 限定输入上限 `1 MiB` 与超时 `1200ms`（宿主超时 `5s`），任何异常均 **fail-open** 返回 `{}`，绝不阻塞对话。
+- **本地 Stdio MCP (`history`)**（`mcp_config.json`、`history-mcp.mjs`、`history-query.mjs`）：纯本地标准输入输出通信，4 个工具（`list_tags`、`search`、`get_brief`、`read_excerpt`）全部声明 `readOnlyHint: true`、`destructiveHint: false`、`openWorldHint: false`，无任何写入/归档/删除能力；单次 SQLite 查询完即 `close()` 不留锁；所有返回内容均强制凭据脱敏，回收站（含迁移中状态）与子代理会话在引擎底层硬排除；偏好文件损坏或策略异常时默认 **fail-closed 拒绝暴露**；设置页关闭主开关后立即返回空 `tools/list` 并通知宿主刷新，同时 `SKILL.md` 明确禁止 AI 改用终端命令绕路扫描本地历史。
 
 ---
 
@@ -288,7 +289,7 @@ Sidecar 通过 `node` 命令启动，要求 Antigravity 实际使用的 Node.js 
 </details>
 
 <details>
-<summary><strong>📁 目录结构、回归测试与图片渲染（点击展开）</strong></summary>
+<summary><strong>📁 目录结构与回归测试（点击展开）</strong></summary>
 
 #### 目录结构
 
@@ -337,11 +338,7 @@ agy-archive-manager/
 │       ├── sidebar_injector.mjs        # 左侧栏快捷入口注入器（可选 CDP）
 │       └── index.html                  # 单文件前端双栏管理面板
 ├── tools/
-│   ├── lib/
-│   │   └── panel-harness.mjs           # 渲染脚本共用的浏览器与模拟数据底座
-│   ├── benchmark-history.mjs           # 万条历史库性能基准脚本
-│   ├── render-hero.mjs                 # README 静态主图与截图渲染脚本
-│   └── render-demo.mjs                 # README 亮色演示动画录制脚本（WebP）
+│   └── benchmark-history.mjs           # 万条历史库性能基准脚本
 └── test/                               # 本地回归测试套件
 ```
 
@@ -354,17 +351,6 @@ node --test
 ```
 
 测试仅使用模拟的 Antigravity 服务和临时会话数据。
-
-#### 重新渲染截图与演示动画
-
-面板 UI 改动后，可用本机的 Chrome 或 Edge 重新生成 `docs/screenshots/` 下的静态图与 `demo.webp`：
-
-```sh
-node tools/render-hero.mjs
-node tools/render-demo.mjs
-# 找不到浏览器时手动指定：
-node tools/render-hero.mjs --browser "/path/to/chrome"
-```
 
 </details>
 

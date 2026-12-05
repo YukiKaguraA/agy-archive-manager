@@ -169,18 +169,19 @@ chmod +x scripts/install.sh
 
 全外掛 **零第三方 npm 執行階段依賴**（純 Node.js 內建模組）、不含遠端 MCP 端點、絕不上傳會話內容：
 
-| 元件 | 設定檔 / 入口 | 預設狀態 | 存取與寫入邊界 | 外部網路 | 關閉方式 |
-| :--- | :--- | :--- | :--- | :---: | :--- |
-| **Sidecar 面板** | `sidecar.json`、`server.mjs` | 啟用後按需開啟 | 僅依手動操作呼叫本機 `ConversationService`；SQLite 唯讀；備註與偏好原子寫入外掛資料目錄 | 僅可選檢查 GitHub Release | 停用外掛 |
-| **生命週期 Hooks** | `hooks.json`、`hooks/*.mjs` | **預設關閉（`off`）** | 僅唯讀目前會話記錄尾部（拒絕符號連結）；僅於外掛資料目錄寫入去重狀態（上限 50 筆）；不改動會話或工作區 | **無** | 設定頁維持/切回「不提醒」 |
-| **本機 Stdio MCP (`history`)** | `mcp_config.json`、`history-mcp.mjs`、`history-query.mjs` | 預設開啟（4 個唯讀工具） | **嚴格唯讀**本機可見會話；強制憑證去敏；硬排除資源回收筒與子代理會話；SQLite 查完即關 | **無** | 設定頁一鍵關閉（回傳空清單、零注入） |
+| 元件 | 預設狀態 | 外部網路 | 關閉方式 |
+| :--- | :--- | :---: | :--- |
+| **Sidecar 面板** | 啟用後按需開啟 | 僅可選檢查 GitHub Release | 停用外掛 |
+| **生命週期 Hooks** | **預設關閉（`off`）** | 無 | 設定頁維持/切回「不提醒」 |
+| **本機 Stdio MCP (`history`)** | 預設開啟（4 個唯讀工具） | 無 | 設定頁一鍵關閉（零工具注入） |
 
 <p align="center">
   <img src="docs/screenshots/preview-settings.png" width="100%" alt="設定頁中的上下文超比例換窗提醒與 AI 歷史檢索（MCP 工具注入）控制卡片" />
 </p>
 
-- **Hooks（`PreInvocation` / `Stop`）**：預設 `off` 直接回傳 `{}`；輸入限 `1 MiB` / `1200ms`（宿主逾時 `5s`），任何異常皆 **fail-open** 靜默回傳 `{}`，絕不阻塞對話。
-- **本機 Stdio MCP（`history`）**：4 個工具（`list_tags`、`search`、`get_brief`、`read_excerpt`）均宣告唯讀無破壞性；偏好檔損壞時預設 **fail-closed** 拒絕暴露；關閉主開關後立即回傳空 `tools/list` 並通知宿主重新整理，且 `SKILL.md` 禁止 AI 改用終端指令繞路掃盤。
+- **Sidecar 面板**（`sidecar.json`、`server.mjs`）：僅依手動操作呼叫本機 `ConversationService`；SQLite 全程唯讀；備註與偏好原子寫入外掛資料目錄。
+- **生命週期 Hooks**（`hooks.json`、`hooks/*.mjs`）：預設 `off` 直接回傳 `{}`；僅唯讀目前會話記錄尾部（拒絕符號連結），僅於外掛資料目錄保存去重狀態（上限 50 筆）；輸入限 `1 MiB` / `1200ms`（宿主逾時 `5s`），任何異常皆 **fail-open** 靜默回傳 `{}`，絕不阻塞對話。
+- **本機 Stdio MCP (`history`)**（`mcp_config.json`、`history-mcp.mjs`、`history-query.mjs`）：4 個工具（`list_tags`、`search`、`get_brief`、`read_excerpt`）均宣告唯讀無破壞性，SQLite 查完即關、強制憑證去敏並硬排除資源回收筒與子代理會話；偏好檔損壞時預設 **fail-closed** 拒絕暴露；關閉主開關後立即回傳空 `tools/list` 並通知宿主重新整理，且 `SKILL.md` 禁止 AI 改用終端指令繞路掃盤。
 
 ---
 
@@ -218,7 +219,7 @@ Markdown 預設匯出到 `~/Documents/Antigravity-Exports`，可在設定選取�
 
 ## 🛠️ 開發與驗證
 
-在儲存庫根目錄執行 `node --test`，測試使用模擬服務與暫存會話。以 Node.js 22.15 以上的 22.x LTS 或 24 LTS 執行測試。更新介面後，使用 `node tools/render-hero.mjs` 與 `node tools/render-demo.mjs` 產生主圖與演示動畫。[歷史會話效能基準](https://github.com/YukiKaguraA/agy-archive-manager/blob/v2.3.0/docs/benchmark-v2.3.0.md)
+在儲存庫根目錄執行 `node --test`，測試使用模擬服務與暫存會話。以 Node.js 22.15 以上的 22.x LTS 或 24 LTS 執行測試。[歷史會話效能基準](https://github.com/YukiKaguraA/agy-archive-manager/blob/v2.3.0/docs/benchmark-v2.3.0.md)
 
 ---
 

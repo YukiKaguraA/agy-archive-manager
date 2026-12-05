@@ -169,18 +169,19 @@ chmod +x scripts/install.sh
 
 本プラグインは **サードパーティ npm 依存ゼロ**（Node.js 標準機能のみ）、リモート MCP エンドポイントなし、会話データの外部送信なしです：
 
-| コンポーネント | 設定 / エントリー | 既定状態 | アクセスと書き込み範囲 | 外部通信 | 無効化方法 |
-| :--- | :--- | :--- | :--- | :---: | :--- |
-| **Sidecar パネル** | `sidecar.json`、`server.mjs` | 有効化後に必要時起動 | ユーザー操作時のみローカル `ConversationService` を呼び出し；SQLite は読み取り専用；メモ・設定は専用データ領域へ原子的保存 | 任意の GitHub Release 確認のみ | プラグインを無効化 |
-| **ライフサイクル Hooks** | `hooks.json`、`hooks/*.mjs` | **既定オフ（`off`）** | 現在の会話ログ末尾のみ読み取り専用（シンボリックリンク拒否）；重複抑止状態（最大 50 件）のみ専用データ領域へ記録 | **なし** | 設定で「通知しない」を維持/選択 |
-| **ローカル Stdio MCP (`history`)** | `mcp_config.json`、`history-mcp.mjs`、`history-query.mjs` | 既定オン（読み取り専用 4 ツール） | ローカルの可視会話のみ**完全読み取り専用**；自動認証情報マスク；ごみ箱・サブエージェントを強制除外；SQLite は毎回即クローズ | **なし** | 設定でワンクリック無効化（ツール一覧空・注入ゼロ） |
+| コンポーネント | 既定状態 | 外部通信 | 無効化方法 |
+| :--- | :--- | :---: | :--- |
+| **Sidecar パネル** | 有効化後に必要時起動 | 任意の GitHub Release 確認のみ | プラグインを無効化 |
+| **ライフサイクル Hooks** | **既定オフ（`off`）** | なし | 設定で「通知しない」を維持/選択 |
+| **ローカル Stdio MCP (`history`)** | 既定オン（読み取り専用 4 ツール） | なし | 設定でワンクリック無効化（注入ゼロ） |
 
 <p align="center">
   <img src="docs/screenshots/preview-settings.png" width="100%" alt="設定画面のコンテキスト上限リマインダーと AI 履歴検索（MCP ツール）設定カード" />
 </p>
 
-- **Hooks（`PreInvocation` / `Stop`）**：既定は `off` で即座に `{}` を返します。入力は `1 MiB`・`1200ms` 上限（ホスト上限 `5s`）で、例外時は常に **fail-open**（`{}` 返却）のため対話を妨げません。
-- **ローカル Stdio MCP（`history`）**：4 ツール（`list_tags`・`search`・`get_brief`・`read_excerpt`）すべて読み取り専用・非破壊として宣言。設定ファイル破損時は **fail-closed** で公開を拒否し、設定をオフにすると空の `tools/list` を返してホストへ通知、`SKILL.md` でもシェル経由の回避スキャンを禁止します。
+- **Sidecar パネル**（`sidecar.json`、`server.mjs`）：ユーザー操作時のみローカル `ConversationService` を呼び出し、SQLite は読み取り専用、メモ・設定は専用データ領域へ原子的に保存します。
+- **ライフサイクル Hooks**（`hooks.json`、`hooks/*.mjs`）：既定は `off` で即座に `{}` を返します。現在の会話ログ末尾のみ読み取り専用（シンボリックリンク拒否）、重複抑止状態（最大 50 件）のみ専用データ領域へ記録し、入力は `1 MiB`・`1200ms` 上限（ホスト上限 `5s`）で例外時は常に **fail-open**（`{}` 返却）のため対話を妨げません。
+- **ローカル Stdio MCP (`history`)**（`mcp_config.json`、`history-mcp.mjs`、`history-query.mjs`）：4 ツール（`list_tags`・`search`・`get_brief`・`read_excerpt`）すべて読み取り専用・非破壊として宣言。SQLite は毎回即クローズし、自動認証情報マスクおよびごみ箱・サブエージェントの強制除外を行います。設定ファイル破損時は **fail-closed** で公開を拒否し、設定をオフにすると空の `tools/list` を返してホストへ通知、`SKILL.md` でもシェル経由の回避スキャンを禁止します。
 
 ---
 
@@ -218,7 +219,7 @@ Markdown の既定の出力先は `~/Documents/Antigravity-Exports` です。設
 
 ## 🛠️ 開発とテスト
 
-リポジトリのルートで `node --test` を実行します。テストは模擬サービスと一時データを使用します。推奨するテスト環境は Node.js 22.15 以降の 22.x LTS または 24 LTS です。画面の変更後は `node tools/render-hero.mjs` と `node tools/render-demo.mjs` で静止画プレビューとデモアニメーションを再生成できます。[履歴検索のベンチマーク](https://github.com/YukiKaguraA/agy-archive-manager/blob/v2.3.0/docs/benchmark-v2.3.0.md)
+リポジトリのルートで `node --test` を実行します。テストは模擬サービスと一時データを使用します。推奨するテスト環境は Node.js 22.15 以降の 22.x LTS または 24 LTS です。[履歴検索のベンチマーク](https://github.com/YukiKaguraA/agy-archive-manager/blob/v2.3.0/docs/benchmark-v2.3.0.md)
 
 ---
 

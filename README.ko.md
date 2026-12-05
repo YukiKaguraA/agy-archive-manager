@@ -166,18 +166,19 @@ chmod +x scripts/install.sh
 
 이 플러그인은 **서드파티 npm 런타임 의존성 0개**(Node.js 내장 모듈만 사용)이며 원격 MCP 엔드포인트가 없고 대화 내용을 외부로 전송하지 않습니다:
 
-| 구성 요소 | 설정 / 진입점 | 기본 상태 | 접근 및 쓰기 범위 | 외부 통신 | 비활성화 방법 |
-| :--- | :--- | :--- | :--- | :---: | :--- |
-| **Sidecar 패널** | `sidecar.json`, `server.mjs` | 활성화 후 필요 시 실행 | 사용자 조작 시에만 로컬 `ConversationService` 호출; SQLite 읽기 전용; 메모·설정은 플러그인 전용 데이터 폴더에 원자적 저장 | 선택적 GitHub Release 확인만 | 플러그인 비활성화 |
-| **라이프사이클 Hooks** | `hooks.json`, `hooks/*.mjs` | **기본 꺼짐(`off`)** | 현재 대화 로그 끝부분만 읽기 전용(심볼릭 링크 거부); 플러그인 데이터 폴더에 중복 방지 상태(최대 50건)만 기록 | **없음** | 설정에서 「알리지 않음」 유지/선택 |
-| **로컬 Stdio MCP (`history`)** | `mcp_config.json`, `history-mcp.mjs`, `history-query.mjs` | 기본 켜짐(읽기 전용 4도구) | 로컬 표시 대화만 **완전 읽기 전용**; 자격 증명 자동 마스킹; 휴지통·하위 에이전트 강제 제외; SQLite 매 조회 후 즉시 닫기 | **없음** | 설정에서 원클릭 끄기(빈 도구 목록, 주입 0) |
+| 구성 요소 | 기본 상태 | 외부 통신 | 비활성화 방법 |
+| :--- | :--- | :---: | :--- |
+| **Sidecar 패널** | 활성화 후 필요 시 실행 | 선택적 GitHub Release 확인만 | 플러그인 비활성화 |
+| **라이프사이클 Hooks** | **기본 꺼짐(`off`)** | 없음 | 설정에서 「알리지 않음」 유지/선택 |
+| **로컬 Stdio MCP (`history`)** | 기본 켜짐(읽기 전용 4도구) | 없음 | 설정에서 원클릭 끄기(주입 0) |
 
 <p align="center">
   <img src="docs/screenshots/preview-settings.png" width="100%" alt="설정의 컨텍스트 한도 알림 및 AI 기록 검색(MCP 도구) 제어 카드" />
 </p>
 
-- **Hooks(`PreInvocation` / `Stop`)**: 기본값 `off`로 즉시 `{}`를 반환합니다. 입력은 `1 MiB`·`1200ms`로 제한되며(호스트 제한 `5s`), 오류 시 항상 **fail-open**(`{}` 반환)으로 대화를 방해하지 않습니다.
-- **로컬 Stdio MCP(`history`)**: 4개 도구(`list_tags`, `search`, `get_brief`, `read_excerpt`) 모두 읽기 전용·비파괴로 선언되며, 설정 파일 손상 시 **fail-closed**로 노출을 차단합니다. 주 스위치를 끄면 즉시 빈 `tools/list`를 반환하고 호스트에 갱신을 알리며 `SKILL.md`에서도 셸 우회 스캔을 금지합니다.
+- **Sidecar 패널**(`sidecar.json`, `server.mjs`): 사용자 조작 시에만 로컬 `ConversationService`를 호출하며, SQLite는 읽기 전용으로 열고 메모·설정은 플러그인 전용 데이터 폴더에 원자적으로 저장합니다.
+- **라이프사이클 Hooks**(`hooks.json`, `hooks/*.mjs`): 기본값 `off`로 즉시 `{}`를 반환합니다. 현재 대화 로그 끝부분만 읽기 전용으로 확인(심볼릭 링크 거부)하고 플러그인 데이터 폴더에 중복 방지 상태(최대 50건)만 기록하며, 입력은 `1 MiB`·`1200ms`로 제한되고(호스트 제한 `5s`) 오류 시 항상 **fail-open**(`{}` 반환)으로 대화를 방해하지 않습니다.
+- **로컬 Stdio MCP (`history`)**(`mcp_config.json`, `history-mcp.mjs`, `history-query.mjs`): 4개 도구(`list_tags`, `search`, `get_brief`, `read_excerpt`) 모두 읽기 전용·비파괴로 선언되며 SQLite는 매 조회 후 즉시 닫고 자격 증명 자동 마스킹 및 휴지통·하위 에이전트 강제 제외를 적용합니다. 설정 파일 손상 시 **fail-closed**로 노출을 차단하며, 주 스위치를 끄면 즉시 빈 `tools/list`를 반환하고 호스트에 갱신을 알리며 `SKILL.md`에서도 셸 우회 스캔을 금지합니다.
 
 ---
 
@@ -215,7 +216,7 @@ Markdown은 기본적으로 `~/Documents/Antigravity-Exports`에 저장되며, �
 
 ## 🛠️ 개발 및 테스트
 
-저장소 루트에서 `node --test`를 실행합니다. 테스트는 모의 서비스와 임시 데이터를 사용하며, Node.js 22.15 이상의 22.x LTS 또는 24 LTS를 권장합니다. 화면을 변경했다면 `node tools/render-hero.mjs` 및 `node tools/render-demo.mjs`로 정적 스크린샷과 데모 애니메이션을 다시 생성할 수 있습니다.
+저장소 루트에서 `node --test`를 실행합니다. 테스트는 모의 서비스와 임시 데이터를 사용하며, Node.js 22.15 이상의 22.x LTS 또는 24 LTS를 권장합니다.
 
 ---
 
