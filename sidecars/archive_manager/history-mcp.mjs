@@ -3,7 +3,7 @@ import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const SERVER_NAME = 'archive-manager-history';
+const SERVER_NAME = 'history';
 const { version: serverVersion } = JSON.parse(readFileSync(new URL('../../plugin.json', import.meta.url), 'utf8'));
 const DEFAULT_PROTOCOL = '2025-03-26';
 const SUPPORTED_PROTOCOLS = new Set(['2024-11-05', DEFAULT_PROTOCOL, '2025-06-18', '2025-11-25']);
@@ -28,7 +28,7 @@ const conversationId = { type: 'string', minLength: 1 };
 const TOOLS = [
   {
     tool: {
-      name: 'archive_list_tags',
+      name: 'list_tags',
       description: 'List tags and workspaces in visible Antigravity chat history with session counts.',
       inputSchema: {
         type: 'object',
@@ -40,7 +40,7 @@ const TOOLS = [
   },
   {
     tool: {
-      name: 'archive_search_history',
+      name: 'search',
       description: 'Search visible Antigravity chats by keyword, tag, workspace or recency. Returns metadata and short matching snippets.',
       inputSchema: {
         type: 'object',
@@ -54,7 +54,7 @@ const TOOLS = [
   },
   {
     tool: {
-      name: 'archive_get_brief',
+      name: 'get_brief',
       description: 'Get a redacted summary of a visible Antigravity chat, optionally ending at a specified step index.',
       inputSchema: {
         type: 'object',
@@ -67,7 +67,7 @@ const TOOLS = [
   },
   {
     tool: {
-      name: 'archive_read_excerpt',
+      name: 'read_excerpt',
       description: 'Read a bounded redacted excerpt from a visible Antigravity chat by keyword or one-based turn range.',
       inputSchema: {
         type: 'object',

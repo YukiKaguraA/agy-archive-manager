@@ -131,7 +131,7 @@ export function buildMockScript({ version }) {
         assistantDisplayName: '',
         trashSummary: { totalCount: 0, expiredCount: 0 },
         defaultNewSessionModel: '__current__',
-        contextGuardMode: 'auto',
+        contextGuardMode: 'off',
         contextGuardDelivery: 'banner',
         contextGuardWarnPct: 75,
         contextGuardCriticalPct: 90,

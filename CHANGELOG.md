@@ -10,10 +10,12 @@ All notable changes to **Session Manager (`archive-manager`)** are documented he
 
 ### 新增 / Added
 
-- AI 可通过四个只读 MCP 工具查找会话、查看简报和按需读取摘录。结果自动脱敏，回收站和子代理会话始终排除。
+- AI 可通过 `history` MCP 服务器的四个简化只读工具（`list_tags`、`search`、`get_brief`、`read_excerpt`）查找会话、查看简报和按需读取摘录。结果自动脱敏，回收站和子代理会话始终排除。
 - 设置页可关闭 AI 历史检索，或单独排除已归档会话。主开关关闭时，MCP 返回空工具列表并通知宿主刷新。
-- Four read-only MCP tools let agents find chats, read briefs, and request excerpts. Results are redacted, and Trash and subagent chats are always excluded.
+- 上下文超比例换窗提醒运行模式新增并默认设为“不提醒”（`off`），同时修复 `PreInvocation` 钩子输出 `systemMessage.metadata` 导致宿主反序列化异常的问题。
+- Four simplified read-only tools under the `history` MCP server (`list_tags`, `search`, `get_brief`, `read_excerpt`) let agents find chats, read briefs, and request excerpts. Results are redacted, and Trash and subagent chats are always excluded.
 - Settings can disable AI history search or exclude archived chats. Disabling search exposes an empty tool list and notifies the host.
+- Context-limit reminders now default to "Do not remind" (`off`), and the `PreInvocation` hook omits `systemMessage.metadata` to avoid host deserialization panics.
 
 ## [2.4.3] - 2026-12-04
 

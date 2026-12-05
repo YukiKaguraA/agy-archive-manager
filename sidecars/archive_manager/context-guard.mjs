@@ -9,7 +9,7 @@ import { createTranslator, resolveLanguage } from './server-locale.mjs';
 import { COMPACT_TRANSCRIPT, FULL_TRANSCRIPT, isSafeConversationId, readTranscriptTail } from './transcript-tail.mjs';
 
 export const CONTEXT_GUARD_DEFAULTS = Object.freeze({
-  contextGuardMode: 'auto',
+  contextGuardMode: 'off',
   contextGuardDelivery: 'banner',
   contextGuardWarnPct: 75,
   contextGuardCriticalPct: 90,

@@ -15,7 +15,7 @@ import { createHistoryMcpServer } from '../sidecars/archive_manager/history-mcp.
 const manifest = new URL('../plugin.json', import.meta.url);
 const serverEntry = new URL('../sidecars/archive_manager/history-mcp.mjs', import.meta.url);
 const configuration = new URL('../mcp_config.json', import.meta.url);
-const toolNames = ['archive_list_tags', 'archive_search_history', 'archive_get_brief', 'archive_read_excerpt'];
+const toolNames = ['list_tags', 'search', 'get_brief', 'read_excerpt'];
 
 function tempHome(t) {
   const home = mkdtempSync(join(tmpdir(), 'archive-manager-history-mcp-'));
@@ -88,7 +88,8 @@ function harness(t, options = {}) {
 
 test('official plugin MCP config loads the stdio sidecar with the plugin data env', () => {
   const { mcpServers } = JSON.parse(readFileSync(configuration, 'utf8'));
-  assert.deepEqual(mcpServers['archive-manager-history'], {
+  assert.equal(Object.hasOwn(mcpServers, 'archive-manager-history'), false);
+  assert.deepEqual(mcpServers.history, {
     command: 'node',
     args: ['${PLUGIN_ROOT}/sidecars/archive_manager/history-mcp.mjs'],
     env: { ARCHIVE_MANAGER_PLUGIN_DATA: '${PLUGIN_DATA}' },
@@ -107,7 +108,7 @@ test('initialize, ping and notifications support NDJSON and fragmented UTF-8 LSP
       result: {
         protocolVersion: '2024-11-05',
         capabilities: { tools: { listChanged: true } },
-        serverInfo: { name: 'archive-manager-history', version: JSON.parse(readFileSync(manifest, 'utf8')).version },
+        serverInfo: { name: 'history', version: JSON.parse(readFileSync(manifest, 'utf8')).version },
       },
     },
   });
@@ -162,6 +163,7 @@ test('tools/list publishes four read-only tools and tool calls use the latest ar
   const { tools } = (await client.take(item => item.body.id === 1)).body.result;
   assert.deepEqual(tools.map(tool => tool.name), toolNames);
   for (const tool of tools) {
+    assert.match(`mcp_-1870732469773246571_history_${tool.name}`, /^[a-zA-Z0-9_-]{1,64}$/);
     assert.deepEqual(tool.annotations, {
       readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false,
     });
@@ -170,12 +172,12 @@ test('tools/list publishes four read-only tools and tool calls use the latest ar
   assert.deepEqual(tools[2].inputSchema.required, ['conversationId']);
 
   const args = { query: '历史搜索', includeArchived: true };
-  client.send(request(2, 'tools/call', { name: 'archive_search_history', arguments: args }));
+  client.send(request(2, 'tools/call', { name: 'search', arguments: args }));
   const { content } = (await client.take(item => item.body.id === 2)).body.result;
   assert.deepEqual(JSON.parse(content[0].text), { items: [], metadataSource: 'fixture' });
   assert.deepEqual(calls, [[args, dataDir, false]]);
 
-  client.send(request(3, 'tools/call', { name: 'archive_get_brief', arguments: {} }));
+  client.send(request(3, 'tools/call', { name: 'get_brief', arguments: {} }));
   assert.equal((await client.take(item => item.body.id === 3)).body.result.isError, true);
   assert.equal(calls.length, 1);
 });
@@ -199,7 +201,7 @@ test('atomic preferences replacement notifies the client and rejects stale calls
   assert.equal(change.mode, 'lsp');
   client.send(request(2, 'tools/list'));
   assert.deepEqual((await client.take(item => item.body.id === 2)).body.result, { tools: [] });
-  client.send(request(3, 'tools/call', { name: 'archive_list_tags' }));
+  client.send(request(3, 'tools/call', { name: 'list_tags' }));
   const stale = (await client.take(item => item.body.id === 3)).body.result;
   assert.equal(stale.isError, true);
   assert.match(stale.content[0].text, /disabled/i);
@@ -253,7 +255,7 @@ for (const [name, settings] of [
         },
       }),
     });
-    client.send(request(1, 'tools/call', { name: 'archive_list_tags' }));
+    client.send(request(1, 'tools/call', { name: 'list_tags' }));
     await started.promise;
     writePreferences(dataDir, settings);
     finished.resolve({ secret: 'private fixture' });
@@ -274,7 +276,7 @@ test('closing the transport drops a pending result and detaches input', async t 
       },
     }),
   });
-  client.send(request(1, 'tools/call', { name: 'archive_list_tags' }));
+  client.send(request(1, 'tools/call', { name: 'list_tags' }));
   await started.promise;
   client.server.close();
   finished.resolve({ secret: 'private fixture' });
@@ -312,7 +314,7 @@ test('real stdio child uses sidecar preferences instead of separate plugin data 
   child.stdin.end([
     request(1, 'initialize', { protocolVersion: '2025-03-26' }),
     request(2, 'tools/list'),
-    request(3, 'tools/call', { name: 'archive_list_tags' }),
+    request(3, 'tools/call', { name: 'list_tags' }),
   ].map(message => JSON.stringify(message)).join('\n') + '\n');
   assert.deepEqual(await exited, [0, null]);
   const responses = stdout.trimEnd().split('\n').map(line => JSON.parse(line));
@@ -334,7 +336,7 @@ test('a queued query is never invoked after settings change while the module is 
       return loaded.promise;
     },
   });
-  client.send(request(1, 'tools/call', { name: 'archive_list_tags' }));
+  client.send(request(1, 'tools/call', { name: 'list_tags' }));
   await loading.promise;
   writePreferences(dataDir, { aiHistoryMcpEnabled: false });
   loaded.resolve({ listHistoryTagsAndWorkspaces() { calls++; return {}; } });
@@ -358,7 +360,7 @@ test('a batch delayed by a query refreshes its tool list before emitting the dis
   });
   client.send([
     request(1, 'tools/list'),
-    request(2, 'tools/call', { name: 'archive_list_tags' }),
+    request(2, 'tools/call', { name: 'list_tags' }),
   ]);
   await started.promise;
   writePreferences(dataDir, { aiHistoryMcpEnabled: false });
@@ -419,7 +421,7 @@ test('real stdio tools/call searches an isolated SQLite catalog and honors a liv
   send(request(1, 'initialize', { protocolVersion: '2025-03-26' }));
   await waitForReply(1);
   send({ jsonrpc: '2.0', method: 'notifications/initialized' });
-  const call = { name: 'archive_search_history', arguments: { query: '历史侧车验收' } };
+  const call = { name: 'search', arguments: { query: '历史侧车验收' } };
   send(request(2, 'tools/call', call));
   const { result } = await waitForReply(2);
   const search = JSON.parse(result.content[0].text);

@@ -65,7 +65,7 @@ async function fixture(t) {
 
 test('normalizes the documented preferences and the sidecar data directory fallback', () => {
   assert.deepEqual(CONTEXT_GUARD_DEFAULTS, {
-    contextGuardMode: 'auto', contextGuardDelivery: 'banner', contextGuardWarnPct: 75,
+    contextGuardMode: 'off', contextGuardDelivery: 'banner', contextGuardWarnPct: 75,
     contextGuardCriticalPct: 90, contextGuardComfortCap: 400000,
   });
   assert.ok(validContextGuardMode('off') && validContextGuardDelivery('hybrid'));
@@ -80,9 +80,12 @@ test('normalizes the documented preferences and the sidecar data directory fallb
   assert.equal(resolveDataDir({ ANTIGRAVITY_EXECUTABLE_DATA_DIR: 'host' }, home), 'host');
 });
 
-test('auto yields to active competing plugin and workspace hooks and respects disabled settings', async t => {
+test('defaults to not reminding until auto or on is enabled and yields in auto mode', async t => {
   const { options, workspace, preferences, transcript, evaluate } = await fixture(t);
   await transcript(user(1), planner(2, 400000));
+  assert.deepEqual(getContextGuardStatus({}, options), { effectiveState: 'disabled', competitors: [] });
+  assert.deepEqual(await evaluate(), { emit: false, disabled: true });
+  await preferences({ contextGuardMode: 'auto' });
   const known = join(options.pluginsDir, 'agy-ctx-guard');
   const arbitrary = join(options.pluginsDir, 'local-addon');
   await mkdir(known, { recursive: true });
@@ -101,10 +104,10 @@ test('auto yields to active competing plugin and workspace hooks and respects di
   await writeJson(join(workspace, '.agents', 'hooks.json'), {
     'disabled-context-guard': { enabled: false, PreInvocation: [{ command: './guard' }] },
   });
-  assert.deepEqual(getContextGuardStatus({}, options), { effectiveState: 'active', competitors: [] });
+  assert.deepEqual(getContextGuardStatus({ contextGuardMode: 'auto' }, options), { effectiveState: 'active', competitors: [] });
   assert.equal((await evaluate()).emit, true);
   await writeJson(options.configPath, { plugins: { 'local-addon': { enabled: true } } });
-  assert.equal(getContextGuardStatus({}, options).effectiveState, 'yielded');
+  assert.equal(getContextGuardStatus({ contextGuardMode: 'auto' }, options).effectiveState, 'yielded');
   await preferences({ contextGuardMode: 'on' });
   await transcript(user(1), planner(2, 400000), user(3), user(4), planner(5, 420000));
   assert.equal((await evaluate()).emit, true);
@@ -115,6 +118,7 @@ test('auto yields to active competing plugin and workspace hooks and respects di
 
 test('uses input plus cached tokens, the comfort ceiling and the physical model window', async t => {
   const { transcript, evaluate, preferences } = await fixture(t);
+  await preferences({ contextGuardMode: 'auto' });
   await transcript(user(1), planner(2, 299999));
   assert.equal((await evaluate()).emit, false);
   await transcript(user(1), planner(2, 300000));
@@ -127,7 +131,7 @@ test('uses input plus cached tokens, the comfort ceiling and the physical model 
   assert.equal(warn.systemMessage, '');
   await transcript(user(1), planner(2, 300000), planner(3, 360000));
   assert.equal((await evaluate()).level, 'critical');
-  await preferences({ contextGuardComfortCap: 0 });
+  await preferences({ contextGuardMode: 'auto', contextGuardComfortCap: 0 });
   await transcript(user(1), planner(4, 384000));
   assert.equal((await evaluate()).metrics.effectiveBudget, 512000);
   await transcript(user(1), planner(4, 384000), planner(5, 180000, 'claude-sonnet'));
@@ -135,7 +139,8 @@ test('uses input plus cached tokens, the comfort ceiling and the physical model 
 });
 
 test('deduplicates tool invocations while allowing escalation and spaced critical reminders', async t => {
-  const { transcript, evaluate } = await fixture(t);
+  const { transcript, evaluate, preferences } = await fixture(t);
+  await preferences({ contextGuardMode: 'auto' });
   const rows = [user(1), planner(2, 300000)];
   await transcript(...rows);
   assert.equal((await evaluate()).emit, true);
@@ -155,7 +160,8 @@ test('deduplicates tool invocations while allowing escalation and spaced critica
 });
 
 test('Stop records measured usage and queues one relief notice after compression', async t => {
-  const { transcript, evaluate, state, stop } = await fixture(t);
+  const { transcript, evaluate, preferences, state, stop } = await fixture(t);
+  await preferences({ contextGuardMode: 'auto' });
   const high = [user(1), planner(2, 360000)];
   await transcript(...high);
   assert.equal((await evaluate()).level, 'critical');
@@ -174,7 +180,8 @@ test('Stop records measured usage and queues one relief notice after compression
 });
 
 test('checks a larger tail when no recent sample fits in 256 KiB and rejects unsafe paths', async t => {
-  const { transcript, evaluate, options, payload } = await fixture(t);
+  const { transcript, evaluate, preferences, options, payload } = await fixture(t);
+  await preferences({ contextGuardMode: 'auto' });
   await transcript(user(1), planner(2, 320000), { type: 'GENERIC', content: 'x'.repeat(300 * 1024) });
   assert.equal((await evaluate()).level, 'warn');
   assert.equal((await evaluate({ transcriptPath: join(options.dataDir, 'transcript.jsonl') })).emit, false);
@@ -192,7 +199,7 @@ test('localizes delivery in five languages, and hybrid sends AI handoff only at 
   const { transcript, evaluate, preferences, options } = await fixture(t);
   const versions = new Set();
   for (const language of ['zh-CN', 'en', 'zh-TW', 'ja', 'ko']) {
-    await preferences({ contextGuardDelivery: 'hybrid', language });
+    await preferences({ contextGuardMode: 'auto', contextGuardDelivery: 'hybrid', language });
     await rm(join(options.dataDir, stateName), { force: true });
     await transcript(user(1), planner(2, 300000));
     const warn = await evaluate();
@@ -204,7 +211,7 @@ test('localizes delivery in five languages, and hybrid sends AI handoff only at 
     assert.ok(critical.userMarkdown && critical.systemMessage);
   }
   assert.equal(versions.size, 5);
-  await preferences({ contextGuardDelivery: 'ai' });
+  await preferences({ contextGuardMode: 'auto', contextGuardDelivery: 'ai' });
   await rm(join(options.dataDir, stateName));
   const ai = await evaluate();
   assert.equal(ai.userMarkdown, '');
@@ -217,7 +224,7 @@ test('localizes delivery in five languages, and hybrid sends AI handoff only at 
 
 test('serializes simultaneous hooks and keeps 50 state entries without touching preferences', async t => {
   const { transcript, evaluate, preferences, options, state } = await fixture(t);
-  await preferences({ language: 'en' });
+  await preferences({ contextGuardMode: 'auto', language: 'en' });
   const original = await readFile(join(options.dataDir, 'preferences.json'), 'utf8');
   await writeJson(join(options.dataDir, stateName), { conversations: Object.fromEntries(
     Array.from({ length: 50 }, (_, i) => [`Other_${i}`, { updatedAt: i }]),
@@ -254,14 +261,15 @@ function runEntry(event, base, payload, { keepOpen = false } = {}) {
   return once(child, 'close').then(([code]) => ({ code, stdout, stderr }));
 }
 
-test('registered entries accept documented JSON, fail open for bad or stalled stdin, and Stop stays silent', { timeout: 7000 }, async t => {
-  const { base, payload, transcript } = await fixture(t);
+test('registered entries accept documented JSON, omit metadata to prevent host panic, fail open for bad or stalled stdin, and Stop stays silent', { timeout: 7000 }, async t => {
+  const { base, payload, preferences, transcript } = await fixture(t);
+  await preferences({ contextGuardMode: 'auto' });
   await transcript(user(1), planner(2, 300000));
   const pre = await runEntry('PreInvocation', base, JSON.stringify(payload));
   assert.equal(pre.code, 0, pre.stderr);
   const systemMessage = JSON.parse(pre.stdout).injectSteps[0].systemMessage;
-  assert.equal(systemMessage.systemMessage, '');
-  assert.match(systemMessage.metadata.user_markdown, /sidecar:\/\//);
+  assert.equal(systemMessage.metadata, undefined);
+  assert.match(systemMessage.systemMessage, /sidecar:\/\//);
   const stop = await runEntry('Stop', base, JSON.stringify(payload));
   assert.equal(stop.code, 0, stop.stderr);
   assert.deepEqual(JSON.parse(stop.stdout), {});
@@ -277,7 +285,8 @@ test('registered entries accept documented JSON, fail open for bad or stalled st
 });
 
 test('concurrent hook processes emit a single reminder and recover a dead-owner lock', async t => {
-  const { base, payload, options, transcript, state, evaluate } = await fixture(t);
+  const { base, payload, preferences, options, transcript, state, evaluate } = await fixture(t);
+  await preferences({ contextGuardMode: 'auto' });
   const departed = spawn(process.execPath, ['-e', '']);
   await once(departed, 'exit');
   const lockPath = join(options.dataDir, `${stateName}.lock`);
@@ -288,9 +297,9 @@ test('concurrent hook processes emit a single reminder and recover a dead-owner 
   for (const entry of output) assert.equal(entry.code, 0, entry.stderr);
   assert.equal(output.filter(entry => JSON.parse(entry.stdout).injectSteps).length, 1);
   assert.equal((await state()).conversations[session].lastTokens, 320000);
-  assert.deepEqual(await readdir(options.dataDir), [stateName]);
+  assert.deepEqual(await readdir(options.dataDir), [stateName, 'preferences.json']);
   await mkdir(lockPath);
   await transcript(user(1), planner(2, 320000), planner(3, 360000));
   assert.equal((await evaluate()).level, 'critical');
-  assert.deepEqual(await readdir(options.dataDir), [stateName]);
+  assert.deepEqual(await readdir(options.dataDir), [stateName, 'preferences.json']);
 });

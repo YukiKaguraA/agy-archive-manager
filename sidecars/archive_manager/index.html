@@ -1787,9 +1787,9 @@
             <div class="stats-grid">
               <label class="settings-row"><span class="settings-row-label" data-i18n="ctxGuardMode">运行模式</span>
                 <select id="ctxGuardModeSelect" class="ctrl-select settings-select-wide">
+                  <option value="off" data-i18n="ctxGuardOff">不提醒</option>
                   <option value="auto" data-i18n="ctxGuardAuto">自动避让同类插件</option>
                   <option value="on" data-i18n="ctxGuardOn">始终开启</option>
-                  <option value="off" data-i18n="ctxGuardOff">关闭</option>
                 </select>
               </label>
               <label class="settings-row"><span class="settings-row-label" data-i18n="ctxGuardDelivery">提醒方式</span>
@@ -2236,7 +2236,7 @@
         ctxGuardMode: "运行模式",
         ctxGuardAuto: "自动避让同类插件",
         ctxGuardOn: "始终开启",
-        ctxGuardOff: "关闭",
+        ctxGuardOff: "不提醒",
         ctxGuardDelivery: "提醒方式",
         ctxGuardBanner: "仅提示条",
         ctxGuardHybrid: "提示条和高水位 AI 提醒",
@@ -2249,7 +2249,7 @@
         ctxGuardStateActive: "生效中",
         ctxGuardStateYielded: "已自动避让",
         ctxGuardStateYieldedWith: (name) => `已自动避让（检测到 ${name}）`,
-        ctxGuardStateDisabled: "已关闭",
+        ctxGuardStateDisabled: "不提醒",
         ctxGuardInvalid: "预警比例须为 50–95 的整数，紧急比例须为 60–98 的整数且高于预警比例。",
         aiHistoryHeading: "AI 历史检索（MCP 工具注入）",
         aiHistoryStateOn: (count) => `已启用 · ${count} 个只读工具`,
@@ -2508,7 +2508,7 @@
         ctxGuardMode: "Mode",
         ctxGuardAuto: "Automatic (detect similar plugins)",
         ctxGuardOn: "Always on",
-        ctxGuardOff: "Off",
+        ctxGuardOff: "Do not remind",
         ctxGuardDelivery: "Delivery",
         ctxGuardBanner: "Banner only",
         ctxGuardHybrid: "Banner and AI reminder at the critical threshold",
@@ -2521,7 +2521,7 @@
         ctxGuardStateActive: "Active",
         ctxGuardStateYielded: "Yielded to another context guard",
         ctxGuardStateYieldedWith: (name) => `Yielded to ${name}`,
-        ctxGuardStateDisabled: "Disabled",
+        ctxGuardStateDisabled: "No reminders",
         aiHistoryHeading: "AI history search (MCP tools)",
         aiHistoryStateOn: (count) => `Enabled · ${count} read-only tools`,
         aiHistoryStateOff: "Disabled · No tools (v2.4.3 behavior)",
@@ -2780,7 +2780,7 @@
         ctxGuardMode: "執行模式",
         ctxGuardAuto: "自動避讓同類外掛",
         ctxGuardOn: "一律開啟",
-        ctxGuardOff: "關閉",
+        ctxGuardOff: "不提醒",
         ctxGuardDelivery: "提醒方式",
         ctxGuardBanner: "只顯示橫幅",
         ctxGuardHybrid: "橫幅與高水位 AI 提醒",
@@ -2793,7 +2793,7 @@
         ctxGuardStateActive: "生效中",
         ctxGuardStateYielded: "已自動避讓",
         ctxGuardStateYieldedWith: (name) => `已自動避讓（偵測到 ${name}）`,
-        ctxGuardStateDisabled: "已關閉",
+        ctxGuardStateDisabled: "不提醒",
         aiHistoryHeading: "AI 歷史搜尋（MCP 工具注入）",
         aiHistoryStateOn: (count) => `已啟用 · ${count} 個唯讀工具`,
         aiHistoryStateOff: "已關閉 · 零工具注入（v2.4.3 狀態）",
@@ -3052,7 +3052,7 @@
         ctxGuardMode: "動作モード",
         ctxGuardAuto: "自動（同種のプラグインを検出）",
         ctxGuardOn: "常に有効",
-        ctxGuardOff: "無効",
+        ctxGuardOff: "通知しない",
         ctxGuardDelivery: "通知方法",
         ctxGuardBanner: "バナーのみ",
         ctxGuardHybrid: "バナーと危険しきい値でのAI通知",
@@ -3065,7 +3065,7 @@
         ctxGuardStateActive: "有効",
         ctxGuardStateYielded: "他のコンテキストガードを優先",
         ctxGuardStateYieldedWith: (name) => `${name} を優先`,
-        ctxGuardStateDisabled: "無効",
+        ctxGuardStateDisabled: "通知なし",
         aiHistoryHeading: "AI 履歴検索（MCP ツール）",
         aiHistoryStateOn: (count) => `有効 · 読み取り専用ツール ${count} 件`,
         aiHistoryStateOff: "無効 · ツールなし（v2.4.3 の動作）",
@@ -3325,7 +3325,7 @@
         ctxGuardMode: "실행 모드",
         ctxGuardAuto: "자동 (유사 플러그인 감지)",
         ctxGuardOn: "항상 사용",
-        ctxGuardOff: "끄기",
+        ctxGuardOff: "알리지 않음",
         ctxGuardDelivery: "알림 방식",
         ctxGuardBanner: "배너만",
         ctxGuardHybrid: "배너와 긴급 임계값에서 AI 알림",
@@ -3338,7 +3338,7 @@
         ctxGuardStateActive: "활성",
         ctxGuardStateYielded: "다른 컨텍스트 가드 우선",
         ctxGuardStateYieldedWith: (name) => `${name} 우선`,
-        ctxGuardStateDisabled: "비활성",
+        ctxGuardStateDisabled: "알림 없음",
         aiHistoryHeading: "AI 대화 기록 검색(MCP 도구)",
         aiHistoryStateOn: (count) => `사용 중 · 읽기 전용 도구 ${count}개`,
         aiHistoryStateOff: "꺼짐 · 도구 없음(v2.4.3 동작)",
@@ -4097,7 +4097,7 @@
       aiHistoryIncludeArchived: 'aiHistoryArchivedToggle',
     };
     const CONTEXT_GUARD_FIELDS = {
-      contextGuardMode: ['ctxGuardModeSelect', 'auto'],
+      contextGuardMode: ['ctxGuardModeSelect', 'off'],
       contextGuardDelivery: ['ctxGuardDeliverySelect', 'banner'],
       contextGuardWarnPct: ['ctxGuardWarnInput', 75],
       contextGuardCriticalPct: ['ctxGuardCriticalInput', 90],

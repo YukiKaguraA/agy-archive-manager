@@ -371,7 +371,7 @@ export function createPluginUpdater({
   function validatePackagedMcp(rootDir, version) {
     if (compareSemver(version, '2.4.4-rc1') < 0) return;
     const config = readJsonSafe(join(rootDir, 'mcp_config.json'));
-    const server = config?.mcpServers?.['archive-manager-history'];
+    const server = config?.mcpServers?.history ?? config?.mcpServers?.['archive-manager-history'];
     const moduleDir = join(rootDir, 'sidecars', 'archive_manager');
     if (server?.command !== 'node' || !Array.isArray(server.args) ||
         server.args[0] !== '${PLUGIN_ROOT}/sidecars/archive_manager/history-mcp.mjs' ||

@@ -162,7 +162,7 @@ function makeArchiveUpdater({
   }
   const mcpBundle = {
     'mcp_config.json': JSON.stringify({ mcpServers: {
-      'archive-manager-history': { command: 'node', args: ['${PLUGIN_ROOT}/sidecars/archive_manager/history-mcp.mjs'] },
+      history: { command: 'node', args: ['${PLUGIN_ROOT}/sidecars/archive_manager/history-mcp.mjs'] },
     } }),
     'sidecars/archive_manager/history-mcp.mjs': 'export const mcp = true;\n',
     'sidecars/archive_manager/history-query.mjs': 'export const query = true;\n',
@@ -207,7 +207,7 @@ test('archive update channel installs hooks, prunes obsolete files, and triggers
   assert.equal(readFileSync(join(pluginRoot, 'hooks', 'hook-pre-invocation.mjs'), 'utf8'), 'export const pre = true;\n');
   assert.equal(readFileSync(join(pluginRoot, 'hooks', 'hook-stop.mjs'), 'utf8'), 'export const stop = true;\n');
   assert.equal(readFileSync(join(pluginRoot, 'sidecars', 'archive_manager', 'history-mcp.mjs'), 'utf8'), 'export const mcp = true;\n');
-  assert.equal(JSON.parse(readFileSync(join(pluginRoot, 'mcp_config.json'), 'utf8')).mcpServers['archive-manager-history'].command, 'node');
+  assert.equal(JSON.parse(readFileSync(join(pluginRoot, 'mcp_config.json'), 'utf8')).mcpServers.history.command, 'node');
 });
 
 test('archive update with a missing registered hook preserves the installed plugin', async () => {

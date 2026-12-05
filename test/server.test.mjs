@@ -282,14 +282,16 @@ test('transfer rejects child and pending Trash entries and retains the original 
 test('preferences validate context thresholds together and do not write on invalid updates', async () => {
   const defaults = await call('preferences', {});
   assert.equal(defaults.defaultNewSessionModel, '__current__');
+  assert.equal(defaults.contextGuardMode, 'off');
+  assert.equal(defaults.contextGuardStatus.effectiveState, 'disabled');
   assert.equal(defaults.contextGuardWarnPct, 75);
   assert.equal(defaults.contextGuardCriticalPct, 90);
   assert.equal(defaults.contextGuardComfortCap, 400000);
   const saved = await call('preferences', {
-    contextGuardMode: 'off', contextGuardDelivery: 'hybrid', contextGuardWarnPct: 80,
+    contextGuardMode: 'on', contextGuardDelivery: 'hybrid', contextGuardWarnPct: 80,
     contextGuardCriticalPct: 94, contextGuardComfortCap: 512000, defaultNewSessionModel: 'gemini-test',
   });
-  assert.equal(saved.contextGuardStatus.effectiveState, 'disabled');
+  assert.equal(saved.contextGuardStatus.effectiveState, 'active');
   assert.equal(saved.defaultNewSessionModel, 'gemini-test');
   const disk = readFileSync(preferencesFile, 'utf8');
   await assert.rejects(call('preferences', { contextGuardWarnPct: 95 }));
@@ -1523,7 +1525,7 @@ test('saving the panel setting withdraws the running MCP tools without restartin
     assert.equal((await send('tools/list', {}, 2)).result.tools.length, 4);
     await call('preferences', { aiHistoryMcpEnabled: false });
     assert.deepEqual((await send('tools/list', {}, 3)).result.tools, []);
-    assert.equal((await send('tools/call', { name: 'archive_search_history', arguments: {} }, 4)).result.isError, true);
+    assert.equal((await send('tools/call', { name: 'search', arguments: {} }, 4)).result.isError, true);
     if (!notifications.includes('notifications/tools/list_changed')) {
       await readUntil(message => message.method === 'notifications/tools/list_changed');
     }

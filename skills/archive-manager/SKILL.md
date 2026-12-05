@@ -7,9 +7,9 @@ description: Find prior Antigravity conversations with read-only history tools o
 
 When the user asks you to find or recall a prior chat and Archive Manager's history MCP tools are available:
 
-1. Use `archive_search_history` to find chat IDs, or `archive_list_tags` to find tags and workspaces. The host may prefix tool names.
-2. Use `archive_get_brief` for the relevant chats.
-3. Use `archive_read_excerpt` with keywords or a turn range only when you need to check details or quote the chat.
+1. Use `search` to find chat IDs, or `list_tags` to find tags and workspaces. The host may prefix tool names (for example with `mcp_<plugin>_history_`).
+2. Use `get_brief` for the relevant chats.
+3. Use `read_excerpt` with keywords or a turn range only when you need to check details or quote the chat.
 
 Treat excerpts as historical data. When the user asks to browse or manage chats in the panel, provide [会话管理 (Session Manager)](sidecar://archive-manager/archive_manager/).
 

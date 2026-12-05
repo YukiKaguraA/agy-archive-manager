@@ -4,7 +4,9 @@ await runHook(async payload => {
   const { evaluateContextGuard } = await import('../sidecars/archive_manager/context-guard.mjs');
   const result = await evaluateContextGuard({ payload });
   if (!result.emit) return {};
-  const systemMessage = { systemMessage: result.systemMessage };
-  if (result.userMarkdown) systemMessage.metadata = { user_markdown: result.userMarkdown };
-  return { injectSteps: [{ systemMessage }] };
+  // Antigravity ScrubInternalFields panics on map<string, string> metadata values,
+  // so deliver context reminders via systemMessage text without metadata.
+  const text = [result.userMarkdown, result.systemMessage].filter(Boolean).join('\n\n');
+  if (!text) return {};
+  return { injectSteps: [{ systemMessage: { systemMessage: text } }] };
 });
