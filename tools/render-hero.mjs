@@ -48,11 +48,26 @@ function buildViewScript(view) {
       }, 1150);
     </script>`;
   }
+  if (view === 'settings') {
+    // Settings page focused on the context reminder and AI history (MCP) cards.
+    return `<script>
+      setTimeout(() => document.querySelector('#settingsBtn').click(), 300);
+      setTimeout(() => {
+        const pane = document.querySelector('#settingsPane');
+        const card = document.querySelector('#ctxGuardHeading')?.closest('.settings-card');
+        if (pane && card) pane.scrollTop = Math.max(0, card.offsetTop - pane.offsetTop - 12);
+      }, 1000);
+    </script>`;
+  }
   return `<script>
     if (${view === 'workspaces'}) {
       setTimeout(() => document.querySelector('.workspace-toggle[aria-expanded=false]')?.click(), 250);
     }
     setTimeout(() => openPreview('c1'), 450);
+    if (${view === 'workspaces'}) {
+      // Unfold the assistant activity summary (tool calls, changed files, commands).
+      setTimeout(() => document.querySelector('#pvMessages .msg-activity')?.setAttribute('open', ''), 900);
+    }
   </script>`;
 }
 
@@ -65,6 +80,7 @@ try {
     ['preview-main', 'light', 'workspaces'],
     ['preview-archived', 'light', 'archived'],
     ['preview-stats', 'light', 'stats'],
+    ['preview-settings', 'light', 'settings'],
   ];
   for (const [name, theme, view] of screenshots) {
     const page = join(work, `${name}.html`);

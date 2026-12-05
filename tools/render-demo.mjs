@@ -262,7 +262,9 @@ async function recordStoryboard({ browser, pagePath, scale, quality }) {
       frames.push({ label, durationMs, webp: Buffer.from(data, 'base64') });
     };
 
-    // Scene 1: Active workspaces view with c1 preview (1200ms)
+    // Scene 1: Active workspaces view with c1 preview and unfolded assistant activity (1200ms)
+    await client.eval(`document.querySelector('#pvMessages .msg-activity')?.setAttribute('open', '')`);
+    await delay(120);
     await snap('scene-1-active', 1200);
 
     // Scene 2: Combined search input typing "Side" -> "Sidecar" with highlights (1600ms)
@@ -310,9 +312,19 @@ async function recordStoryboard({ browser, pagePath, scale, quality }) {
     await delay(120);
     await snap('scene-4-stats-ledger', 2000);
 
-    // Switch back to Messages tab before Archive + Undo
+    // Switch back to Messages tab before Transfer + Archive
     await client.eval(`document.querySelector('#pvContentTabBtn').click()`);
     await client.waitFor(`document.querySelector('#pvStatsView').hidden === true`);
+
+    // Scene 4b: Transfer / continue dialog with an editable redacted handoff (1800ms)
+    await client.waitFor(`!document.querySelector('#pvTransferBtn').hidden && !document.querySelector('#pvTransferBtn').disabled`);
+    await client.eval(`document.querySelector('#pvTransferBtn').click()`);
+    await client.waitFor(`document.querySelector('#transferSessionDialog').open && document.querySelector('#transferPromptInput').value.length > 0`);
+    await delay(200);
+    await snap('scene-4b-transfer-dialog', 1800);
+    await client.eval(`document.querySelector('#transferSessionCancel').click()`);
+    await client.waitFor(`!document.querySelector('#transferSessionDialog').open`);
+    await delay(120);
 
     // Scene 5: Click Archive -> Undo toast -> click Undo (1800ms)
     await client.eval(`document.querySelector('#pvArchiveToggleBtn').click()`);
@@ -326,6 +338,7 @@ async function recordStoryboard({ browser, pagePath, scale, quality }) {
     await snap('scene-5-undo-restored', 850);
 
     // Scene 6: Tags page -> Settings + switch language to English (1800ms)
+    await client.eval(`document.querySelector('#toast')?.classList.remove('show')`);
     await client.eval(`document.querySelector('#tagsBtn').click()`);
     await client.waitFor(`!document.querySelector('#tagsPane').hidden && document.querySelectorAll('#tagsGrid > *').length > 0`);
     await delay(120);
@@ -333,12 +346,23 @@ async function recordStoryboard({ browser, pagePath, scale, quality }) {
 
     await client.eval(`document.querySelector('#settingsBtn').click()`);
     await client.waitFor(`!document.querySelector('#settingsPane').hidden && !document.querySelector('#languageSelect').disabled`);
+    // Bring the context reminder and AI history (MCP) cards into view.
+    await client.eval(`(() => {
+      const pane = document.querySelector('#settingsPane');
+      const card = document.querySelector('#ctxGuardHeading')?.closest('.settings-card');
+      if (pane && card) pane.scrollTop = Math.max(0, card.offsetTop - pane.offsetTop - 12);
+    })()`);
+    await client.waitFor(`!document.querySelector('#aiHistoryStateBadge').hidden`);
+    await delay(150);
+    await snap('scene-6-settings-mcp', 1500);
+
     await client.eval(`(() => {
       const sel = document.querySelector('#languageSelect');
       sel.value = 'en';
       sel.dispatchEvent(new Event('change', { bubbles: true }));
     })()`);
     await client.waitFor(`document.querySelector('#libraryBtn span')?.textContent === 'Library'`);
+    await client.eval(`document.querySelector('#toast')?.classList.remove('show')`);
     await delay(150);
     await snap('scene-6-settings-en', 1050);
 

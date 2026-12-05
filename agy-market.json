@@ -9,7 +9,8 @@
     "docs/screenshots/demo.webp",
     "docs/screenshots/preview-stats.png",
     "docs/screenshots/preview-main.png",
-    "docs/screenshots/preview-archived.png"
+    "docs/screenshots/preview-archived.png",
+    "docs/screenshots/preview-settings.png"
   ],
   "minAntigravityVersion": "2.35.0",
   "platforms": ["win32", "darwin", "linux"],

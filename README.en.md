@@ -8,7 +8,7 @@
 
 **Archive, search, preview, and export your Google Antigravity conversations**
 
-Workspace browsing · Full-text search · Preview without restoring · Trash · Tag management · Markdown export · Five interface languages
+Workspace browsing · Full-text search · Preview without restoring · Handoff & forking · Read-only AI history MCP · Trash · Batch Markdown export · Five interface languages
 
 🌐 [简体中文](./README.md) · **English** · [繁體中文](./README.zh-TW.md) · [日本語](./README.ja.md) · [한국어](./README.ko.md)
 
@@ -39,16 +39,16 @@ Workspace browsing · Full-text search · Preview without restoring · Trash · 
 
 ## ✨ Highlights
 
-- **Workspace browsing**. Library contains Active, Archived, Starred, All, Idle, and Trash. Active opens first and expands the most recently updated workspace. Load up to 50 sessions at a time per workspace.
-- **Combined search field**. Type your query and use the dropdown on its right to switch between Exact text and Keywords. Filter by last activity, host group, or tag, and see highlighted matches.
-- **Session statistics**. Cards show user turns, steps, file count, and storage size. The Statistics tab shows tool calls, file changes, and token counts when available.
-- **Trash**. Moving a session to Trash archives it. Restoring brings back its previous archive status. Trash keeps sessions for seven days by default. Set a retention period from 1 to 365 days in Settings. Shortening it shows the eligible count before scheduled or manually confirmed cleanup.
-- **Read without restoring**: Preview past conversations directly. Long replies collapse automatically, and you can switch between formatted and raw views.
-- **Changed your mind? Undo**: Archive or restore in batches, archive idle conversations by days inactive, and undo the result.
-- **Stay organized**. Pin 📌, star ★, keep notes, and rename sessions inline. The Tags page lets you create, filter by, rename, merge, and remove tags.
-- **One-click Markdown export**: Export conversations with their metadata, tags, and notes to `~/Documents/Antigravity-Exports`.
-- **Appearance and role names**. In Settings, choose Simplified Chinese, English, Traditional Chinese, Japanese, or Korean, and adjust the accent color, font size, and message card role names.
-- **Safe by default**: Running conversations cannot be deleted, SQLite is opened read-only, and local notes are saved atomically.
+- **Workspace browsing**: Library contains Active, Archived, Starred, All, Idle, and Trash. Active opens first and expands the most recently updated workspace, loading up to 50 sessions per page.
+- **Combined search field**: Switch between Exact text and Keywords from the dropdown on the right. Filter by last activity, host group, or tag, with highlighted matches.
+- **Read without restoring**: Preview past conversations directly, switch between formatted and raw views, and expand a collapsed activity summary beneath assistant replies to inspect tool calls, changed files, and redacted commands.
+- **New chats, handoff, and turn forking**: Start chats in any workspace, continue in a new chat with an editable redacted handoff, or right-click any message to fork from that turn; reuse the current model by default or choose from live official models.
+- **Read-only AI history search (MCP)**: Built-in zero-dependency local `history` stdio MCP server exposing four progressive tools (`list_tags`, `search`, `get_brief`, `read_excerpt`) with automatic redaction; disable it in one click from Settings to restore zero tool injection.
+- **Statistics and storage check**: Cards show turns, steps, files, and size; the Statistics tab shows tool calls, file changes, and token counts; Settings runs an on-demand read-only storage check with category usage, language-server memory, and a top-ten list.
+- **Trash and undo**: Moving a session to Trash archives it first and preserves its previous archive state on restore (7-day default retention, configurable 1–365 days). Batch archive/restore and idle cleanup support undo.
+- **Stay organized**: Pin 📌, star ★, keep notes, and rename inline. The Tags page supports creation, filtering, renaming, merging, removal, and per-tag batch export.
+- **Batch Markdown export & Obsidian support**: Export single chats, batch selections, or tags into a dedicated folder with `index.md`, with optional credential redaction and YAML frontmatter (both off by default).
+- **Appearance, optional reminders, and safety**: Five interface languages, accent/font/role-name customization, and context-limit reminders (off by default); running chats cannot be deleted, SQLite is opened read-only, and notes are saved atomically.
 
 ---
 
@@ -56,18 +56,18 @@ Workspace browsing · Full-text search · Preview without restoring · Trash · 
 
 ### 1. 🎬 Quick Tour
 
-Search highlights, `F3` match jump, Statistics, archive & undo, Tags, and live language switching:
+Workspaces and assistant activity summary, search highlights, `F3` match jump, Statistics, redacted handoff dialog, archive & undo, Tags, AI history MCP & reminder settings, and live language switching:
 
 <p align="center">
-  <img src="docs/screenshots/demo.webp" width="100%" alt="Animated walkthrough of search, preview, statistics, archive undo, and language switching" />
+  <img src="docs/screenshots/demo.webp" width="100%" alt="Animated walkthrough of search, F3 jump, statistics, redacted handoff dialog, archive undo, MCP and reminder settings, and language switching" />
 </p>
 
-### 2. Workspace list and conversation preview
+### 2. Workspace list, preview, and assistant activity summary
 
-In the Active view, the amber **Archive** button is always within reach. Replies taller than 450px collapse with a fade overlay and an **Expand / Collapse** toggle.
+Use `+ New` in the top bar or `↪ Transfer / Continue` in the preview toolbar. Long replies collapse automatically, and assistant messages include an expandable summary of tool calls, changed files, and redacted commands.
 
 <p align="center">
-  <img src="docs/screenshots/preview-main.png" width="100%" alt="Active sessions grouped by workspace with statistics on each card" />
+  <img src="docs/screenshots/preview-main.png" width="100%" alt="Active sessions grouped by workspace with card statistics and an expanded assistant activity summary" />
 </p>
 
 ### 3. Archived view and search highlighting
@@ -78,24 +78,38 @@ Search inside the Archived view to see highlighted matches, expand the Markdown 
   <img src="docs/screenshots/preview-archived.png" width="100%" alt="Archived view with search highlighting and Markdown preview" />
 </p>
 
-### 4. Feature cheat sheet
+### 4. Settings: Context-limit reminders & AI history search (MCP)
 
-Use the top navigation to switch between Library, Tags, and Settings.
+Context-limit reminders are off by default (`Do not remind`), and read-only AI history search can be toggled off in one click to restore zero tool injection.
+
+<p align="center">
+  <img src="docs/screenshots/preview-settings.png" width="100%" alt="Settings cards for Context-limit reminders and AI history search (MCP tools)" />
+</p>
+
+### 5. Feature cheat sheet
+
+Use the top navigation to switch between Library, Tags, and Settings, or click `+ New` on the right.
 
 | Task | Action | Where |
 | :--- | :--- | :--- |
 | Find an old conversation | Exact text or Keywords search, expandable workspaces, group / tag filters, and sorting | Top of the panel |
 | Filter by activity | Choose Today, This week, Last week, This month, Last month, This year, or Earlier. Weeks start on Monday | All time dropdown |
+| Create or continue in a new chat | Start a chat in any workspace, or generate an editable redacted handoff in the same/another workspace with model and inheritance options | Top bar `+ New`, preview toolbar `↪ Transfer / Continue` |
+| Fork from a message | Right-click any message and choose **Fork from this message**; the handoff stops at that turn and keeps the original chat by default | Messages context menu |
+| Inspect assistant activity | Expand the collapsed tool/file summary beneath an assistant reply to view tool calls, changed files, and redacted commands | Messages |
 | Archive / restore | Amber **Archive** / green **Restore**, with undo | Cards, preview toolbar |
-| Work in bulk | Select chats to archive or restore. Archived chats can also be moved to Trash | **Batch** button |
+| Work in bulk | Select chats to archive, restore, or batch-export Markdown; archived chats can also be moved to Trash | **Batch** button |
 | Restore or delete permanently | Select one or more conversations in Trash. Permanent deletion requires confirmation | Trash |
 | Clean up idle conversations | Archive conversations idle for 3 / 7 / 14 / 30 days | Idle view |
 | Read long conversations | Expand or collapse messages. Use `F3` and `Shift+F3` to move between search matches | Messages |
 | Copy a message or turn | Right-click a card and choose **Copy message text** or **Copy full turn**. Collapsed messages are copied in full | Messages |
 | View statistics | Inspect turns, tool calls, file changes, and token counts when available | Statistics |
-| Manage tags | Create, search, filter by, rename, merge, or remove tags. Add existing tags from **Tags & note** in the preview | Tags or preview |
+| Manage tags | Create, search, filter by, rename, merge, remove, or batch-export by tag. Add existing tags in the preview | Tags or preview |
+| Export / batch export | Save `.md` or export batches into a folder with `index.md`; optionally enable credential redaction and YAML frontmatter in Settings | Preview toolbar, Batch bar, Tags, Settings |
+| Let AI search history | Ask Antigravity directly to recall past chats via the local read-only `history` MCP server; toggle off anytime | Chat, Settings → AI history search |
+| Context-limit reminders | Off by default (`Do not remind`); switch to defer to competing guards or stay on, and tune thresholds/delivery | Settings → Context-limit reminders |
+| Check storage health | Run a read-only scan of main, Trash, subagent, and orphan sizes, language-server memory, and top-ten chats | Settings → Conversation storage check |
 | Customize role names | Set user and assistant labels for the cards and Markdown exports. Leave either field blank to use the current language's default | Settings → Message Card Role Names |
-| Export | Save as `.md`, reveal the file, or open the export folder | Preview toolbar or Settings |
 | Open the panel | Left-sidebar entry (CDP) / Plugins menu / chat prompt | Several places |
 
 Workspace order follows the host when available, with unassigned sessions last. In a preview, use `F3` or `Shift+F3` to cycle through search matches and open folded messages. Use **Logs** to open the raw log folder.
@@ -128,7 +142,17 @@ If you also use [**Usage & Speed Monitor**](https://github.com/yuhuan-dev/antigr
 
 ## 🚀 Quick Start
 
-### Option 1: Install with an AI assistant (Recommended)
+### Option 1: Install via AGY Market (Recommended)
+
+Search for `archive-manager` (**Session Manager**) in the [**AGY Market**](https://github.com/azwosile/agy-market) sidebar for one-click installation, or run:
+
+```bash
+npx --yes github:azwosile/agy-market add https://github.com/YukiKaguraA/agy-archive-manager
+```
+
+After installation, enable **Session Manager (`archive-manager`)** under **Customizations → Plugins**. You can also check and apply updates directly from the AGY Market sidebar.
+
+### Option 2: Install with an AI assistant
 
 If you use Antigravity Agent, Claude Code, Cursor, or another AI assistant, ask it to run:
 
@@ -145,7 +169,7 @@ node -e "import('node:sqlite').then(m => console.log(typeof m.DatabaseSync))"
 
 Then remind the user to enable **Session Manager (`archive-manager`)** under **Customizations → Plugins**.
 
-### Option 2: Install scripts
+### Option 3: Install scripts
 
 **Windows (PowerShell):**
 
@@ -165,6 +189,21 @@ chmod +x scripts/install.sh
 ```
 
 Run the same script again to update to the latest version in your clone. Then enable **Session Manager (`archive-manager`)** under **Customizations → Plugins**, open it from the side panel, or ask the agent to “Open Session Manager”.
+
+---
+
+## 🔒 Permissions & Security (Hooks & Local Stdio MCP)
+
+This plugin has **zero third-party npm runtime dependencies** (no `package.json`, pure built-in Node.js modules), defines no remote MCP endpoints, and never uploads conversation data. Here are the exact boundaries of each capability:
+
+| Component | Config / Entry | Default State | Access & Write Scope | Outbound Network | How to Disable |
+| :--- | :--- | :--- | :--- | :---: | :--- |
+| **Sidecar Panel** | `sidecars/archive_manager/sidecar.json`, `server.mjs` | Opens on demand when enabled | Calls local `ConversationService` only on explicit user actions; SQLite opened read-only; notes & preferences saved atomically in plugin data dir | Optional GitHub Release check only | Disable plugin |
+| **Lifecycle Hooks** | `hooks.json`, `hooks/hook-pre-invocation.mjs`, `hooks/hook-stop.mjs` | **Off (`off`)** | Reads only the tail of the current conversation transcript (rejecting symlinks & unsafe paths); writes only dedupe state (up to 50 entries) inside plugin data dir; never edits chats or workspace files | **None** | Keep or switch to **Do not remind** in Settings |
+| **Local Stdio MCP (`history`)** | `mcp_config.json`, `history-mcp.mjs`, `history-query.mjs` | On (4 read-only tools) | **Strictly read-only** over local visible chats; automatic credential redaction; hard-excludes Trash and subagents; closes SQLite immediately after each query | **None** | One-click toggle in Settings (empty `tools/list`, zero injection) |
+
+- **Lifecycle Hooks (`PreInvocation` / `Stop`)**: Ship disabled by default (`contextGuardMode: "off"`), exiting immediately with `{}`. `hooks/run-hook.mjs` bounds `stdin` to `1 MiB` and `1200ms` (`5s` host timeout) and always **fails open** with `{}` so it never blocks or interrupts a turn. File reads use `O_RDONLY | O_NOFOLLOW` to refuse symlinks, and state updates use recoverable directory locks and atomic writes.
+- **Local Stdio MCP (`history`)**: Runs strictly over local stdio with zero third-party packages and no remote endpoints. All four tools (`list_tags`, `search`, `get_brief`, `read_excerpt`) declare `readOnlyHint: true`, `destructiveHint: false`, and `openWorldHint: false`, with no write/archive/delete actions. All returned fields pass through credential redaction, Trash (including pending states) and subagents are hard-excluded, malformed preferences **fail closed**, and turning the master toggle off in Settings immediately returns an empty `tools/list`, notifies the host, rejects all `tools/call` requests, and instructs the agent via `SKILL.md` not to bypass via shell commands.
 
 ---
 
@@ -211,7 +250,28 @@ Archive operations use Antigravity's internal `ConversationService`, and search 
 <details>
 <summary><strong>Where are exports, tags, and notes stored?</strong></summary>
 
-Exports go to `~/Documents/Antigravity-Exports` by default. Choose a folder or enter an absolute path in Settings. The panel creates one file per export, and the panel can reveal them. The panel writes tags through the host service and reads them back to verify the update. Notes and legacy tag overrides are stored in the Sidecar data directory. Antigravity 2.35.2 can ignore a request to clear the last tag. The panel checks whether the change took effect and retains the local record if it did not.
+Exports go to `~/Documents/Antigravity-Exports` by default. Choose a folder or enter an absolute path in Settings, where you can also opt in to credential redaction and YAML frontmatter (Obsidian compatible; both off by default). Single exports create one file per export, while batch exports create a dedicated folder with `index.md`, and the panel can reveal them. Tags are written through the host service and read back to verify; notes and legacy tag overrides live in the Sidecar data directory. Antigravity 2.35.2 can ignore a request to clear the last tag, in which case the panel warns and retains the local record.
+
+</details>
+
+<details>
+<summary><strong>Why don't I see context-limit reminders? How do I enable them or coexist with another guard?</strong></summary>
+
+Starting in `v2.5.0`, context-limit reminders default to **Do not remind (`off`)** so they stay quiet unless requested. Open **Settings → Context-limit reminders** and switch Mode to **Auto-defer to competing guards (`auto`)** or **Always on (`on`)**:
+
+- **Auto-defer**: Reads enabled plugin configs locally and automatically yields if another competing context-guard hook is active, preventing duplicate notices.
+- **Thresholds & delivery**: Customize warning (`50%–95%`, default `75%`), critical (`60%–98%`, default `90%`), comfort cap (default `400,000` tokens, or choose model window limit), and delivery mode (Banner only / Banner + critical AI reminder / AI only).
+- Reminders read measured tokens from the current transcript tail via local hooks, deliver directly through `systemMessage` with a quick link to open Session Manager, and send a one-time relief notice after context compaction.
+
+</details>
+
+<details>
+<summary><strong>How does read-only AI history search work? How do I turn it off or refresh tools?</strong></summary>
+
+When enabled, simply ask Antigravity to find or recall a past conversation. The agent calls the local `history` MCP server progressively (`list_tags` → `search` → `get_brief` → `read_excerpt`, capped at 4,000 chars by default) so old threads do not flood your current context window.
+
+- **Turn off or narrow scope anytime**: Under **Settings → AI history search (MCP tools)**, disabling the master toggle immediately exposes an empty tool list (`[]`, zero tool injection), rejects all `tools/call` calls, and instructs the agent via `SKILL.md` not to fall back to shell scanning—restoring `v2.4.3` behavior. You can also exclude archived chats independently; Trash and subagent chats are always excluded.
+- **If the current chat still shows the old tool list**: Toggling sends `notifications/tools/list_changed` immediately, but an already-open conversation may keep a cached tool list—**start a new conversation** to pick up the change (or restart Antigravity once after a fresh install if the MCP server has not launched yet).
 
 </details>
 
@@ -236,6 +296,8 @@ Exports go to `~/Documents/Antigravity-Exports` by default. Choose a folder or e
 agy-archive-manager/
 ├── plugin.json                         # Plugin manifest and metadata
 ├── agy-market.json                     # AGY Market companion metadata
+├── hooks.json                          # Lifecycle hooks manifest (context reminders, off by default)
+├── mcp_config.json                     # Local read-only history Stdio MCP configuration
 ├── logo.svg                            # Plugin icon
 ├── README*.md                          # Documentation in five languages
 ├── CHANGELOG.md                        # Release notes
@@ -243,22 +305,37 @@ agy-archive-manager/
 ├── docs/
 │   ├── benchmark-v2.3.0.md             # v2.3.0 benchmark report
 │   └── screenshots/                    # Hero images, animated tour, and UI screenshots
+├── hooks/
+│   ├── run-hook.mjs                    # Bounded stdin reader and fail-open hook wrapper
+│   ├── hook-pre-invocation.mjs         # PreInvocation context-limit reminder entry
+│   └── hook-stop.mjs                   # Stop usage sampling and compaction relief entry
 ├── scripts/
 │   ├── install.ps1                     # Windows install / update script
 │   └── install.sh                      # macOS / Linux install / update script
 ├── skills/
 │   └── archive-manager/
-│       └── SKILL.md                    # Chat skill definition
+│       └── SKILL.md                    # Chat skill and progressive history-search instructions
 ├── sidecars/
 │   └── archive_manager/
 │       ├── sidecar.json                # Sidecar process and panel entry
 │       ├── server.mjs                  # Local HTTP + ConversationService backend
-│       ├── server-locale.mjs           # Backend messages and export labels
+│       ├── server-locale.mjs           # Five-locale backend messages and export labels
 │       ├── search.mjs                  # Search orchestration and cancellation
 │       ├── search-worker.mjs           # FTS5 / streamed full-text worker
+│       ├── conversation-stats.mjs      # Card-level stats (turns, files, size)
 │       ├── session-detail-stats.mjs    # Detail statistics and read-only Usage Monitor reader
+│       ├── session-handoff.mjs         # Redacted handoff brief and turn-fork builder
+│       ├── handoff-locale.mjs          # Five-locale handoff prompt templates
+│       ├── transcript-tail.mjs         # Bounded streamed transcript prefix/tail reader
+│       ├── markdown-export.mjs         # Markdown export, credential redaction, and frontmatter
+│       ├── models-service.mjs          # Live official model list and default resolution
+│       ├── context-guard.mjs           # Context-limit reminder and competing-guard deferral
+│       ├── history-query.mjs           # Strictly read-only progressive history query engine
+│       ├── history-mcp.mjs             # Zero-dependency local Stdio MCP server
+│       ├── storage-health.mjs          # On-demand read-only storage health check
+│       ├── plugin-updater.mjs          # Version checks and integrity-verified self-updater
 │       ├── sidebar_injector.mjs        # Optional left-sidebar entry (CDP)
-│       └── index.html                  # Two-pane management panel
+│       └── index.html                  # Single-file two-pane management panel
 ├── tools/
 │   ├── lib/
 │   │   └── panel-harness.mjs           # Shared browser & mock data harness

@@ -195,7 +195,17 @@ export function buildMockScript({ version }) {
         const heading = forked ? fork + ' · ' + forkTurnLabel : target === source.projectId ? same : cross;
         const details = forked
           ? messages.filter(message => message.stepIndex <= upToStepIndex).map(message => message.content).join('\\n\\n')
-          : source.title + '\\n' + source.id;
+          : locale === 'zh-CN'
+            ? ['## 交接简报（已脱敏）', '- 来源会话：' + source.title + '（' + source.id + '）',
+                '- 当前进度：已梳理 Sidecar 生命周期、只读索引与 ConversationService 调用规范',
+                '- 关键文件：sidecars/archive_manager/server.mjs、index.html',
+                '- 最近命令：node --test（全部通过）', '- 凭据：ANTIGRAVITY_TOKEN=[REDACTED]',
+                '- 下一步：补充只读历史检索与 README 安全说明'].join('\\n')
+            : ['## Handoff brief (redacted)', '- Source: ' + source.title + ' (' + source.id + ')',
+                '- Progress: Sidecar lifecycle, read-only index and ConversationService calls are documented',
+                '- Key files: sidecars/archive_manager/server.mjs, index.html',
+                '- Last command: node --test (all passed)', '- Credential: ANTIGRAVITY_TOKEN=[REDACTED]',
+                '- Next: add read-only history search and README security notes'].join('\\n');
         return {
           ok: true, sourceId: source.id, sourceTitle: source.title, sourceProjectId: source.projectId,
           sourceProjectName: source.projectLabel, sameWorkspaceDefault: true,
