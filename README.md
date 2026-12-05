@@ -168,12 +168,11 @@ chmod +x scripts/install.sh
 
 ---
 
-## 🆕 v2.4.3
+## 🆕 v2.5.0
 
-- Markdown 导出新增可选凭据脱敏与 YAML Frontmatter（适配 Obsidian），默认保持关闭与旧版一致。
-- 会话库批量栏与标签页支持批量导出 Markdown，每批生成独立目录与 `index.md` 索引。
-- 预览页消息右键菜单支持「从此处分叉」，交接简报截止于所选节点并默认保留原主线会话。
-- 助手消息下方新增默认折叠的活动摘要条，展开可查看工具调用、文件变更与脱敏后的命令摘要。
+- 内置只读 `history` MCP 服务器，提供 `list_tags`、`search`、`get_brief`、`read_excerpt` 四个渐进式检索工具，让 AI 按需查历史并自动脱敏（始终排除回收站与子代理会话）。
+- 设置页新增 AI 历史检索开关，可一键关闭以还原零工具注入状态（MCP 返回空工具列表并通知宿主刷新），也可单独控制是否包含已归档会话。
+- 上下文超比例换窗提醒新增并默认设为“不提醒”（`off`），同时修复 `PreInvocation` 钩子输出 `systemMessage.metadata` 导致宿主异常的问题。
 
 [查看完整更新日志](./CHANGELOG.md)
 

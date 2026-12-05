@@ -168,12 +168,11 @@ Run the same script again to update to the latest version in your clone. Then en
 
 ---
 
-## 🆕 What's New in v2.4.3
+## 🆕 What's New in v2.5.0
 
-- Markdown exports now support optional credential redaction and YAML frontmatter (Obsidian-ready), both off by default.
-- Batch-export selected conversations or an entire tag into a dedicated folder with an `index.md` index.
-- Fork a new chat from any message via the preview context menu; the handoff stops at that turn and keeps the original chat by default.
-- Expand a collapsed activity summary beneath assistant messages to inspect tool calls, changed files, and redacted command summaries.
+- Added a built-in read-only `history` MCP server with four progressive tools (`list_tags`, `search`, `get_brief`, `read_excerpt`) so agents can search prior chats with automatic redaction (Trash and subagent chats are always excluded).
+- Added Settings controls to disable AI history search completely (exposing an empty tool list with zero tool injection and notifying the host) or exclude archived chats.
+- Context-limit reminders now include and default to "Do not remind" (`off`), and the `PreInvocation` hook delivers reminders directly through `systemMessage` without `metadata` to avoid host deserialization panics.
 
 [See the full changelog](./CHANGELOG.md)
 

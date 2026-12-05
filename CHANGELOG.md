@@ -6,16 +6,24 @@ All notable changes to **Session Manager (`archive-manager`)** are documented he
 
 ## [Unreleased]
 
-## [2.4.4-rc1] - 2026-12-06（预发布 / Pre-release）
+## [2.5.0] - 2026-12-06
 
 ### 新增 / Added
 
-- AI 可通过 `history` MCP 服务器的四个简化只读工具（`list_tags`、`search`、`get_brief`、`read_excerpt`）查找会话、查看简报和按需读取摘录。结果自动脱敏，回收站和子代理会话始终排除。
-- 设置页可关闭 AI 历史检索，或单独排除已归档会话。主开关关闭时，MCP 返回空工具列表并通知宿主刷新。
-- 上下文超比例换窗提醒运行模式新增并默认设为“不提醒”（`off`），同时修复 `PreInvocation` 钩子输出 `systemMessage.metadata` 导致宿主反序列化异常的问题。
-- Four simplified read-only tools under the `history` MCP server (`list_tags`, `search`, `get_brief`, `read_excerpt`) let agents find chats, read briefs, and request excerpts. Results are redacted, and Trash and subagent chats are always excluded.
-- Settings can disable AI history search or exclude archived chats. Disabling search exposes an empty tool list and notifies the host.
-- Context-limit reminders now default to "Do not remind" (`off`), and the `PreInvocation` hook omits `systemMessage.metadata` to avoid host deserialization panics.
+- AI 可通过只读 `history` MCP 服务器的四个渐进式工具（`list_tags`、`search`、`get_brief`、`read_excerpt`）查找会话、查看简报并按需读取摘录。结果自动脱敏，回收站和子代理会话始终排除。
+- 设置页新增 AI 历史检索开关，可一键关闭以还原零工具注入状态（MCP 返回空工具列表并通知宿主刷新），也可单独控制是否包含已归档会话。
+- Added a read-only `history` MCP server with four progressive tools (`list_tags`, `search`, `get_brief`, `read_excerpt`) so agents can search chats, inspect briefs, and read bounded excerpts. Results are redacted, and Trash and subagent chats are always excluded.
+- Added Settings controls for AI history search to disable tool injection completely (exposing an empty tool list and notifying the host) or exclude archived chats.
+
+### 变更 / Changed
+
+- 上下文超比例换窗提醒运行模式新增并默认设为“不提醒”（`off`），需要时可在设置页按需启用。
+- Context-limit reminders now include and default to "Do not remind" (`off`), and can be enabled on demand in Settings.
+
+### 修复 / Fixed
+
+- 修复 `PreInvocation` 钩子输出 `systemMessage.metadata` 触发宿主反序列化异常的问题，改为直接通过 `systemMessage` 文本传递提醒。
+- Fixed a host deserialization panic triggered by `systemMessage.metadata` in the `PreInvocation` hook by omitting `metadata` and delivering reminders directly through `systemMessage`.
 
 ## [2.4.3] - 2026-12-04
 
@@ -193,7 +201,8 @@ All notable changes to **Session Manager (`archive-manager`)** are documented he
 - 首个公开版本：五大视图浏览、全文检索、免恢复预览、原地归档与恢复、置顶 / 星标 / 重命名 / 删除、标签与备注、Markdown 导出，以及可选的左侧栏快捷入口。
 - First public release: five-tab browsing, full-text search, preview without restoring, in-place archive and restore, pin / star / rename / delete, tags and notes, Markdown export, and an optional left-sidebar quick entry.
 
-[Unreleased]: https://github.com/YukiKaguraA/agy-archive-manager/compare/v2.4.3...HEAD
+[Unreleased]: https://github.com/YukiKaguraA/agy-archive-manager/compare/v2.5.0...HEAD
+[2.5.0]: https://github.com/YukiKaguraA/agy-archive-manager/compare/v2.4.3...v2.5.0
 [2.4.3]: https://github.com/YukiKaguraA/agy-archive-manager/compare/v2.4.2...v2.4.3
 [2.4.2]: https://github.com/YukiKaguraA/agy-archive-manager/compare/v2.4.1...v2.4.2
 [2.4.1]: https://github.com/YukiKaguraA/agy-archive-manager/compare/v2.4.0...v2.4.1
