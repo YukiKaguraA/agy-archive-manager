@@ -131,7 +131,9 @@ test('git update channel enforces dev-repo isolation, clean tree, main branch, a
   assert.equal(restarted, 1);
 });
 
-function makeArchiveUpdater({ omitHookFile = false, brokenImport = false, omitHooks = false, version = '2.5.0' } = {}) {
+function makeArchiveUpdater({
+  omitHookFile = false, brokenImport = false, omitHooks = false, omitMcp = [], version = '2.5.0',
+} = {}) {
   const { base, pluginRoot, dataDir } = makeSandbox('2.3.4');
   writeFileSync(join(pluginRoot, 'legacy-obsolete.txt'), 'remove me');
 
@@ -157,6 +159,16 @@ function makeArchiveUpdater({ omitHookFile = false, brokenImport = false, omitHo
     writeFileSync(join(pkgDir, 'hooks', 'run-hook.mjs'), 'export const runHook = true;\n');
     writeFileSync(join(pkgDir, 'sidecars', 'archive_manager', 'context-guard.mjs'), 'export const guard = true;\n');
     writeFileSync(join(pkgDir, 'sidecars', 'archive_manager', 'transcript-tail.mjs'), 'export const tail = true;\n');
+  }
+  const mcpBundle = {
+    'mcp_config.json': JSON.stringify({ mcpServers: {
+      'archive-manager-history': { command: 'node', args: ['${PLUGIN_ROOT}/sidecars/archive_manager/history-mcp.mjs'] },
+    } }),
+    'sidecars/archive_manager/history-mcp.mjs': 'export const mcp = true;\n',
+    'sidecars/archive_manager/history-query.mjs': 'export const query = true;\n',
+  };
+  for (const [file, contents] of Object.entries(mcpBundle)) {
+    if (!omitMcp.includes(file)) writeFileSync(join(pkgDir, file), contents);
   }
   writeFileSync(join(pkgDir, 'README.md'), Array.from({ length: 80 }, (_, i) => `Release note line ${i}: ${Math.sin(i).toFixed(8)}`).join('\n'));
   const tarFile = join(base, 'archive-manager.tar.gz');
@@ -194,6 +206,8 @@ test('archive update channel installs hooks, prunes obsolete files, and triggers
   assert.deepEqual(JSON.parse(readFileSync(join(pluginRoot, 'hooks.json'), 'utf8')), hookManifest);
   assert.equal(readFileSync(join(pluginRoot, 'hooks', 'hook-pre-invocation.mjs'), 'utf8'), 'export const pre = true;\n');
   assert.equal(readFileSync(join(pluginRoot, 'hooks', 'hook-stop.mjs'), 'utf8'), 'export const stop = true;\n');
+  assert.equal(readFileSync(join(pluginRoot, 'sidecars', 'archive_manager', 'history-mcp.mjs'), 'utf8'), 'export const mcp = true;\n');
+  assert.equal(JSON.parse(readFileSync(join(pluginRoot, 'mcp_config.json'), 'utf8')).mcpServers['archive-manager-history'].command, 'node');
 });
 
 test('archive update with a missing registered hook preserves the installed plugin', async () => {
@@ -228,4 +242,22 @@ test('upgrades from 2.4.2-rc1 onward reject an archive that omits the entire hoo
   const legacyResult = await legacy.updater.applyUpdate();
   assert.equal(legacyResult.ok, true, legacyResult.message);
   assert.equal(legacyResult.currentVersion, '2.4.1');
+});
+
+test('MCP assets are required only from 2.4.4-rc1 onward and omissions preserve the installed plugin', async () => {
+  const files = ['mcp_config.json', 'sidecars/archive_manager/history-mcp.mjs', 'sidecars/archive_manager/history-query.mjs'];
+  for (const [version, file] of [['2.4.4-rc1', files[0]], ['2.4.4', files[1]], ['2.5.0', files[2]]]) {
+    const { pluginRoot, updater, restartCount } = makeArchiveUpdater({ version, omitMcp: [file] });
+    const result = await updater.applyUpdate();
+    assert.equal(result.ok, false, file);
+    assert.equal(result.currentVersion, '2.3.4');
+    assert.equal(restartCount(), 0);
+    assert.equal(existsSync(join(pluginRoot, 'legacy-obsolete.txt')), true);
+  }
+  for (const version of ['2.4.2', '2.4.3']) {
+    const { updater } = makeArchiveUpdater({ version, omitMcp: files });
+    const result = await updater.applyUpdate();
+    assert.equal(result.ok, true, result.message);
+    assert.equal(result.currentVersion, version);
+  }
 });

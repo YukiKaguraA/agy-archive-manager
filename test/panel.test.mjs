@@ -1060,6 +1060,89 @@ test('export option checkboxes immediately save their own preference and roll ba
   ]);
 });
 
+test('AI history settings display the tool status and preserve the archived option when switched off', async () => {
+  const requests = [];
+  let enabled = true;
+  let includeArchived = false;
+  const { element, run } = createPanel((path, body) => {
+    if (path !== '/api/preferences') return { items: [] };
+    requests.push(body);
+    enabled = body.aiHistoryMcpEnabled ?? enabled;
+    includeArchived = body.aiHistoryIncludeArchived ?? includeArchived;
+    return {
+      aiHistoryMcpEnabled: enabled, aiHistoryIncludeArchived: includeArchived,
+      aiHistoryStatus: { enabled, includeArchived, toolCount: enabled ? 4 : 0 },
+    };
+  }, 'en');
+  assert.match(html, /id="aiHistoryCard"[^>]+aria-labelledby="aiHistoryHeading"/);
+  assert.match(html, /id="aiHistoryStateBadge"[^>]+role="status"/);
+  assert.match(html, /id="aiHistoryStatus"[^>]+role="status"/);
+  assert.match(html, /id="ctxGuardForm"[\s\S]*?id="aiHistoryCard"[\s\S]*?id="exportDirHeading"/);
+  await run('initializePanel()');
+  const mcp = element('aiHistoryMcpToggle');
+  const archive = element('aiHistoryArchivedToggle');
+  const badge = element('aiHistoryStateBadge');
+  assert.equal(mcp.checked, true);
+  assert.equal(archive.checked, false);
+  assert.equal(archive.disabled, false);
+  assert.match(badge.textContent, /4 read-only tools/i);
+  assert.match(run("t('aiHistoryHint')"), /new conversation/i);
+
+  mcp.checked = false;
+  await mcp.handlers.change();
+  assert.equal(mcp.checked, false);
+  assert.equal(archive.checked, false);
+  assert.equal(archive.disabled, true);
+  assert.match(badge.textContent, /no tools.*v2\.4\.3/i);
+  assert.match(element('aiHistoryStatus').textContent, /new conversation/i);
+
+  await archive.handlers.change();
+  mcp.checked = true;
+  await mcp.handlers.change();
+  assert.equal(archive.disabled, false);
+  assert.equal(archive.checked, false);
+  assert.match(badge.textContent, /4 read-only tools/i);
+
+  archive.checked = true;
+  await archive.handlers.change();
+  assert.equal(archive.checked, true);
+  assert.deepEqual(requests, [
+    { locale: 'en' },
+    { aiHistoryMcpEnabled: false, locale: 'en' },
+    { aiHistoryMcpEnabled: true, locale: 'en' },
+    { aiHistoryIncludeArchived: true, locale: 'en' },
+  ]);
+});
+
+test('AI history settings restore the saved switches and tool status after a failed write', async () => {
+  const pending = deferred();
+  const { element, run } = createPanel(() => pending.promise, 'en');
+  run("updatePreferences({ aiHistoryMcpEnabled: true, aiHistoryIncludeArchived: true, aiHistoryStatus: { enabled: true, includeArchived: true, toolCount: 4 } });");
+  const mcp = element('aiHistoryMcpToggle');
+  const archive = element('aiHistoryArchivedToggle');
+  const badge = element('aiHistoryStateBadge');
+  mcp.checked = false;
+  const saving = mcp.handlers.change();
+  assert.equal(mcp.checked, false);
+  assert.equal(mcp.disabled, true);
+  assert.equal(archive.disabled, true);
+  assert.match(badge.textContent, /4 read-only tools/i);
+
+  pending.resolve({ error: 'Could not save' });
+  await saving;
+  assert.equal(mcp.checked, true);
+  assert.equal(mcp.disabled, false);
+  assert.equal(archive.checked, true);
+  assert.equal(archive.disabled, false);
+  assert.match(badge.textContent, /4 read-only tools/i);
+  assert.equal(element('aiHistoryStatus').textContent, 'Could not save');
+
+  archive.checked = false;
+  await archive.handlers.change();
+  assert.equal(archive.checked, true);
+  assert.equal(element('aiHistoryStatus').textContent, 'Could not save');
+});
+
 test('selected sessions export to a folder and expose a reveal action alongside warnings', async () => {
   const requests = [];
   const result = deferred();

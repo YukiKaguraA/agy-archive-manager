@@ -231,6 +231,7 @@ const VALID_FONT_SCALES = new Set(['sm', 'md', 'lg', 'xl']);
 const VALID_UPDATE_MODES = new Set(['manual', 'auto', 'off']);
 const ROLE_NAME_FIELDS = ['userDisplayName', 'assistantDisplayName'];
 const EXPORT_BOOLEAN_FIELDS = ['exportRedactSecrets', 'exportFrontmatter'];
+const AI_HISTORY_BOOLEAN_FIELDS = ['aiHistoryMcpEnabled', 'aiHistoryIncludeArchived'];
 const EXPORT_BATCH_LIMIT = 100;
 
 function validRetention(days) {
@@ -286,7 +287,7 @@ function readPreferences() {
       (store.themeAccent !== undefined && !VALID_THEME_ACCENTS.has(store.themeAccent)) ||
       (store.fontScale !== undefined && !VALID_FONT_SCALES.has(store.fontScale)) ||
       (store.pluginUpdateMode !== undefined && !VALID_UPDATE_MODES.has(store.pluginUpdateMode)) ||
-      EXPORT_BOOLEAN_FIELDS.some(field => Object.hasOwn(store, field) && typeof store[field] !== 'boolean') ||
+      [...EXPORT_BOOLEAN_FIELDS, ...AI_HISTORY_BOOLEAN_FIELDS].some(field => Object.hasOwn(store, field) && typeof store[field] !== 'boolean') ||
       contextPreferenceError(store) ||
       ROLE_NAME_FIELDS.some(field => normalizeRoleDisplayName(store[field]) === null)) {
     throw new Error(t('preferencesInvalid'));
@@ -297,6 +298,24 @@ function readPreferences() {
 
 function readPreferencesOrDefault() {
   try { return readPreferences(); } catch { return {}; }
+}
+
+function readPreferencesForUpdate() {
+  try {
+    return readPreferences();
+  } catch {
+    // Repairing a different setting must preserve the currently effective history policy.
+    try {
+      const store = JSON.parse(readFileSync(PREFERENCES_FILE, 'utf8'));
+      if (isRecord(store) && AI_HISTORY_BOOLEAN_FIELDS.every(field =>
+        !Object.hasOwn(store, field) || typeof store[field] === 'boolean')) {
+        return Object.fromEntries(AI_HISTORY_BOOLEAN_FIELDS
+          .filter(field => Object.hasOwn(store, field))
+          .map(field => [field, store[field]]));
+      }
+    } catch {}
+    return { aiHistoryMcpEnabled: false, aiHistoryIncludeArchived: false };
+  }
 }
 
 function getExportDir() {
@@ -900,12 +919,20 @@ app.page('/', () => readFileSync(join(__dirname, 'index.html'), 'utf8'));
 function preferenceResponse(store) {
   const contextPreferences = Object.fromEntries(Object.entries(CONTEXT_GUARD_DEFAULTS)
     .map(([key, fallback]) => [key, store[key] ?? fallback]));
+  const aiHistoryMcpEnabled = store.aiHistoryMcpEnabled !== false;
+  const aiHistoryIncludeArchived = store.aiHistoryIncludeArchived !== false;
   return {
     language: store.language ?? null,
     exportDir: store.exportDir || DEFAULT_EXPORT_DIR,
     defaultExportDir: DEFAULT_EXPORT_DIR,
     exportRedactSecrets: store.exportRedactSecrets === true,
     exportFrontmatter: store.exportFrontmatter === true,
+    aiHistoryMcpEnabled, aiHistoryIncludeArchived,
+    aiHistoryStatus: {
+      enabled: aiHistoryMcpEnabled,
+      includeArchived: aiHistoryIncludeArchived,
+      toolCount: aiHistoryMcpEnabled ? 4 : 0,
+    },
     trashRetentionDays: store.trashRetentionDays ?? DEFAULT_RETENTION_DAYS,
     themeAccent: store.themeAccent ?? 'host',
     fontScale: store.fontScale ?? 'md',
@@ -931,8 +958,9 @@ registerApi('/api/preferences', serializeMutation(async data => {
   const contextPatch = ['defaultNewSessionModel', ...Object.keys(CONTEXT_GUARD_DEFAULTS)]
     .filter(field => Object.hasOwn(data, field)).map(field => [field, data[field]]);
   const exportPatch = EXPORT_BOOLEAN_FIELDS.filter(field => Object.hasOwn(data, field)).map(field => [field, data[field]]);
+  const historyPatch = AI_HISTORY_BOOLEAN_FIELDS.filter(field => Object.hasOwn(data, field)).map(field => [field, data[field]]);
   if (!writesLanguage && !writesExport && !writesRetention && !writesAccent && !writesFont && !writesUpdateMode &&
-      !rolePatch.length && !contextPatch.length && !exportPatch.length) {
+      !rolePatch.length && !contextPatch.length && !exportPatch.length && !historyPatch.length) {
     return preferenceResponse(readPreferences());
   }
 
@@ -944,11 +972,12 @@ registerApi('/api/preferences', serializeMutation(async data => {
   if (writesUpdateMode && !VALID_UPDATE_MODES.has(pluginUpdateMode)) throw new Error(t('invalidUpdateMode'));
   if (rolePatch.some(([, value]) => value === null)) throw new Error(t('invalidRoleDisplayName'));
   if (exportPatch.some(([, value]) => typeof value !== 'boolean')) throw new Error(t('invalidExportOptions'));
+  if (historyPatch.some(([, value]) => typeof value !== 'boolean')) throw new Error(t('invalidAiHistoryOptions'));
   if (writesExport && exportDir !== null && exportDir !== '' && !validExportPath(exportDir)) {
     throw new Error(t('invalidExportDirectory'));
   }
-  const previous = readPreferencesOrDefault();
-  const next = { ...previous, ...Object.fromEntries(contextPatch), ...Object.fromEntries(exportPatch) };
+  const previous = readPreferencesForUpdate();
+  const next = { ...previous, ...Object.fromEntries([...contextPatch, ...exportPatch, ...historyPatch]) };
   const contextError = contextPreferenceError(next);
   if (contextError) throw new Error(t(contextError));
   if (writesLanguage) next.language = language;

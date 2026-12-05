@@ -1523,9 +1523,13 @@
     .session-field-head, .session-options, .session-tag-suggestions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
     .session-field-head { justify-content: space-between; }
     .session-options label { display: inline-flex; align-items: center; gap: 4px; }
+    .ai-history-options { flex-direction: column; align-items: flex-start; }
+    .ai-history-options label { align-items: flex-start; }
+    .ai-history-options label:has(input:disabled) { color: var(--am-muted); }
     .session-settings-form { display: grid; gap: 10px; }
     .settings-state-badge { padding: 3px 8px; border-radius: 999px; background: var(--am-tag-bg); color: var(--am-fg); overflow-wrap: anywhere; }
     .settings-state-badge.is-warn { background: var(--am-archive-bg); color: var(--am-archive-fg); }
+    .settings-state-badge.is-disabled { background: var(--am-subtle-bg); color: var(--am-muted); }
     .storage-category, .storage-consumer { padding-block: 8px; border-bottom: 1px solid var(--am-border); overflow-wrap: anywhere; }
     .storage-category progress { display: block; width: 100%; margin-top: 4px; accent-color: var(--am-accent); }
     .storage-consumer .session-field-head { margin-top: 4px; }
@@ -1808,6 +1812,19 @@
             <div><button id="saveCtxGuardBtn" class="btn btn-sm btn-primary" type="submit" data-i18n="save">保存</button></div>
           </form>
           <div id="ctxGuardStatus" class="settings-status" role="status" hidden></div>
+        </section>
+
+        <section id="aiHistoryCard" class="settings-card" aria-labelledby="aiHistoryHeading">
+          <div class="settings-card-head">
+            <h2 id="aiHistoryHeading" class="settings-card-title" data-i18n="aiHistoryHeading">AI 历史检索（MCP 工具注入）</h2>
+            <span id="aiHistoryStateBadge" class="settings-state-badge" role="status" hidden></span>
+          </div>
+          <div class="session-options ai-history-options">
+            <label><input id="aiHistoryMcpToggle" type="checkbox" aria-describedby="aiHistoryHint" disabled><span data-i18n="aiHistoryMcpOption">允许 AI 通过只读 MCP 工具检索历史会话（关闭后停止注入工具，恢复至 v2.4.3 的行为）</span></label>
+            <label><input id="aiHistoryArchivedToggle" type="checkbox" disabled><span data-i18n="aiHistoryArchivedOption">包含已归档会话（始终排除回收站和子代理会话）</span></label>
+          </div>
+          <p id="aiHistoryHint" class="modal-desc" data-i18n="aiHistoryHint">检索结果会自动脱敏，工具只读取本地会话数据。切换主开关会通知 Antigravity 刷新工具列表。如果当前会话仍使用旧列表，请新开一个会话。</p>
+          <div id="aiHistoryStatus" class="settings-status" role="status" hidden></div>
         </section>
 
         <section class="settings-card" aria-labelledby="exportDirHeading">
@@ -2234,6 +2251,13 @@
         ctxGuardStateYieldedWith: (name) => `已自动避让（检测到 ${name}）`,
         ctxGuardStateDisabled: "已关闭",
         ctxGuardInvalid: "预警比例须为 50–95 的整数，紧急比例须为 60–98 的整数且高于预警比例。",
+        aiHistoryHeading: "AI 历史检索（MCP 工具注入）",
+        aiHistoryStateOn: (count) => `已启用 · ${count} 个只读工具`,
+        aiHistoryStateOff: "已关闭 · 零工具注入（v2.4.3 状态）",
+        aiHistoryMcpOption: "允许 AI 通过只读 MCP 工具检索历史会话（关闭后停止注入工具，恢复至 v2.4.3 的行为）",
+        aiHistoryArchivedOption: "包含已归档会话（始终排除回收站和子代理会话）",
+        aiHistoryHint: "检索结果会自动脱敏，工具只读取本地会话数据。切换主开关会通知 Antigravity 刷新工具列表。如果当前会话仍使用旧列表，请新开一个会话。",
+        aiHistoryDisabledNotice: "AI 历史检索已关闭。如果当前会话仍显示历史检索工具，请新开一个会话。",
         storageHealthHeading: "对话库存储体积体检",
         storageHealthHelp: "只读统计。可使用 Obsidian Prism 离线迁移大量历史子代理 .db。",
         storageScan: "开始体检",
@@ -2498,6 +2522,13 @@
         ctxGuardStateYielded: "Yielded to another context guard",
         ctxGuardStateYieldedWith: (name) => `Yielded to ${name}`,
         ctxGuardStateDisabled: "Disabled",
+        aiHistoryHeading: "AI history search (MCP tools)",
+        aiHistoryStateOn: (count) => `Enabled · ${count} read-only tools`,
+        aiHistoryStateOff: "Disabled · No tools (v2.4.3 behavior)",
+        aiHistoryMcpOption: "Allow AI to search past conversations with read-only MCP tools (turn off to remove the tools and restore v2.4.3 behavior)",
+        aiHistoryArchivedOption: "Include archived conversations (Trash and subagent conversations are always excluded)",
+        aiHistoryHint: "The tools only read local conversation data. Sensitive information is automatically redacted from results. Toggling AI history search tells Antigravity to refresh the tool list. If this conversation still uses a cached list, start a new conversation.",
+        aiHistoryDisabledNotice: "AI history search is off. If the tools still appear in this conversation, start a new conversation.",
         ctxGuardInvalid: "Set a whole-number warning threshold of 50–95 and a higher critical threshold of 60–98.",
         storageHealthHeading: "Conversation storage check",
         storageHealthHelp: "Read-only scan. Obsidian Prism can move older subagent .db files to offline storage.",
@@ -2763,6 +2794,13 @@
         ctxGuardStateYielded: "已自動避讓",
         ctxGuardStateYieldedWith: (name) => `已自動避讓（偵測到 ${name}）`,
         ctxGuardStateDisabled: "已關閉",
+        aiHistoryHeading: "AI 歷史搜尋（MCP 工具注入）",
+        aiHistoryStateOn: (count) => `已啟用 · ${count} 個唯讀工具`,
+        aiHistoryStateOff: "已關閉 · 零工具注入（v2.4.3 狀態）",
+        aiHistoryMcpOption: "允許 AI 透過唯讀 MCP 工具搜尋歷史對話（關閉後停止注入工具，恢復 v2.4.3 的行為）",
+        aiHistoryArchivedOption: "包含已封存的對話（永遠排除垃圾桶與子代理對話）",
+        aiHistoryHint: "工具僅讀取本機對話資料，搜尋結果會自動遮蔽敏感資訊。切換主開關會通知 Antigravity 重新整理工具清單。如果目前的對話仍使用快取清單，請開啟新對話。",
+        aiHistoryDisabledNotice: "AI 歷史搜尋已關閉。如果目前的對話仍顯示歷史搜尋工具，請開啟新對話。",
         ctxGuardInvalid: "預警比例須為 50–95 的整數，緊急比例須為 60–98 的整數且高於預警比例。",
         storageHealthHeading: "對話庫儲存體積檢查",
         storageHealthHelp: "唯讀統計。可使用 Obsidian Prism 離線遷移大量歷史子代理 .db。",
@@ -3028,6 +3066,13 @@
         ctxGuardStateYielded: "他のコンテキストガードを優先",
         ctxGuardStateYieldedWith: (name) => `${name} を優先`,
         ctxGuardStateDisabled: "無効",
+        aiHistoryHeading: "AI 履歴検索（MCP ツール）",
+        aiHistoryStateOn: (count) => `有効 · 読み取り専用ツール ${count} 件`,
+        aiHistoryStateOff: "無効 · ツールなし（v2.4.3 の動作）",
+        aiHistoryMcpOption: "AI に読み取り専用の MCP ツールで過去の会話を検索させる（無効にするとツールの提供を停止し、v2.4.3 の動作に戻ります）",
+        aiHistoryArchivedOption: "アーカイブ済みの会話を含める（ごみ箱内の会話とサブエージェントの会話は常に除外）",
+        aiHistoryHint: "ツールはローカルの会話データを読み取るだけで、検索結果の機密情報は自動的に伏せられます。設定を切り替えると、Antigravity にツール一覧の更新を通知します。現在の会話で古い一覧が使われている場合は、新しい会話を開始してください。",
+        aiHistoryDisabledNotice: "AI 履歴検索を無効にしました。現在の会話に履歴検索ツールがまだ表示されている場合は、新しい会話を開始してください。",
         ctxGuardInvalid: "警告は50～95の整数、危険は60～98の整数で警告より大きい値を指定してください。",
         storageHealthHeading: "会話ストレージ診断",
         storageHealthHelp: "読み取り専用の診断です。古いサブエージェントの .db ファイルは Obsidian Prism でオフライン保存できます。",
@@ -3294,6 +3339,13 @@
         ctxGuardStateYielded: "다른 컨텍스트 가드 우선",
         ctxGuardStateYieldedWith: (name) => `${name} 우선`,
         ctxGuardStateDisabled: "비활성",
+        aiHistoryHeading: "AI 대화 기록 검색(MCP 도구)",
+        aiHistoryStateOn: (count) => `사용 중 · 읽기 전용 도구 ${count}개`,
+        aiHistoryStateOff: "꺼짐 · 도구 없음(v2.4.3 동작)",
+        aiHistoryMcpOption: "AI가 읽기 전용 MCP 도구로 이전 대화를 검색하도록 허용(끄면 도구 제공을 중지하고 v2.4.3 동작으로 돌아갑니다)",
+        aiHistoryArchivedOption: "보관된 대화 포함(휴지통의 대화와 하위 에이전트의 대화는 항상 제외)",
+        aiHistoryHint: "도구는 로컬 대화 데이터를 읽기만 하며 검색 결과의 민감한 정보는 자동으로 가려집니다. 설정을 전환하면 Antigravity에 도구 목록을 갱신하도록 알립니다. 현재 대화에서 이전 목록을 계속 사용하면 새 대화를 시작하세요.",
+        aiHistoryDisabledNotice: "AI 대화 기록 검색이 꺼졌습니다. 현재 대화에 검색 도구가 계속 표시되면 새 대화를 시작하세요.",
         ctxGuardInvalid: "경고는 50–95 사이의 정수, 긴급은 60–98 사이의 더 높은 정수로 설정하세요.",
         storageHealthHeading: "대화 저장 공간 점검",
         storageHealthHelp: "읽기 전용 검사입니다. Obsidian Prism으로 오래된 하위 에이전트 .db 파일을 오프라인 저장소로 옮길 수 있습니다.",
@@ -4039,6 +4091,10 @@
     const EXPORT_OPTIONS = {
       exportRedactSecrets: 'exportRedactToggle',
       exportFrontmatter: 'exportFrontmatterToggle',
+    };
+    const AI_HISTORY_OPTIONS = {
+      aiHistoryMcpEnabled: 'aiHistoryMcpToggle',
+      aiHistoryIncludeArchived: 'aiHistoryArchivedToggle',
     };
     const CONTEXT_GUARD_FIELDS = {
       contextGuardMode: ['ctxGuardModeSelect', 'auto'],
@@ -6138,6 +6194,7 @@
       renderRoleNamesPreview();
       renderSettingsModels();
       renderContextGuard();
+      renderAiHistorySettings();
       for (const btn of $('themeAccentPicker')?.querySelectorAll?.('button') || []) {
         btn.disabled = state.settingsBusy;
       }
@@ -6146,6 +6203,23 @@
       }
       applyAppearance();
       renderUpdateSection();
+    }
+
+    function renderAiHistorySettings() {
+      const { aiHistoryMcpEnabled, aiHistoryIncludeArchived, aiHistoryStatus } = state.preferences;
+      const mcp = $('aiHistoryMcpToggle');
+      const archive = $('aiHistoryArchivedToggle');
+      const disabled = !aiHistoryStatus || state.settingsBusy || state.updateBusy;
+      if (!state.settingsBusy) {
+        mcp.checked = aiHistoryMcpEnabled === true;
+        archive.checked = aiHistoryIncludeArchived === true;
+      }
+      mcp.disabled = disabled;
+      archive.disabled = disabled || !mcp.checked;
+      $('aiHistoryStateBadge').classList.toggle('is-disabled', aiHistoryStatus?.enabled === false);
+      showDataStatus('aiHistoryStateBadge', aiHistoryStatus
+        ? (aiHistoryStatus.enabled ? t('aiHistoryStateOn', aiHistoryStatus.toolCount) : t('aiHistoryStateOff'))
+        : '');
     }
 
     function updatePreferences(data, { replacePath = false, replaceDays = false, replaceRoleNames = false } = {}) {
@@ -6368,17 +6442,25 @@
       if (response.unavailable) showDataStatus('exportDirStatus', t('pickerUnavailable'));
       else if (response.path) $('exportDirInput').value = response.path;
     }));
+    function savePreferenceToggle(control, field, status, savedKey = 'settingsSaved') {
+      if (control.disabled) return;
+      const checked = control.checked;
+      return runSettingsAction(status, async () => {
+        updatePreferences(await apiPost('/api/preferences', { [field]: checked }));
+        showDataStatus('settingsLoadStatus', '');
+        showDataStatus(status, t(savedKey));
+      });
+    }
+
     for (const [field, id] of Object.entries(EXPORT_OPTIONS)) {
       const control = $(id);
-      control?.addEventListener('change', () => {
-        if (control.disabled) return;
-        const checked = control.checked;
-        return runSettingsAction('exportDirStatus', async () => {
-          updatePreferences(await apiPost('/api/preferences', { [field]: checked }));
-          showDataStatus('settingsLoadStatus', '');
-          showDataStatus('exportDirStatus', t('settingsSaved'));
-        });
-      });
+      control?.addEventListener('change', () => savePreferenceToggle(control, field, 'exportDirStatus'));
+    }
+
+    for (const [field, id] of Object.entries(AI_HISTORY_OPTIONS)) {
+      const control = $(id);
+      control.addEventListener('change', () => savePreferenceToggle(control, field, 'aiHistoryStatus',
+        field === 'aiHistoryMcpEnabled' && !control.checked ? 'aiHistoryDisabledNotice' : 'settingsSaved'));
     }
 
     $('trashRetentionForm').addEventListener('submit', event => {
@@ -6480,7 +6562,7 @@
         if (saved.language !== language) throw new Error();
         updatePreferences(saved);
         applyLocale(language);
-        for (const id of ['settingsLoadStatus', 'exportDirStatus', 'trashSettingsStatus', 'roleNamesStatus']) showDataStatus(id, '');
+        for (const id of ['settingsLoadStatus', 'aiHistoryStatus', 'exportDirStatus', 'trashSettingsStatus', 'roleNamesStatus']) showDataStatus(id, '');
       } catch {
         select.value = state.locale;
         showDataStatus('languageStatus', t('languageFailed'));

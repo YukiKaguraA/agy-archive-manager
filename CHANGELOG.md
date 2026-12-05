@@ -6,6 +6,15 @@ All notable changes to **Session Manager (`archive-manager`)** are documented he
 
 ## [Unreleased]
 
+## [2.4.4-rc1] - 2026-12-06（预发布 / Pre-release）
+
+### 新增 / Added
+
+- AI 可通过四个只读 MCP 工具查找会话、查看简报和按需读取摘录。结果自动脱敏，回收站和子代理会话始终排除。
+- 设置页可关闭 AI 历史检索，或单独排除已归档会话。主开关关闭时，MCP 返回空工具列表并通知宿主刷新。
+- Four read-only MCP tools let agents find chats, read briefs, and request excerpts. Results are redacted, and Trash and subagent chats are always excluded.
+- Settings can disable AI history search or exclude archived chats. Disabling search exposes an empty tool list and notifies the host.
+
 ## [2.4.3] - 2026-12-04
 
 ### 新增 / Added

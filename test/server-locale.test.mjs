@@ -83,3 +83,10 @@ test('export and fork templates have matching types and arities in every server 
     assert.equal(typeof translate('exportBatchIndexTitle'), 'string');
   }
 });
+
+test('AI history preference validation has its own message in every server locale', () => {
+  const languages = ['zh-CN', 'en', 'zh-TW', 'ja', 'ko'];
+  const messages = languages.map(language => locale.createTranslator(language)('invalidAiHistoryOptions'));
+  assert.ok(messages.every(message => typeof message === 'string' && message.trim()));
+  assert.equal(new Set(messages).size, languages.length);
+});

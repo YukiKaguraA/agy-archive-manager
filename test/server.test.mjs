@@ -1,11 +1,15 @@
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { createInterface } from 'node:readline';
 import { DatabaseSync } from 'node:sqlite';
 import { after, beforeEach, test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
 import { runInNewContext } from 'node:vm';
 import { handoffMessages } from '../sidecars/archive_manager/handoff-locale.mjs';
 
@@ -798,6 +802,25 @@ test('invalid preference data stays on disk until a valid language is saved', as
   assert.equal((await call('preferences', {})).language, 'en');
 });
 
+test('repairing other settings preserves the AI history privacy choices', async () => {
+  writeFileSync(preferencesFile, JSON.stringify({
+    themeAccent: 'invalid', aiHistoryMcpEnabled: false, aiHistoryIncludeArchived: false,
+  }));
+  const repaired = await call('preferences', { language: 'ko' });
+  assert.deepEqual(repaired.aiHistoryStatus, { enabled: false, includeArchived: false, toolCount: 0 });
+  assert.equal((await call('preferences', {})).aiHistoryMcpEnabled, false);
+});
+
+test('repairing unreadable or malformed AI history settings keeps tools off until explicitly enabled', async () => {
+  for (const raw of ['{', '{"aiHistoryIncludeArchived":"false"}']) {
+    writeFileSync(preferencesFile, raw);
+    const repaired = await call('preferences', { language: 'ja' });
+    assert.deepEqual(repaired.aiHistoryStatus, { enabled: false, includeArchived: false, toolCount: 0 });
+    const enabled = await call('preferences', { aiHistoryMcpEnabled: true });
+    assert.deepEqual(enabled.aiHistoryStatus, { enabled: true, includeArchived: false, toolCount: 4 });
+  }
+});
+
 test('all five server dictionaries agree on keys, types, and translation function arity', () => {
   const source = readFileSync(new URL('../sidecars/archive_manager/server-locale.mjs', import.meta.url), 'utf8');
   const literal = source.slice(source.indexOf('const messages ='), source.indexOf('export function isSupportedLanguage'));
@@ -1449,6 +1472,65 @@ test('same-day exports use exclusive filenames and preserve successive snapshots
   assert.equal(new Set([first.filename, second.filename, third.filename]).size, 3);
   assert.match(readFileSync(first.savedPath, 'utf8'), /Earlier content/);
   assert.match(readFileSync(second.savedPath, 'utf8'), /Later content/);
+});
+
+test('AI history preferences default on, persist independently, and reject non-boolean values', async () => {
+  const defaults = await call('preferences', {});
+  assert.equal(defaults.aiHistoryMcpEnabled, true);
+  assert.equal(defaults.aiHistoryIncludeArchived, true);
+  assert.deepEqual(defaults.aiHistoryStatus, { enabled: true, includeArchived: true, toolCount: 4 });
+  assert.equal(existsSync(preferencesFile), false);
+
+  const disabled = await call('preferences', { aiHistoryMcpEnabled: false });
+  assert.deepEqual(disabled.aiHistoryStatus, { enabled: false, includeArchived: true, toolCount: 0 });
+  const excludeArchive = await call('preferences', { aiHistoryIncludeArchived: false, language: 'ja' });
+  assert.deepEqual(excludeArchive.aiHistoryStatus, { enabled: false, includeArchived: false, toolCount: 0 });
+  const persisted = readFileSync(preferencesFile, 'utf8');
+  for (const input of [{ aiHistoryMcpEnabled: 'false' }, { aiHistoryIncludeArchived: 0 }, { aiHistoryMcpEnabled: null }]) {
+    await assert.rejects(call('preferences', { locale: 'en', ...input }), /boolean/i);
+  }
+  assert.equal(readFileSync(preferencesFile, 'utf8'), persisted);
+  const enabled = await call('preferences', { aiHistoryMcpEnabled: true });
+  assert.deepEqual(enabled.aiHistoryStatus, { enabled: true, includeArchived: false, toolCount: 4 });
+});
+
+test('saving the panel setting withdraws the running MCP tools without restarting it', { timeout: 10000 }, async context => {
+  const entry = fileURLToPath(new URL('../sidecars/archive_manager/history-mcp.mjs', import.meta.url));
+  const child = spawn(process.execPath, [entry], {
+    env: { ...process.env, ARCHIVE_MANAGER_DATA_DIR: dataDir },
+    stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true,
+  });
+  const stopped = once(child, 'close');
+  context.after(() => { if (child.exitCode === null) child.kill(); });
+  const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
+  const notifications = [];
+  async function readUntil(predicate) {
+    for (;;) {
+      const { value, done } = await lines.next();
+      assert.equal(done, false, 'MCP exited before replying');
+      const message = JSON.parse(value);
+      if (message.method) notifications.push(message.method);
+      if (predicate(message)) return message;
+    }
+  }
+  function send(method, params, id) {
+    child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n');
+    return id === undefined ? undefined : readUntil(message => message.id === id);
+  }
+  try {
+    await send('initialize', { protocolVersion: '2025-03-26' }, 1);
+    send('notifications/initialized');
+    assert.equal((await send('tools/list', {}, 2)).result.tools.length, 4);
+    await call('preferences', { aiHistoryMcpEnabled: false });
+    assert.deepEqual((await send('tools/list', {}, 3)).result.tools, []);
+    assert.equal((await send('tools/call', { name: 'archive_search_history', arguments: {} }, 4)).result.isError, true);
+    if (!notifications.includes('notifications/tools/list_changed')) {
+      await readUntil(message => message.method === 'notifications/tools/list_changed');
+    }
+  } finally {
+    child.stdin.end();
+  }
+  assert.equal((await stopped)[0], 0);
 });
 
 test('Markdown export preferences default off and explicit overrides keep the original format', async () => {

@@ -8,6 +8,7 @@ const requestLocale = new AsyncLocalStorage();
 const messages = {
   'zh-CN': {
     invalidExportOptions: "导出选项须为布尔值。",
+    invalidAiHistoryOptions: "AI 历史检索选项须为布尔值。",
     invalidBatchExportSelection: "请选择要导出的会话或标签。",
     exportBatchNoMatches: "没有符合条件的会话。",
     exportBatchUnavailable: "该会话不适用于批量导出。",
@@ -170,6 +171,7 @@ const messages = {
   },
   en: {
     invalidExportOptions: "Export options must be Boolean values.",
+    invalidAiHistoryOptions: "AI history options must be Boolean values.",
     invalidBatchExportSelection: "Select chats or a tag to export.",
     exportBatchNoMatches: "No chats match the selection.",
     exportBatchUnavailable: "This chat is unavailable for batch export.",
@@ -332,6 +334,7 @@ const messages = {
   },
   'zh-TW': {
     invalidExportOptions: "匯出選項須為布林值。",
+    invalidAiHistoryOptions: "AI 歷史搜尋選項須為布林值。",
     invalidBatchExportSelection: "請選擇要匯出的會話或標籤。",
     exportBatchNoMatches: "沒有符合條件的會話。",
     exportBatchUnavailable: "這個會話不支援批次匯出。",
@@ -494,6 +497,7 @@ const messages = {
   },
   ja: {
     invalidExportOptions: "エクスポートのオプションには真偽値を指定してください。",
+    invalidAiHistoryOptions: "AI 履歴検索のオプションには真偽値を指定してください。",
     invalidBatchExportSelection: "エクスポートする会話かタグを選択してください。",
     exportBatchNoMatches: "条件に合う会話がありません。",
     exportBatchUnavailable: "この会話は一括エクスポートできません。",
@@ -656,6 +660,7 @@ const messages = {
   },
   ko: {
     invalidExportOptions: "내보내기 옵션은 불리언 값이어야 합니다.",
+    invalidAiHistoryOptions: "AI 기록 검색 옵션은 불리언 값이어야 합니다.",
     invalidBatchExportSelection: "내보낼 채팅이나 태그를 선택하세요.",
     exportBatchNoMatches: "조건에 맞는 채팅이 없습니다.",
     exportBatchUnavailable: "이 채팅은 일괄 내보내기를 지원하지 않습니다.",

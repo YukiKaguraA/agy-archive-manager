@@ -327,6 +327,8 @@ export function createPluginUpdater({
       join(rootDir, 'sidecars', 'archive_manager', 'storage-health.mjs'),
       join(rootDir, 'sidecars', 'archive_manager', 'transcript-tail.mjs'),
       join(rootDir, 'sidecars', 'archive_manager', 'context-guard.mjs'),
+      join(rootDir, 'sidecars', 'archive_manager', 'history-query.mjs'),
+      join(rootDir, 'sidecars', 'archive_manager', 'history-mcp.mjs'),
       join(rootDir, 'hooks', 'hook-pre-invocation.mjs'),
       join(rootDir, 'hooks', 'hook-stop.mjs'),
       join(rootDir, 'hooks', 'run-hook.mjs'),
@@ -362,6 +364,21 @@ export function createPluginUpdater({
         !existsSync(join(hooksDir, 'run-hook.mjs')) ||
         !existsSync(guardModule) ||
         !existsSync(join(rootDir, 'sidecars', 'archive_manager', 'transcript-tail.mjs'))) {
+      throw new Error(t('updatePackageInvalid'));
+    }
+  }
+
+  function validatePackagedMcp(rootDir, version) {
+    if (compareSemver(version, '2.4.4-rc1') < 0) return;
+    const config = readJsonSafe(join(rootDir, 'mcp_config.json'));
+    const server = config?.mcpServers?.['archive-manager-history'];
+    const moduleDir = join(rootDir, 'sidecars', 'archive_manager');
+    if (server?.command !== 'node' || !Array.isArray(server.args) ||
+        server.args[0] !== '${PLUGIN_ROOT}/sidecars/archive_manager/history-mcp.mjs' ||
+        !['history-mcp.mjs', 'history-query.mjs'].every(file => {
+          const path = join(moduleDir, file);
+          return existsSync(path) && lstatSync(path).isFile();
+        })) {
       throw new Error(t('updatePackageInvalid'));
     }
   }
@@ -626,6 +643,7 @@ export function createPluginUpdater({
         }
 
         validatePackagedHooks(extractedRoot, extractedVer);
+        validatePackagedMcp(extractedRoot, extractedVer);
         await verifyCoreJsSyntax(extractedRoot);
 
         mkdirSync(backupDir, { recursive: true });

@@ -164,6 +164,46 @@ export async function readTranscriptTail(agyDir, conversationId, {
   }
 }
 
+export async function readTranscriptPrefix(agyDir, conversationId, selectRow, {
+  filenames = [FULL_TRANSCRIPT, COMPACT_TRANSCRIPT],
+} = {}) {
+  try {
+    const candidate = await transcriptCandidate(agyDir, conversationId, filenames);
+    if (!candidate) return null;
+    return await readVerifiedTranscript(candidate, async (handle, size) => {
+      const length = Math.min(size, MAX_FORK_SCAN_BYTES);
+      const buffer = Buffer.allocUnsafe(length);
+      for (let offset = 0; offset < length;) {
+        const { bytesRead } = await handle.read(buffer, offset, length - offset, offset);
+        if (!bytesRead) return null;
+        offset += bytesRead;
+      }
+      const rows = [];
+      const truncated = length < size;
+      for (let start = 0; start < length;) {
+        const newline = buffer.indexOf(10, start);
+        if (newline < 0 && truncated) break;
+        const end = newline < 0 ? length : newline;
+        const text = buffer.toString('utf8', start, end);
+        start = end + 1;
+        if (!text.trim()) continue;
+        try {
+          const row = JSON.parse(text);
+          if (!row || typeof row.type !== 'string') return { rows, truncated: true };
+          if (selectRow(row)) rows.push(row);
+        } catch {
+          // A compact log can omit an unknown number of turns at a truncation marker.
+          // Do not report absolute turn numbers after the gap.
+          return { rows, truncated: true };
+        }
+      }
+      return { rows, truncated };
+    });
+  } catch {
+    return null;
+  }
+}
+
 async function scanTranscriptPrefix(handle, size, upToStepIndex, maxScanBytes, expectedBoundary) {
   const length = Math.min(size, maxScanBytes);
   const chunk = Buffer.allocUnsafe(Math.min(length, READ_CHUNK_BYTES));

@@ -121,6 +121,8 @@ export function buildMockScript({ version }) {
         defaultExportDir: '~/Documents/Antigravity-Exports',
         exportRedactSecrets: false,
         exportFrontmatter: false,
+        aiHistoryMcpEnabled: true,
+        aiHistoryIncludeArchived: true,
         trashRetentionDays: 7,
         themeAccent: 'host',
         fontScale: 'md',
@@ -262,6 +264,11 @@ export function buildMockScript({ version }) {
         '/api/preferences': ({ locale, ...patch }) => ({
           ...Object.assign(preferences, patch),
           contextGuardStatus: { effectiveState: preferences.contextGuardMode === 'off' ? 'disabled' : 'active', competitors: [] },
+          aiHistoryStatus: {
+            enabled: preferences.aiHistoryMcpEnabled,
+            includeArchived: preferences.aiHistoryIncludeArchived,
+            toolCount: preferences.aiHistoryMcpEnabled ? 4 : 0,
+          },
         }),
         '/api/workspaces': ({ locale }) => {
           const name = unassignedLabels[locale] ?? unassignedLabels.en;

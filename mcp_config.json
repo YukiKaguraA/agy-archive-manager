@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "archive-manager-history": {
+      "command": "node",
+      "args": [
+        "${PLUGIN_ROOT}/sidecars/archive_manager/history-mcp.mjs"
+      ],
+      "env": {
+        "ARCHIVE_MANAGER_PLUGIN_DATA": "${PLUGIN_DATA}"
+      }
+    }
+  }
+}
