@@ -69,6 +69,31 @@ function fixture(t, { createDb = true } = {}) {
 const user = (step_index, content, source = 'USER_EXPLICIT') => ({ type: 'USER_INPUT', source, step_index, content });
 const assistant = (step_index, content, extra = {}) => ({ type: 'PLANNER_RESPONSE', step_index, content, ...extra });
 
+test('native forks remain searchable and readable by step, while side questions stay hidden', async t => {
+  const { deps, dbPath, addRows, transcript } = fixture(t);
+  const parent = '01234567-89ab-cdef-0123-456789abcdef';
+  addRows([{ id: 'native-fork', title: 'Shared fixture', parent }, { id: 'native-btw', title: 'Shared fixture' }]);
+  const fork = Buffer.concat([Buffer.from([194, 1, 36]), Buffer.from(parent)]);
+  const db = new DatabaseSync(dbPath);
+  try {
+    db.exec('ALTER TABLE conversation_summaries ADD COLUMN raw_summary BLOB');
+    const add = db.prepare('UPDATE conversation_summaries SET raw_summary = ? WHERE conversation_id = ?');
+    add.run(fork, 'native-fork');
+    add.run(Buffer.concat([fork, Buffer.from([176, 1, 22])]), 'native-btw');
+  } finally { db.close(); }
+  for (const id of ['native-fork', 'native-btw']) transcript(id, [user(0, 'Initial'), assistant(1, 'First'), user(2, 'Later')]);
+  const hits = await searchHistory({ query: 'shared fixture', includeArchived: false }, deps);
+  assert.deepEqual(hits.items.map(item => [item.id, item.forkParentId]), [['native-fork', parent]]);
+  const brief = await getSessionBrief({ conversationId: 'native-fork', upToStepIndex: 1 }, deps);
+  assert.equal(brief.forkParentId, parent);
+  assert.equal(brief.lastReply, 'First');
+  assert.doesNotMatch(JSON.stringify(brief), /Later/);
+  const excerpt = await readSessionExcerpt({ conversationId: 'native-fork' }, deps);
+  assert.equal(excerpt.forkParentId, parent);
+  await assert.rejects(getSessionBrief({ conversationId: 'native-btw' }, deps), /unavailable/i);
+  await assert.rejects(readSessionExcerpt({ conversationId: 'native-btw' }, deps), /unavailable/i);
+});
+
 test('resolves canonical settings and tolerates missing and broken preferences', t => {
   const { deps, dataDir, preferencesPath } = fixture(t);
   assert.equal(resolveHistoryDataDir({ ARCHIVE_MANAGER_DATA_DIR: 'custom', ANTIGRAVITY_EXECUTABLE_DATA_DIR: 'native' }, deps.home), 'custom');

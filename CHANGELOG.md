@@ -6,6 +6,24 @@ All notable changes to **Session Manager (`archive-manager`)** are documented he
 
 ## [Unreleased]
 
+## [2.5.1-rc1] - 2026-12-09（预发布 / Pre-release）
+
+### 新增 / Added
+
+- 适配 Antigravity v2.39+ 原生分叉。在预览的消息右键菜单打开原对话后可使用宿主的 Fork 功能。分叉会话显示来源徽章，原会话仍可见时可直接跳转。
+- 详情统计按 Usage Monitor 的本地账本、模型单价与汇率缓存展示等效 API 花费、缓存节省、参考币种和分模型花费。
+- 存储体检展示系统可用内存和 Obsidian Prism 离线冷归档状态。上下文提醒在自动避让模式下识别已启用的 Prism Ch24。
+- Added Antigravity v2.39+ native fork navigation from the message menu and a badge that links to the original chat when it is still available.
+- Added estimated API costs, cache savings, reference currency conversions, and per-model costs from the local Usage Monitor ledger and pricing data.
+- Storage health now shows available system memory and the Obsidian Prism cold archive. Context reminders in automatic mode defer to an enabled Prism Ch24 guard.
+
+### 变更 / Changed
+
+- 旧的历史节点交接分叉默认关闭，可在设置中单独开启。独立原生分叉保留在会话库与 AI 历史检索中，旁路追问与嵌套子代理会话继续排除。
+- 适配新版侧栏的插件入口，合并置顶区和工作区列表的重复项目。
+- Handoff forks from historical messages are now off by default and can be enabled in Settings. Standalone native forks appear in the library and AI history search, while side questions and nested subagents remain excluded.
+- Updated sidebar mounting for the redesigned Plugins section and deduplicated projects shown in both pinned and workspace groups.
+
 ## [2.5.0] - 2026-12-06
 
 ### 新增 / Added

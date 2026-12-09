@@ -121,14 +121,16 @@ async function discoverMainPages() {
 
 function readNativeProjectOrder() {
   try {
-    const list = document.querySelector('[data-testid="conversation-list-sidebar"]');
-    const names = [];
+    const list = document.querySelector('[data-testid="sidebar-split"]') ??
+      document.querySelector('[data-testid="conversation-list-sidebar"]');
+    const names = new Set();
     for (const header of list?.querySelectorAll('[data-testid="project-header"]') ?? []) {
       if (!header.getClientRects().length || getComputedStyle(header).visibility !== 'visible') continue;
-      const label = header.getAttribute('data-project-label')?.trim();
-      if (label) names.push(label);
+      const label = header.getAttribute('data-project-label')?.trim() ||
+        header.textContent?.replace(/\s+/gu, ' ').trim();
+      if (label) names.add(label);
     }
-    return names;
+    return [...names];
   } catch {
     return [];
   }
@@ -140,27 +142,35 @@ function mountLeftSidebarButton(payload) {
   }
   window.__agArchiveNavOwnerTs = payload.instanceTs;
 
-  const autoBtn = document.querySelector('[data-testid="automations-button"]');
-  const navContainer = autoBtn?.parentElement;
+  const buttonId = 'ag-archive-nav-btn';
+  const rightPane = '[data-testid="aux-pane-split"]';
+  const pluginSection = '[data-testid="sidebar-plugins-section"], [data-testid="plugins-section"], [data-testid="sidebar-plugins-list"]';
+  const anchor = document.querySelector('[data-testid="automations-button"]') ??
+    document.querySelector('[data-testid="customizations-button"], [data-testid="skills-button"]') ??
+    document.querySelector('[data-testid="sidebar-navigation-items"] > [data-testid="plugins-button"]') ??
+    [...document.querySelectorAll('[data-testid="sidebar-navigation-items"] > button, [data-testid="sidebar-split"] nav button')]
+      .find(el => el.id !== buttonId && el.parentElement &&
+        !el.closest?.(rightPane + ', [data-testid="conversation-list-sidebar"], [data-cascade-id], [role="listitem"]'));
+  const navContainer = anchor?.parentElement;
   if (!navContainer) return 'no-nav';
 
   const { buttonLabel, badgeTitle } = payload;
-  let btn = document.getElementById('ag-archive-nav-btn');
-  if (btn && btn.getAttribute('data-ver') !== '5') {
+  let btn = document.getElementById(buttonId);
+  if (btn && (btn.getAttribute('data-ver') !== '6' || btn.parentElement !== navContainer)) {
     btn.remove();
     btn = null;
   }
 
   if (!btn) {
     btn = document.createElement('button');
-    btn.id = 'ag-archive-nav-btn';
+    btn.id = buttonId;
     btn.type = 'button';
-    btn.setAttribute('data-ver', '5');
+    btn.setAttribute('data-ver', '6');
     btn.setAttribute('aria-label', buttonLabel);
     btn.title = buttonLabel;
     btn.setAttribute('data-testid', 'archive-manager-nav-button');
     btn.setAttribute('translate', 'no');
-    btn.className = autoBtn.className || 'agy-button agy-button-custom inline-flex items-center font-medium';
+    btn.className = anchor.className || 'agy-button agy-button-custom inline-flex items-center font-medium';
     btn.style.cssText = 'width:100%;justify-content:space-between;cursor:pointer;';
 
     const leftWrap = document.createElement('span');
@@ -183,7 +193,8 @@ function mountLeftSidebarButton(payload) {
     btn.appendChild(leftWrap);
     btn.appendChild(badge);
 
-    const PANEL_LABELS = ['会话管理 (Session Manager)', '会话管理', '归档会话', 'Session Manager', 'Archive Manager', 'archive-manager'];
+    const PANEL_LABELS = ['会话管理 (Session Manager)', '会话管理', '归档会话', '會話管理', '세션 관리',
+      'Session Manager', 'Archive Manager', 'archive-manager'];
 
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -208,7 +219,7 @@ function mountLeftSidebarButton(payload) {
       const btns = [...document.querySelectorAll('button, [role="tab"]')];
       for (const el of btns) {
         if (el.id === 'ag-archive-nav-btn' || el.closest?.('#ag-archive-nav-btn')) continue;
-        if (typeof navContainer.contains === 'function' && navContainer.contains(el)) continue;
+        if (navContainer.contains?.(el) || el.closest?.(pluginSection)) continue;
         const r = el.getBoundingClientRect();
         if (r.width === 0 || r.height === 0) continue;
         const txt = (el.innerText || el.getAttribute?.('title') || el.getAttribute?.('aria-label') || '').trim();
@@ -220,10 +231,43 @@ function mountLeftSidebarButton(payload) {
       return null;
     }
 
+    function findNativePluginEntry() {
+      const sidebar = document.querySelector('[data-testid="sidebar-split"]');
+      if (!sidebar) return null;
+      const pluginGroupLabels = ['Plugins', '插件', '外掛', 'プラグイン', '플러그인'];
+      const sections = new Set(sidebar.querySelectorAll(pluginSection));
+      for (const details of sidebar.querySelectorAll('details[open]')) {
+        const label = details.querySelector(':scope > summary')?.innerText?.trim();
+        if (pluginGroupLabels.includes(label)) sections.add(details);
+      }
+      for (const toggle of sidebar.querySelectorAll('[aria-expanded="true"][aria-controls]')) {
+        const label = (toggle.innerText || toggle.getAttribute('aria-label') || '').trim();
+        const section = document.getElementById(toggle.getAttribute('aria-controls'));
+        if (pluginGroupLabels.includes(label) && section && sidebar.contains?.(section)) sections.add(section);
+      }
+      for (const section of sections) {
+        if (section.closest?.(rightPane + ', [hidden], [inert], [aria-hidden="true"], [data-state="closed"]')) continue;
+        for (const entry of section.querySelectorAll('button, [role="button"], [role="menuitem"]')) {
+          if (entry.id === buttonId || entry.closest?.('#ag-archive-nav-btn') || entry.disabled ||
+              entry.getAttribute('aria-disabled') === 'true') continue;
+          if (!entry.getClientRects().length || getComputedStyle(entry).visibility !== 'visible') continue;
+          const labels = [entry.innerText, entry.getAttribute('aria-label'), entry.getAttribute('title')];
+          if (labels.some(label => PANEL_LABELS.includes(label?.trim()))) return entry;
+        }
+      }
+      return null;
+    }
+
     btn.addEventListener('click', async () => {
       const existingTab = findExistingPanelTab();
       if (existingTab) {
         existingTab.click();
+        return;
+      }
+
+      const pluginEntry = findNativePluginEntry();
+      if (pluginEntry) {
+        pluginEntry.click();
         return;
       }
 

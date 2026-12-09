@@ -138,6 +138,41 @@ test('uses input plus cached tokens, the comfort ceiling and the physical model 
   assert.equal((await evaluate()).metrics.effectiveBudget, 200000);
 });
 
+test('yields to Prism Ch24 only when its own config and the host enable it', async t => {
+  const { options, base } = await fixture(t);
+  const prism = join(options.pluginsDir, 'obsidian-prism');
+  const plugin = join(prism, 'plugin.json');
+  const config = join(prism, 'config.json');
+  const status = () => getContextGuardStatus({ contextGuardMode: 'auto' }, options);
+  const active = { effectiveState: 'active', competitors: [] };
+  const yielded = { effectiveState: 'yielded', competitors: ['obsidian-prism'] };
+  await writeJson(join(prism, 'hooks.json'), {
+    'context-guard': { PreInvocation: [{ command: 'node ctx_guard.mjs' }] },
+  });
+  assert.deepEqual(status(), active);
+  for (const value of ['off', false, 'true', 'auto']) {
+    await writeJson(config, { contextGuard: value });
+    assert.deepEqual(status(), active);
+  }
+  for (const value of ['on', true]) {
+    await writeJson(config, { contextGuard: value });
+    assert.deepEqual(status(), yielded);
+  }
+  await writeJson(plugin, { disabled: true });
+  assert.deepEqual(status(), active);
+  await writeJson(plugin, { enabled: true });
+  await writeJson(options.configPath, { plugins: { 'obsidian-prism': { enabled: false } } });
+  assert.deepEqual(status(), active);
+  await writeJson(options.configPath, { plugins: { 'obsidian-prism': true } });
+  assert.deepEqual(status(), yielded);
+  const linkedPrism = join(base, 'linked-prism');
+  const linkedPlugins = join(base, 'linked-plugins');
+  await mkdir(linkedPlugins);
+  await writeJson(join(linkedPrism, 'config.json'), { contextGuard: 'on' });
+  await symlink(linkedPrism, join(linkedPlugins, 'obsidian-prism'), 'junction');
+  assert.deepEqual(getContextGuardStatus({ contextGuardMode: 'auto' }, { ...options, pluginsDir: linkedPlugins }), active);
+});
+
 test('deduplicates tool invocations while allowing escalation and spaced critical reminders', async t => {
   const { transcript, evaluate, preferences } = await fixture(t);
   await preferences({ contextGuardMode: 'auto' });

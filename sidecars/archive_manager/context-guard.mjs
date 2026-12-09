@@ -111,10 +111,20 @@ export function detectCompetingContextGuards({
   const config = readJson(configPath, 1024 * 1024);
   const competitors = new Set();
   for (const name of readDirectories(pluginsDir)) {
-    if (name.toLowerCase() === 'archive-manager') continue;
+    const pluginName = name.toLowerCase();
+    if (pluginName === 'archive-manager') continue;
     const enabled = configuredPluginEnabled(config, name);
     if (enabled === false) continue;
     const directory = join(pluginsDir, name);
+    if (pluginName === 'obsidian-prism') {
+      if (!isLocalAbsolutePath(directory) || /^[\\/]{2}/u.test(directory) ||
+          !isDirectory(pluginsDir) || !isDirectory(directory)) continue;
+      const manifest = readJson(join(directory, 'plugin.json'));
+      if (manifest?.disabled === true || manifest?.enabled === false) continue;
+      const prismConfig = readJson(join(directory, 'config.json'), 1024 * 1024);
+      if (prismConfig?.contextGuard === 'on' || prismConfig?.contextGuard === true) competitors.add(name);
+      continue;
+    }
     const directoryMatches = GUARD_PATTERN.test(name);
     const hooks = readJson(join(directory, 'hooks.json'));
     if (hooks ? findContextHooks(hooks, directoryMatches).length === 0 : !directoryMatches) continue;

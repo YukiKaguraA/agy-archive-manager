@@ -42,7 +42,7 @@ Workspace browsing · Full-text search · Preview without restoring · Handoff &
 - **Workspace browsing**: Library contains Active, Archived, Starred, All, Idle, and Trash. Active opens first and expands the most recently updated workspace, loading up to 50 sessions per page.
 - **Combined search field**: Switch between Exact text and Keywords from the dropdown on the right. Filter by last activity, host group, or tag, with highlighted matches.
 - **Read without restoring**: Preview past conversations directly, switch between formatted and raw views, and expand a collapsed activity summary beneath assistant replies to inspect tool calls, changed files, and redacted commands.
-- **New chats, handoff, and turn forking**: Start chats in any workspace, continue in a new chat with an editable redacted handoff, or right-click any message to fork from that turn; reuse the current model by default or choose from live official models.
+- **New chats, handoff, and turn forking**: Start chats in any workspace or continue with an editable, redacted handoff brief. Open the Antigravity v2.39+ native fork controls from the message menu, and use the “Forked from” badge to navigate to the original chat.
 - **Read-only AI history search (MCP)**: Built-in zero-dependency local `history` stdio MCP server exposing four progressive tools (`list_tags`, `search`, `get_brief`, `read_excerpt`) with automatic redaction; disable it in one click from Settings to restore zero tool injection.
 - **Statistics and storage check**: Cards show turns, steps, files, and size; the Statistics tab shows tool calls, file changes, and token counts; Settings runs an on-demand read-only storage check with category usage, language-server memory, and a top-ten list.
 - **Trash and undo**: Moving a session to Trash archives it first and preserves its previous archive state on restore (7-day default retention, configurable 1–365 days). Batch archive/restore and idle cleanup support undo.
@@ -95,7 +95,7 @@ Use the top navigation to switch between Library, Tags, and Settings, or click `
 | Find an old conversation | Exact text or Keywords search, expandable workspaces, group / tag filters, and sorting | Top of the panel |
 | Filter by activity | Choose Today, This week, Last week, This month, Last month, This year, or Earlier. Weeks start on Monday | All time dropdown |
 | Create or continue in a new chat | Start a chat in any workspace, or generate an editable redacted handoff in the same/another workspace with model and inheritance options | Top bar `+ New`, preview toolbar `↪ Transfer / Continue` |
-| Fork from a message | Right-click any message and choose **Fork from this message**; the handoff stops at that turn and keeps the original chat by default | Messages context menu |
+| Fork from a message | On Antigravity v2.39+, choose **Fork in the original chat**, then use the native Fork control in the reply or header. **Handoff forks from messages** is off by default and can be enabled in Settings to create a new chat with a redacted brief through the selected turn. | Messages context menu and Settings |
 | Inspect assistant activity | Expand the collapsed tool/file summary beneath an assistant reply to view tool calls, changed files, and redacted commands | Messages |
 | Archive / restore | Amber **Archive** / green **Restore**, with undo | Cards, preview toolbar |
 | Work in bulk | Select chats to archive, restore, or batch-export Markdown; archived chats can also be moved to Trash | **Batch** button |
@@ -128,12 +128,14 @@ If you also use [**Usage & Speed Monitor**](https://github.com/yuhuan-dev/antigr
 | Input / cache-read / output tokens, cache hit rate, model breakdown | ✅ From transcript (when present) | ✅ From local read-only ledger |
 | Thinking vs. response token breakdown | — | ✅ |
 | Mean tokens/s, mean TTFT, peak context & ratio | — | ✅ |
+| Estimated API cost, cache savings, and reference currency | — | ✅ When pricing and exchange-rate data are available |
 
 <p align="center">
   <img src="docs/screenshots/preview-stats.png" width="100%" alt="Statistics tab showing Usage Monitor ledger token and model breakdown" />
 </p>
 
 - The source pill clearly indicates whether metrics come from `Usage Monitor` or `Conversation log`, and distinguishes unrecorded sessions from ledger errors.
+- Estimated API costs cover usage with known prices, and currency conversions use locally cached exchange rates. Billing and subscription quotas follow your provider.
 - If the ledger is missing, unrecorded, incompatible, or unreadable, the panel warns only on actual ledger errors and falls back cleanly to transcript counts. Session Manager never writes to Usage Monitor data.
 
 > Acknowledgements: Special thanks to [**yuhuan-dev/antigravity-usage-monitor**](https://github.com/yuhuan-dev/antigravity-usage-monitor) for maintaining a clean, reliable local usage ledger so Session Manager can display richer per-session token and speed telemetry non-invasively.

@@ -14,6 +14,7 @@ import { createSessionDetailStats } from './session-detail-stats.mjs';
 import { createPluginUpdater } from './plugin-updater.mjs';
 import { startSidebarInjector } from './sidebar_injector.mjs';
 import { createModelsService } from './models-service.mjs';
+import { classifyConversationSummary, isHiddenAuxiliarySession, MAX_SUMMARY_BYTES, readIndexedRelationship } from './summary-relations.mjs';
 import {
   buildTransferPrompt, filePaths, inspectHandoffSnapshot, isWriteTool, normalizedPath,
   normalizeToolName, redactSensitiveText, toolArgs,
@@ -232,6 +233,7 @@ const VALID_UPDATE_MODES = new Set(['manual', 'auto', 'off']);
 const ROLE_NAME_FIELDS = ['userDisplayName', 'assistantDisplayName'];
 const EXPORT_BOOLEAN_FIELDS = ['exportRedactSecrets', 'exportFrontmatter'];
 const AI_HISTORY_BOOLEAN_FIELDS = ['aiHistoryMcpEnabled', 'aiHistoryIncludeArchived'];
+const HANDOFF_FORK_FIELD = 'handoffForkEnabled';
 const EXPORT_BATCH_LIMIT = 100;
 
 function validRetention(days) {
@@ -287,7 +289,7 @@ function readPreferences() {
       (store.themeAccent !== undefined && !VALID_THEME_ACCENTS.has(store.themeAccent)) ||
       (store.fontScale !== undefined && !VALID_FONT_SCALES.has(store.fontScale)) ||
       (store.pluginUpdateMode !== undefined && !VALID_UPDATE_MODES.has(store.pluginUpdateMode)) ||
-      [...EXPORT_BOOLEAN_FIELDS, ...AI_HISTORY_BOOLEAN_FIELDS].some(field => Object.hasOwn(store, field) && typeof store[field] !== 'boolean') ||
+      [...EXPORT_BOOLEAN_FIELDS, ...AI_HISTORY_BOOLEAN_FIELDS, HANDOFF_FORK_FIELD].some(field => Object.hasOwn(store, field) && typeof store[field] !== 'boolean') ||
       contextPreferenceError(store) ||
       ROLE_NAME_FIELDS.some(field => normalizeRoleDisplayName(store[field]) === null)) {
     throw new Error(t('preferencesInvalid'));
@@ -402,7 +404,8 @@ function parseIsoMs(tsStr) {
   return Number.isFinite(t) ? t : 0;
 }
 
-function getConversationStatus(conversation, nowMs = Date.now()) {
+function getConversationStatus(conversation, nowMs = Date.now(), id = conversation.id,
+    indexed = id ? loadDbStatsMap(id).get(id)?.relationship : null) {
   const annotations = conversation.annotations || {};
   const metadata = conversation.metadata || {};
   const state = conversation.state || {};
@@ -410,13 +413,15 @@ function getConversationStatus(conversation, nowMs = Date.now()) {
   const lastModified = state.updateTime || metadata.createTime || '';
   const lastModifiedMs = parseIsoMs(lastModified);
   const idleDays = lastModifiedMs > 0 ? Math.max(0, Math.floor((nowMs - lastModifiedMs) / 86400000)) : 0;
+  const relation = classifyConversationSummary(conversation, id, indexed);
   return {
     archived: annotations.archived === true,
     pinned: annotations.pinned === true,
     starred: annotations.starred === true,
     runState,
     isRunning: runState === 'RUN_STATE_RUNNING' || runState === 'RUN_STATE_CANCELLING',
-    isSubagent: Boolean(metadata.parentConversationId),
+    isSubagent: isHiddenAuxiliarySession(relation),
+    forkParentId: relation.isStandaloneFork ? relation.forkParentId : '',
     lastModified,
     lastModifiedMs,
     idleDays,
@@ -467,32 +472,38 @@ function openReadOnlyDb() {
 }
 
 // Read step_count and workspace fallback from read-only SQLite summary index
-function loadDbStatsMap(id) {
+function loadDbStatsMap(scope) {
   const map = new Map();
+  if (Array.isArray(scope) && !scope.length) return map;
   try {
     const index = openReadOnlyDb();
     if (!index) return map;
     const { db } = index;
     const { schema_version: schemaVersion } = db.prepare('PRAGMA schema_version').get();
     if (index.schemaVersion !== schemaVersion) {
-      const columns = db.prepare('PRAGMA table_info(conversation_summaries)').all();
-      index.groupColumn = columns.some(column => column.name === 'group_id') ? ', group_id' : '';
-      const subagent = columns.flatMap(({ name }) => name === 'parent_conversation_id' ? ["trim(parent_conversation_id) <> ''"]
-        : name === 'nesting_depth' ? ['nesting_depth > 0'] : []);
-      index.subagentColumn = subagent.length ? ', (' + subagent.join(' OR ') + ') AS indexed_subagent' : '';
+      const columns = new Set(db.prepare('PRAGMA table_info(conversation_summaries)').all().map(({ name }) => name));
+      index.extraColumns = ['group_id', 'source', 'parent_conversation_id', 'nesting_depth']
+        .filter(name => columns.has(name)).map(name => ', ' + name).join('');
+      if (columns.has('raw_summary')) {
+        index.extraColumns += `, CASE WHEN length(raw_summary) <= ${MAX_SUMMARY_BYTES} THEN raw_summary END AS raw_summary`;
+      }
       index.schemaVersion = schemaVersion;
     }
-    const sql = 'SELECT conversation_id, step_count, workspace_uris, preview' + index.groupColumn +
-      (id === undefined ? '' : index.subagentColumn) + ' FROM conversation_summaries';
-    const rows = id === undefined ? db.prepare(sql).iterate() : db.prepare(sql + ' WHERE conversation_id = ?').iterate(id);
-    for (const r of rows) {
-      map.set(r.conversation_id, {
-        stepCount: Number(r.step_count) || 0,
-        ...workspaceFromIndex(r.workspace_uris),
-        groupId: r.group_id,
-        isSubagent: r.indexed_subagent === 1,
-        preview: (r.preview || '').trim(),
-      });
+    const sql = 'SELECT conversation_id, step_count, workspace_uris, preview' + index.extraColumns + ' FROM conversation_summaries';
+    const ids = Array.isArray(scope) ? scope : [scope];
+    for (let offset = 0; offset < ids.length; offset += 200) {
+      const batch = ids.slice(offset, offset + 200);
+      const rows = scope === undefined ? db.prepare(sql).iterate() :
+        db.prepare(sql + ' WHERE conversation_id IN (' + batch.map(() => '?').join(', ') + ')').iterate(...batch);
+      for (const r of rows) {
+        map.set(r.conversation_id, {
+          stepCount: Number(r.step_count) || 0,
+          ...workspaceFromIndex(r.workspace_uris),
+          groupId: r.group_id,
+          relationship: readIndexedRelationship(r),
+          preview: (r.preview || '').trim(),
+        });
+      }
     }
   } catch {
     closeSummaryDb();
@@ -528,13 +539,13 @@ function conversationItem(c, projectMap, dbInfo, localMeta, nowMs, trashRetentio
     .find(id => typeof id === 'string' && id.trim())?.trim() || '';
   const nativeTags = nativeTagsOf(c);
   const localTags = Array.isArray(localMeta.tags) ? normalizeTags(localMeta.tags) : null;
-  const status = getConversationStatus(c, nowMs);
+  const status = getConversationStatus(c, nowMs, c.id, dbInfo.relationship ?? null);
   const trashedAt = inTrash(localMeta) && (status.archived || localMeta.trash.phase === 'restoring')
     ? localMeta.trash.trashedAt
     : null;
   return {
     id: c.id,
-    title: (ann.title || st.summary || dbInfo.preview || trans('untitled')).trim(),
+    title: (ann.title || st.summary || dbInfo.preview || '').trim() || trans('untitled'),
     summary: (st.summary || dbInfo.preview || '').trim(),
     stepCount: dbInfo.stepCount || 0,
     createTime: md.createTime || '',
@@ -554,7 +565,7 @@ function conversationItem(c, projectMap, dbInfo, localMeta, nowMs, trashRetentio
   };
 }
 
-async function loadConversationData(id) {
+async function loadConversationData(id, { resolveForkOrigin = true } = {}) {
   // Older targeted replies omit the ID. unpackConversation has already rejected a different returned ID.
   const nativeList = id === undefined ? await listAllNativeConversations() : [{ ...await getNativeConversation(id), id }];
   const dbStats = loadDbStatsMap(id);
@@ -564,6 +575,26 @@ async function loadConversationData(id) {
   const trashRetentionMs = getTrashRetentionMs();
   const trans = createTranslator();
   const items = nativeList.map(c => conversationItem(c, projectMap, dbStats.get(c.id) || {}, store.conversations[c.id] || {}, nowMs, trashRetentionMs, trans));
+  if (resolveForkOrigin) {
+    const visibleOrigins = new Map(items.filter(item => !warnings.length && !item.isSubagent && !store.conversations[item.id]?.trash)
+      .map(item => [item.id.toLowerCase(), item]));
+    for (const item of items) {
+      if (!item.forkParentId) continue;
+      let origin = visibleOrigins.get(item.forkParentId);
+      if (id !== undefined && !warnings.length && !store.conversations[item.forkParentId]?.trash) {
+        try {
+          const parentId = item.forkParentId;
+          const native = await getNativeConversation(parentId);
+          const parent = conversationItem({ ...native, id: parentId }, projectMap, loadDbStatsMap(parentId).get(parentId) || {},
+            store.conversations[parentId] || {}, nowMs, trashRetentionMs, trans);
+          const currentMeta = readMetaForDisplay();
+          if (!parent.isSubagent && !currentMeta.warnings.length && !currentMeta.store.conversations[parentId]?.trash) origin = parent;
+        } catch {}
+      }
+      item.forkParentExists = Boolean(origin);
+      item.forkParentTitle = origin ? redactSensitiveText(origin.title) : '';
+    }
+  }
   return { items, warnings, savedTags: getSavedTags(store) };
 }
 
@@ -605,8 +636,11 @@ async function loadSnapshot(data, paged) {
 async function getArchivedCount() {
   const all = await listAllNativeConversations();
   const { store } = readMetaForDisplay();
-  return all.filter(c => c.annotations?.archived === true && !c.metadata?.parentConversationId &&
-    !inTrash(store.conversations[c.id])).length;
+  const archived = all.filter(item => item.annotations?.archived === true && !inTrash(store.conversations[item.id]));
+  const stats = loadDbStatsMap(archived.map(({ id }) => id));
+  return archived.filter(item => !isHiddenAuxiliarySession(
+    classifyConversationSummary(item, item.id, stats.get(item.id)?.relationship),
+  )).length;
 }
 
 function activityFilePath(path, workspaceRoot) {
@@ -854,7 +888,7 @@ function activityWorkspaceRoot(projectId) {
 }
 
 async function loadConversationPreview(conversationId, { includeActivity = true } = {}) {
-  const { items: [conv], warnings } = await loadConversationData(conversationId);
+  const { items: [conv], warnings } = await loadConversationData(conversationId, { resolveForkOrigin: includeActivity });
   const { source, messages, forkable, forkCompactSteps } = loadTranscript(conversationId, warnings,
     includeActivity, includeActivity ? activityWorkspaceRoot(conv.projectId) : null);
   if (source === 'transcript') warnings.push(t('transcriptCompact'));
@@ -927,6 +961,7 @@ function preferenceResponse(store) {
     defaultExportDir: DEFAULT_EXPORT_DIR,
     exportRedactSecrets: store.exportRedactSecrets === true,
     exportFrontmatter: store.exportFrontmatter === true,
+    handoffForkEnabled: store.handoffForkEnabled === true,
     aiHistoryMcpEnabled, aiHistoryIncludeArchived,
     aiHistoryStatus: {
       enabled: aiHistoryMcpEnabled,
@@ -953,6 +988,7 @@ registerApi('/api/preferences', serializeMutation(async data => {
   const writesAccent = Object.hasOwn(data, 'themeAccent');
   const writesFont = Object.hasOwn(data, 'fontScale');
   const writesUpdateMode = Object.hasOwn(data, 'pluginUpdateMode');
+  const writesHandoffFork = Object.hasOwn(data, HANDOFF_FORK_FIELD);
   const rolePatch = ROLE_NAME_FIELDS.filter(field => Object.hasOwn(data, field))
     .map(field => [field, normalizeRoleDisplayName(data[field])]);
   const contextPatch = ['defaultNewSessionModel', ...Object.keys(CONTEXT_GUARD_DEFAULTS)]
@@ -960,7 +996,7 @@ registerApi('/api/preferences', serializeMutation(async data => {
   const exportPatch = EXPORT_BOOLEAN_FIELDS.filter(field => Object.hasOwn(data, field)).map(field => [field, data[field]]);
   const historyPatch = AI_HISTORY_BOOLEAN_FIELDS.filter(field => Object.hasOwn(data, field)).map(field => [field, data[field]]);
   if (!writesLanguage && !writesExport && !writesRetention && !writesAccent && !writesFont && !writesUpdateMode &&
-      !rolePatch.length && !contextPatch.length && !exportPatch.length && !historyPatch.length) {
+      !writesHandoffFork && !rolePatch.length && !contextPatch.length && !exportPatch.length && !historyPatch.length) {
     return preferenceResponse(readPreferences());
   }
 
@@ -973,6 +1009,7 @@ registerApi('/api/preferences', serializeMutation(async data => {
   if (rolePatch.some(([, value]) => value === null)) throw new Error(t('invalidRoleDisplayName'));
   if (exportPatch.some(([, value]) => typeof value !== 'boolean')) throw new Error(t('invalidExportOptions'));
   if (historyPatch.some(([, value]) => typeof value !== 'boolean')) throw new Error(t('invalidAiHistoryOptions'));
+  if (writesHandoffFork && typeof data.handoffForkEnabled !== 'boolean') throw new Error(t('invalidHandoffForkOption'));
   if (writesExport && exportDir !== null && exportDir !== '' && !validExportPath(exportDir)) {
     throw new Error(t('invalidExportDirectory'));
   }
@@ -985,6 +1022,7 @@ registerApi('/api/preferences', serializeMutation(async data => {
   if (writesAccent) next.themeAccent = themeAccent;
   if (writesFont) next.fontScale = fontScale;
   if (writesUpdateMode) next.pluginUpdateMode = pluginUpdateMode;
+  if (writesHandoffFork) next.handoffForkEnabled = data.handoffForkEnabled;
   for (const [field, value] of rolePatch) {
     if (value) next[field] = value;
     else delete next[field];
@@ -1206,8 +1244,10 @@ registerApi('/api/preview', async (data) => {
 registerApi('/api/conversation-detail-stats', async ({ conversationId }) => {
   if (!isSafeConversationId(conversationId)) throw new Error(t('invalidDetailConversation'));
   const conversation = await getNativeConversation(conversationId);
-  if (getConversationStatus(conversation).isSubagent) throw new Error(t('detailNotAvailable'));
-  const detail = await inspectSessionDetail(conversationId);
+  if (getConversationStatus(conversation, Date.now(), conversationId).isSubagent) {
+    throw new Error(t('detailNotAvailable'));
+  }
+  const detail = await inspectSessionDetail(conversationId, { locale: getRequestLanguage() });
   if (!detail) throw new Error(t('detailNotAvailable'));
   return { ...detail, warnings: detail.warnings.map(key => t(key) ?? t('detailNotAvailable')) };
 });
@@ -1543,7 +1583,7 @@ async function transferSource(id, store) {
   if (store.conversations[id]?.trash) throw new Error(t('transferBlockedTrash'));
   const native = await getNativeConversation(id);
   const stats = loadDbStatsMap(id).get(id) || {};
-  if (getConversationStatus(native).isSubagent || stats.isSubagent) throw new Error(t('transferBlockedSubagent'));
+  if (getConversationStatus(native, Date.now(), id, stats.relationship ?? null).isSubagent) throw new Error(t('transferBlockedSubagent'));
   const projectMap = loadProjectMap();
   const item = conversationItem({ ...native, id }, projectMap, stats, store.conversations[id] || {},
     Date.now(), getTrashRetentionMs(), createTranslator());
@@ -1554,6 +1594,7 @@ async function transferSource(id, store) {
 
 function forkOptions(data) {
   if (!Object.hasOwn(data, 'upToStepIndex')) return {};
+  if (readPreferencesOrDefault().handoffForkEnabled !== true) throw new Error(t('handoffForkDisabled'));
   const { upToStepIndex, forkTurnLabel = '', forkTranscriptSource, forkBoundary } = data;
   if (!Number.isSafeInteger(upToStepIndex) || upToStepIndex < 0 ||
       typeof forkTurnLabel !== 'string' || [...forkTurnLabel.trim()].length > 40 ||
@@ -1653,8 +1694,8 @@ registerApi('/api/transfer-conversation', serializeMutation(async data => {
         const current = await getNativeConversation(sourceId);
         sourceArchived = getKnownArchiveState(current);
         if (!sourceArchived) {
-          const status = getConversationStatus(current);
-          if (status.isSubagent || loadDbStatsMap(sourceId).get(sourceId)?.isSubagent) throw new Error(t('transferBlockedSubagent'));
+          const status = getConversationStatus(current, Date.now(), sourceId);
+          if (status.isSubagent) throw new Error(t('transferBlockedSubagent'));
           requireIdle(status, 'archive');
           try {
             await updateNativeAnnotations(sourceId, { archived: true });
@@ -1679,7 +1720,8 @@ registerApi('/api/transfer-conversation', serializeMutation(async data => {
 }));
 
 registerApi('/api/storage-health', async ({ force }) => storageHealth.scan({
-  force: force === true, locale: getRequestLanguage(), loadConversations: async () => (await loadConversationData()).items,
+  force: force === true, locale: getRequestLanguage(),
+  loadConversations: async () => (await loadConversationData(undefined, { resolveForkOrigin: false })).items,
 }));
 
 function setSavedTags(store, tags) {

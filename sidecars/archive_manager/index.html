@@ -1461,6 +1461,10 @@
     .stats-grid { display:grid; gap:8px; grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr)); }
     .stats-grid div, .file-row, .stat-row { padding:5px; overflow-wrap:anywhere; }
     .stats-grid strong { display:block; color:var(--am-accent); }
+    .fork-origin-pill { max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    button.fork-origin-pill { cursor:pointer; }
+    .fork-origin-pill.is-missing { opacity:.75; }
+    #pvForkOrigin { margin:4px 0; min-width:0; }
     .telemetry-head { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-bottom:8px; }
     .telemetry-pill.is-enhanced {
       background: color-mix(in srgb, #16a34a 14%, transparent);
@@ -1768,6 +1772,18 @@
           </div>
         </section>
 
+        <section id="handoffForkCard" class="settings-card" aria-labelledby="handoffForkHeading">
+          <div class="settings-card-head">
+            <h2 id="handoffForkHeading" class="settings-card-title" data-i18n="handoffForkHeading">历史节点交接分叉</h2>
+            <span id="handoffForkStateBadge" class="settings-state-badge" role="status"></span>
+          </div>
+          <div class="session-options">
+            <label><input id="handoffForkToggle" type="checkbox"> <span data-i18n="handoffForkOption">在预览右键菜单中启用「从此消息交接分叉」</span></label>
+          </div>
+          <p id="handoffForkHint" class="modal-desc" data-i18n="handoffForkHint">Antigravity v2.39+ 支持原生分叉与 Git Worktree。交接分叉可用于跨工作区，或直接从已归档会话的历史消息新建对话。</p>
+          <div id="handoffForkStatus" class="settings-status" role="status" hidden></div>
+        </section>
+
         <section class="settings-card" aria-labelledby="defaultModelHeading">
           <div class="settings-card-head">
             <h2 id="defaultModelHeading" class="settings-card-title" data-i18n="defaultModelHeading">新建与续聊默认模型</h2>
@@ -1933,6 +1949,7 @@
           <div id="storageResults" hidden>
             <div id="storageKpis" class="stats-grid"></div>
             <div id="storageCategories"></div>
+            <p id="storageColdArchive" class="modal-desc" hidden></p>
             <h3 data-i18n="storageTop">体积前 10 的会话</h3>
             <div id="storageConsumers"></div>
           </div>
@@ -2007,6 +2024,7 @@
               <input id="pvTitleInput" class="title-edit-input" style="display:none;" data-i18n-label="conversationTitle" />
               <button id="pvRenameBtn" class="btn btn-sm" data-i18n-title="renameHelp">✏️ 重命名</button>
             </div>
+            <div id="pvForkOrigin" hidden></div>
             <div id="pvToolbar" class="preview-toolbar">
               <button id="pvOpenBtn" class="btn btn-sm btn-primary" data-i18n="openChat">↗ 打开对话</button>
               <button id="pvTransferBtn" class="btn btn-sm" type="button" data-i18n="transferSession" disabled hidden>↪ 转移 / 续聊</button>
@@ -2187,7 +2205,23 @@
         batchExportEmpty: "未导出任何会话",
         batchExportFailedCount: count => count + ' 条失败',
         batchExportRevealFailed: error => '无法打开导出目录 · ' + error,
-        ctxForkFromMessage: "从此消息分叉开新对话",
+        ctxForkFromMessage: "从此消息交接分叉",
+        ctxNativeFork: "在原生对话中分叉",
+        nativeForkGuideToast: "已切入原生对话。可从已完成回复下方或对话菜单选择「Fork」，并按需创建 Git Worktree。",
+        nativeForkManualToast: "请从 Antigravity 左侧栏打开原会话，再选择「Fork」。",
+        forkOrigin: title => "🌿 分叉自 " + title,
+        forkOriginMissing: "🌿 分叉自（原会话不可用）",
+        handoffForkHeading: "历史节点交接分叉",
+        handoffForkOption: "在预览右键菜单中启用「从此消息交接分叉」",
+        handoffForkHint: "Antigravity v2.39+ 支持原生分叉与 Git Worktree。交接分叉可用于跨工作区，或直接从已归档会话的历史消息新建对话。",
+        handoffForkOff: "已关闭 · 默认用原生分叉",
+        handoffForkOn: "已开启",
+        estimatedCost: "等效 API 花费",
+        cacheSavedCost: "缓存节省",
+        partialPricingHint: count => "有 " + count + " 步模型未收录单价，未计入花费。",
+        storageSystemMemory: "系统可用内存",
+        storageColdArchive: (count, size) => "Obsidian Prism 离线冷归档 · " + count + " 批 · " + size,
+        storageColdActive: "正在执行离线归档，请完成后重新扫描。",
         forkTurnLabel: turn => '第 ' + turn + ' 轮',
         forkNotice: turn => '将从' + turn + '的所选消息分叉，交接内容截至该消息。',
         msgActivitySummary: (tools, files) => '🔧 工具 ' + tools + ' 次 · 改动 ' + files + ' 个文件',
@@ -2459,7 +2493,23 @@
         batchExportEmpty: "No sessions were exported",
         batchExportFailedCount: count => count + ' failed',
         batchExportRevealFailed: error => 'Could not open the export folder · ' + error,
-        ctxForkFromMessage: "Fork from this message",
+        ctxForkFromMessage: "Handoff fork from this message",
+        ctxNativeFork: "Fork in Antigravity",
+        nativeForkGuideToast: "Antigravity is open. Choose Fork from a completed reply or the conversation menu. A new Git Worktree is available for Git repositories.",
+        nativeForkManualToast: "Open the conversation in the Antigravity sidebar and choose Fork.",
+        forkOrigin: title => "🌿 Forked from " + title,
+        forkOriginMissing: "🌿 Forked from (original conversation unavailable)",
+        handoffForkHeading: "Message handoff forks",
+        handoffForkOption: "Enable “Handoff fork from this message” in the preview menu",
+        handoffForkHint: "Antigravity 2.39+ supports native forks and Git Worktrees. Use handoff forks across workspaces or to start from a message in an archived conversation.",
+        handoffForkOff: "Off · use native Fork by default",
+        handoffForkOn: "On",
+        estimatedCost: "Estimated API cost",
+        cacheSavedCost: "Cache savings",
+        partialPricingHint: count => "" + count + " steps without prices were excluded from the estimate.",
+        storageSystemMemory: "Available system memory",
+        storageColdArchive: (count, size) => "Obsidian Prism cold archive · " + count + " batches · " + size,
+        storageColdActive: "An offline archive task is active. Scan again after it finishes.",
         forkTurnLabel: turn => 'Turn ' + turn,
         forkNotice: turn => 'The new session will fork at the selected message in ' + turn + '. The handoff ends at that message.',
         msgActivitySummary: (tools, files) => '🔧 ' + tools + (tools === '1' ? ' tool call' : ' tool calls') + ' · ' + files + (files === '1' ? ' file changed' : ' files changed'),
@@ -2731,7 +2781,23 @@
         batchExportEmpty: "未匯出任何會話",
         batchExportFailedCount: count => count + ' 筆失敗',
         batchExportRevealFailed: error => '無法開啟匯出資料夾 · ' + error,
-        ctxForkFromMessage: "從此訊息分支建立新對話",
+        ctxForkFromMessage: "從此訊息交接分支",
+        ctxNativeFork: "在原生對話中分支",
+        nativeForkGuideToast: "已切換至原生對話。可從已完成的回覆下方或對話選單選擇「Fork」，並視需要建立 Git Worktree。",
+        nativeForkManualToast: "請從 Antigravity 左側欄開啟原會話，再選擇「Fork」。",
+        forkOrigin: title => "🌿 分支自 " + title,
+        forkOriginMissing: "🌿 分支自（原會話不可用）",
+        handoffForkHeading: "歷史節點交接分支",
+        handoffForkOption: "在預覽右鍵選單中啟用「從此訊息交接分支」",
+        handoffForkHint: "Antigravity v2.39+ 支援原生分支與 Git Worktree。交接分支可用於跨工作區，或直接從已封存會話的歷史訊息開啟新對話。",
+        handoffForkOff: "已關閉 · 預設用原生分支",
+        handoffForkOn: "已開啟",
+        estimatedCost: "等效 API 費用",
+        cacheSavedCost: "快取節省",
+        partialPricingHint: count => "有 " + count + " 步未收錄模型單價，未計入費用。",
+        storageSystemMemory: "系統可用記憶體",
+        storageColdArchive: (count, size) => "Obsidian Prism 離線冷封存 · " + count + " 批 · " + size,
+        storageColdActive: "正在執行離線封存，請完成後重新掃描。",
         forkTurnLabel: turn => '第 ' + turn + ' 輪',
         forkNotice: turn => '將從' + turn + '選取的訊息建立分支，交接內容截至該訊息。',
         msgActivitySummary: (tools, files) => '🔧 工具 ' + tools + ' 次 · 修改 ' + files + ' 個檔案',
@@ -3003,7 +3069,23 @@
         batchExportEmpty: "エクスポートされたセッションはありません",
         batchExportFailedCount: count => count + ' 件失敗',
         batchExportRevealFailed: error => '保存先を開けませんでした · ' + error,
-        ctxForkFromMessage: "このメッセージから分岐",
+        ctxForkFromMessage: "このメッセージから引き継ぎ分岐",
+        ctxNativeFork: "Antigravity で分岐",
+        nativeForkGuideToast: "Antigravity の会話を開きました。完了した返信の下、または会話メニューから「Fork」を選択できます。Git リポジトリでは新しい Worktree も選べます。",
+        nativeForkManualToast: "Antigravity のサイドバーから元の会話を開き、「Fork」を選択してください。",
+        forkOrigin: title => "🌿 分岐元: " + title,
+        forkOriginMissing: "🌿 分岐元（元の会話を表示できません）",
+        handoffForkHeading: "メッセージ引き継ぎ分岐",
+        handoffForkOption: "プレビューの右クリックメニューで「このメッセージから引き継ぎ分岐」を表示",
+        handoffForkHint: "Antigravity 2.39 以降は標準分岐と Git Worktree に対応しています。別のワークスペースやアーカイブ済み会話のメッセージから開始する場合は引き継ぎ分岐を使えます。",
+        handoffForkOff: "オフ · 標準分岐を使用",
+        handoffForkOn: "オン",
+        estimatedCost: "推定 API 費用",
+        cacheSavedCost: "キャッシュによる節約",
+        partialPricingHint: count => "" + count + " ステップは単価未登録のため費用に含まれていません。",
+        storageSystemMemory: "システムの使用可能メモリ",
+        storageColdArchive: (count, size) => "Obsidian Prism コールドアーカイブ · " + count + " バッチ · " + size,
+        storageColdActive: "オフラインアーカイブの処理後に再スキャンしてください。",
         forkTurnLabel: turn => 'ターン ' + turn,
         forkNotice: turn => turn + ' の選択したメッセージから分岐します。引き継ぎはそのメッセージまでです。',
         msgActivitySummary: (tools, files) => '🔧 ツール ' + tools + ' 回 · 変更ファイル ' + files + ' 件',
@@ -3276,7 +3358,23 @@
         batchExportEmpty: "내보낸 대화가 없습니다",
         batchExportFailedCount: count => count + '개 실패',
         batchExportRevealFailed: error => '내보내기 폴더를 열지 못했습니다 · ' + error,
-        ctxForkFromMessage: "이 메시지에서 새 대화로 분기",
+        ctxForkFromMessage: "이 메시지에서 인계 분기",
+        ctxNativeFork: "Antigravity에서 분기",
+        nativeForkGuideToast: "Antigravity 대화를 열었습니다. 완료된 응답 아래나 대화 메뉴에서 ‘Fork’를 선택하세요. Git 저장소에서는 새 Worktree도 선택할 수 있습니다.",
+        nativeForkManualToast: "Antigravity 사이드바에서 원본 대화를 열고 ‘Fork’를 선택하세요.",
+        forkOrigin: title => "🌿 분기 원본: " + title,
+        forkOriginMissing: "🌿 분기 원본(원본 대화를 볼 수 없음)",
+        handoffForkHeading: "메시지 인계 분기",
+        handoffForkOption: "미리 보기 메뉴에서 ‘이 메시지에서 인계 분기’ 표시",
+        handoffForkHint: "Antigravity 2.39 이상은 기본 분기와 Git Worktree를 지원합니다. 인계 분기로 다른 작업 공간이나 보관된 대화의 메시지에서 새 대화를 시작할 수 있습니다.",
+        handoffForkOff: "꺼짐 · 기본 분기 사용",
+        handoffForkOn: "켜짐",
+        estimatedCost: "예상 API 비용",
+        cacheSavedCost: "캐시 절감액",
+        partialPricingHint: count => "가격이 없는 " + count + "개 단계는 비용에서 제외되었습니다.",
+        storageSystemMemory: "사용 가능한 시스템 메모리",
+        storageColdArchive: (count, size) => "Obsidian Prism 오프라인 백업 · " + count + "개 배치 · " + size,
+        storageColdActive: "오프라인 보관 작업이 진행 중입니다. 완료 후 다시 스캔하세요.",
         forkTurnLabel: turn => turn + '번째 턴',
         forkNotice: turn => turn + '에서 선택한 메시지를 기준으로 분기합니다. 인계 내용은 해당 메시지까지 포함합니다.',
         msgActivitySummary: (tools, files) => '🔧 도구 ' + tools + '회 · 변경 파일 ' + files + '개',
@@ -5141,6 +5239,23 @@
       }
     }
 
+    function forkOriginHtml(item) {
+      if (!item?.forkParentId) return '';
+      if (!item.forkParentExists) return '<span class="pill fork-origin-pill is-missing">' + escapeHtml(t('forkOriginMissing')) + '</span>';
+      const label = escapeHtml(t('forkOrigin', item.forkParentTitle || t('conversationTitle')));
+      return '<button type="button" class="pill fork-origin-pill" data-fork-parent-id="' + escapeHtml(item.forkParentId) +
+        '" title="' + label + '">' + label + '</button>';
+    }
+
+    function openForkOrigin(event) {
+      const id = event.target.closest?.('[data-fork-parent-id]')?.dataset.forkParentId;
+      if (!id) return;
+      event.stopPropagation();
+      return openPreview(id);
+    }
+
+    $('pvForkOrigin').addEventListener('click', openForkOrigin);
+
     function renderCard(pane, item) {
       const card = document.createElement('div');
       card.className = 'conv-card' + (item.id === state.selectedId ? ' selected' : '');
@@ -5181,6 +5296,7 @@
           ${stepText}
           <span>·</span><span>${escapeHtml(formatTime(item.lastModifiedMs, item.lastModified))}</span>
           ${item.groupId ? `<span class="pill">${escapeHtml(item.groupId)}</span>` : ''}
+          ${forkOriginHtml(item)}
         </div>
         <div class="card-storage"></div>
         ${trash ? `<div class="card-trash-info">${escapeHtml(formatTrashInfo(item))}</div>` : ''}
@@ -5197,6 +5313,7 @@
 
       paintCardNote(card, item.note);
       paintCardTags(card, item.tags);
+      if (item.forkParentExists) card.querySelector('[data-fork-parent-id]')?.addEventListener('click', openForkOrigin);
       card.addEventListener('click', () => {
         if (state.batchMode) {
           selectItem(item, !state.checkedIds.has(item.id));
@@ -5513,6 +5630,7 @@
       resetDetailStats();
       state.selectedId = convId;
       state.previewData = null;
+      $('pvForkOrigin').hidden = true;
       if (!previous) setMetaEditorExpanded(false);
       if (!state.pendingBatch || (state.pendingDeleteId && state.pendingDeleteId !== convId)) closeDeleteModal();
       if (previous && $('pvTitleInput').style.display !== 'none') $('pvRenameBtn').textContent = t('save');
@@ -5596,6 +5714,8 @@
       const d = state.previewData;
       if (!d) return;
       $('pvTitle').textContent = d.title;
+      $('pvForkOrigin').innerHTML = forkOriginHtml(d);
+      $('pvForkOrigin').hidden = !d.forkParentId;
       updatePreviewArchiveButton();
       $('pvRawBtn').textContent = t(state.rawMode ? 'formatted' : 'raw');
       const trash = d.trashedAt != null || state.tab === 'trash';
@@ -6084,11 +6204,15 @@
       showDataStatus('storageScanStatus', state.storageBusy ? t('storageScanning') : (state.storageError || summary));
       if (!result) return;
       const memory = Number.isFinite(result.lsMemoryMb) ? formatBytes(result.lsMemoryMb * 1024 ** 2) : '—';
+      const mib = value => formatBytes(value * 1024 ** 2);
+      const availableMemory = Number.isFinite(result.osFreeMb)
+        ? mib(result.osFreeMb) + (Number.isFinite(result.osTotalMb) ? ' / ' + mib(result.osTotalMb) : '') : '';
       $('storageKpis').innerHTML = [
         [t('storageTotal'), formatBytes(result.totalBytes)],
         [t('storageConversations'), formatBytes(result.conversationsBytes)],
         ['brain/', formatBytes(result.brainBytes)],
         [t('storageProcess'), memory],
+        ...(availableMemory ? [[t('storageSystemMemory'), availableMemory]] : []),
       ].map(([label, value]) => `<div><strong>${escapeHtml(value)}</strong>${escapeHtml(label)}</div>`).join('');
       $('storageCategories').innerHTML = Object.entries(STORAGE_CATEGORIES).map(([kind, label]) => {
         const { count = 0, bytes = 0 } = result.categories?.[kind] ?? {};
@@ -6099,6 +6223,12 @@
           <span class="settings-state-badge${review ? ' is-warn' : ''}">${escapeHtml(t(review ? 'storageReview' : 'storageHealthy'))}</span></div>
           <progress max="100" value="${share}" aria-label="${escapeHtml(t(label))}"></progress></div>`;
       }).join('');
+      const cold = result.coldArchive;
+      $('storageColdArchive').hidden = !(cold?.present && (cold.batchCount > 0 || cold.activeTask));
+      $('storageColdArchive').textContent = $('storageColdArchive').hidden ? '' : [
+        t('storageColdArchive', number(cold.batchCount), formatBytes(cold.totalBytes)),
+        cold.activeTask ? t('storageColdActive') : '',
+      ].filter(Boolean).join(t('noticeSeparator'));
       $('storageConsumers').innerHTML = (result.topConsumers ?? []).slice(0, 10).map(item => {
         const id = escapeHtml(item.id);
         const kind = STORAGE_CATEGORIES[item.kind];
@@ -6195,6 +6325,12 @@
       renderSettingsModels();
       renderContextGuard();
       renderAiHistorySettings();
+      const handoffEnabled = state.preferences.handoffForkEnabled === true;
+      const handoffToggle = $('handoffForkToggle');
+      handoffToggle.disabled = state.settingsBusy || state.updateBusy;
+      if (!state.settingsBusy) handoffToggle.checked = handoffEnabled;
+      $('handoffForkStateBadge').classList.toggle('is-disabled', !handoffEnabled);
+      showDataStatus('handoffForkStateBadge', t(handoffEnabled ? 'handoffForkOn' : 'handoffForkOff'));
       for (const btn of $('themeAccentPicker')?.querySelectorAll?.('button') || []) {
         btn.disabled = state.settingsBusy;
       }
@@ -6462,6 +6598,8 @@
       control.addEventListener('change', () => savePreferenceToggle(control, field, 'aiHistoryStatus',
         field === 'aiHistoryMcpEnabled' && !control.checked ? 'aiHistoryDisabledNotice' : 'settingsSaved'));
     }
+    $('handoffForkToggle').addEventListener('change', () =>
+      savePreferenceToggle($('handoffForkToggle'), 'handoffForkEnabled', 'handoffForkStatus'));
 
     $('trashRetentionForm').addEventListener('submit', event => {
       event.preventDefault();
@@ -6752,10 +6890,22 @@
       return '<section class="settings-card"><h3>' + safe(title) + '</h3>' + body + '</section>';
     }
 
-    function barRow(label, count, total) {
+    function barRow(label, count, total, title = '') {
       const ratio = total > 0 ? Math.min(1, Math.max(0, count / total)) : 0;
-      return '<div class="stat-row">' + safe(label) + ' <progress max="1" value="' + safe(ratio) + '"></progress> ' +
+      const tip = title ? ' title="' + safe(title) + '"' : '';
+      return '<div class="stat-row"' + tip + '>' + safe(label) + ' <progress max="1" value="' + safe(ratio) + '"></progress> ' +
         safe(number(count)) + ' · ' + safe(number(Math.round(ratio * 100))) + '%</div>';
+    }
+
+    function formatCost(amount, code = 'USD') {
+      const digits = amount > 0 && amount < 0.01 ? 4 : 2;
+      return new Intl.NumberFormat(state.locale, { style: 'currency', currency: code, currencyDisplay: 'narrowSymbol',
+        minimumFractionDigits: digits, maximumFractionDigits: digits }).format(amount);
+    }
+
+    function referenceCost(reference, field = 'cost') {
+      return reference?.code !== 'USD' && /^[A-Z]{3}$/u.test(reference?.code) && Number.isFinite(reference[field])
+        ? '≈ ' + formatCost(reference[field], reference.code) : '';
     }
 
     function telemetryHtml(telemetry) {
@@ -6774,13 +6924,24 @@
       for (const key of ['totalTokens', 'inputTokens', 'cacheReadTokens', 'outputTokens', 'cacheHitRate', 'avgTokPerSec', 'avgTtftSec', 'peakContextTokens', 'contextLimitTokens', 'compactionCount', 'revertedStepCount']) {
         if (Number.isFinite(telemetry[key])) body += metric(key, key === 'cacheHitRate' ? number(telemetry[key] * 100) + '%' : number(telemetry[key]));
       }
+      if (Number.isFinite(telemetry.costUsd)) {
+        body += metric('estimatedCost', [formatCost(telemetry.costUsd), referenceCost(telemetry.costCurrency)].filter(Boolean).join(' '));
+        if (telemetry.savedCostUsd > 0) {
+          body += metric('cacheSavedCost', [formatCost(telemetry.savedCostUsd), referenceCost(telemetry.costCurrency, 'savedCost')].filter(Boolean).join(' '));
+        }
+      }
       body += '</div>';
+      if (telemetry.pricedSteps > 0 && telemetry.unpricedSteps > 0) {
+        body += '<p class="telemetry-notice">' + safe(t('partialPricingHint', number(telemetry.unpricedSteps))) + '</p>';
+      }
       for (const key of ['thinkingTokens', 'responseTokens']) {
         if (Number.isFinite(telemetry[key])) body += barRow(t(key), telemetry[key], telemetry.outputTokens);
       }
       if (telemetry.contextLimitTokens > 0 && Number.isFinite(telemetry.peakContextTokens)) body += barRow(t('peakContextTokens'), telemetry.peakContextTokens, telemetry.contextLimitTokens);
       for (const model of telemetry.models || []) {
-        body += barRow(model.name + ' · ' + number(model.steps) + ' ' + t('statSteps'), model.totalTokens, telemetry.totalTokens);
+        const cost = Number.isFinite(model.costUsd) ? ' · ' + formatCost(model.costUsd) : '';
+        body += barRow(model.name + ' · ' + number(model.steps) + ' ' + t('statSteps') + cost,
+          model.totalTokens, telemetry.totalTokens, referenceCost(model.costCurrency));
       }
       return sectionHtml(t('detailTokens'), body);
     }
@@ -7343,7 +7504,20 @@
     }
 
     function mayForkFromMessage(ctx) {
-      return ctx.conversation?.forkable === true && mayTransfer(ctx.conversation);
+      return state.preferences.handoffForkEnabled === true && ctx.conversation?.forkable === true && mayTransfer(ctx.conversation);
+    }
+
+    async function openNativeForkGuide({ conversation }) {
+      if (!mayTransfer(conversation)) return;
+      const ui = window.sidecar?.ui;
+      if (typeof ui?.toggleConversation === 'function') {
+        try {
+          await ui.toggleConversation(conversation.id);
+          showToast('nativeForkGuideToast');
+          return;
+        } catch {}
+      }
+      showToast('nativeForkManualToast');
     }
 
     function canForkAtMessage({ message }) {
@@ -7384,9 +7558,15 @@
         disabled: ctx => !ctx.turnMessages.items.some(item => item.content),
         action: ctx => copyMessageText(formatTurnPlainText(ctx.turnMessages.items), 'copiedTurnText'),
       },
-      { type: 'separator', visible: mayForkFromMessage },
+      { type: 'separator', visible: ctx => mayTransfer(ctx.conversation) },
       {
         icon: '🌿',
+        label: 'ctxNativeFork',
+        visible: ctx => mayTransfer(ctx.conversation),
+        action: openNativeForkGuide,
+      },
+      {
+        icon: '↪',
         label: 'ctxForkFromMessage',
         visible: mayForkFromMessage,
         disabled: ctx => !canForkAtMessage(ctx),

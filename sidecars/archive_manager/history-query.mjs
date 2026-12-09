@@ -2,6 +2,7 @@ import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, readdir
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { classifyConversationSummary, isHiddenAuxiliarySession, MAX_SUMMARY_BYTES, readIndexedRelationship } from './summary-relations.mjs';
 import { pathToFileURL } from 'node:url';
 import { resolveDataDir } from './context-guard.mjs';
 import { inspectHandoffSnapshot, redactSensitiveText } from './session-handoff.mjs';
@@ -225,15 +226,14 @@ function indexBoolean(value) {
   return null;
 }
 
-function subagentState(sources) {
-  let rootEvidence = false;
-  for (const [parent, depth] of sources) {
-    if (parent != null && typeof parent !== 'string') return true;
-    if (string(parent)) return true;
-    if (depth != null && (!integer(depth) || depth > 0)) return true;
-    if (depth === 0 || typeof parent === 'string') rootEvidence = true;
-  }
-  return rootEvidence ? false : null;
+function sessionRelation(id, live, summary) {
+  const relation = classifyConversationSummary(live, id, summary?.relationship);
+  const forkParentId = relation.isStandaloneFork ? relation.forkParentId : '';
+  const depths = [live?.nestingDepth, live?.metadata?.nestingDepth, summary?.nesting_depth];
+  const invalidDepth = depths.some(depth => depth != null && !integer(depth));
+  const knownRoot = Boolean(forkParentId) || depths.includes(0) || record(live?.metadata) ||
+    [live?.parentConversationId, summary?.parent_conversation_id].some(parent => typeof parent === 'string');
+  return { forkParentId, visible: knownRoot && !invalidDepth && !isHiddenAuxiliarySession(relation) };
 }
 
 function readSummaryIndex(db, id) {
@@ -241,10 +241,14 @@ function readSummaryIndex(db, id) {
   try {
     const schema = new Set(db.prepare('PRAGMA table_info(conversation_summaries)').all().map(col => col.name));
     if (!schema.has('conversation_id')) return indexed;
-    const columns = SUMMARY_COLUMNS.filter(col => schema.has(col)).join(', ');
-    const sql = `SELECT ${columns} FROM conversation_summaries`;
+    const columns = [...SUMMARY_COLUMNS, 'source'].filter(col => schema.has(col));
+    if (schema.has('raw_summary')) columns.push(`CASE WHEN length(raw_summary) <= ${MAX_SUMMARY_BYTES} THEN raw_summary END AS raw_summary`);
+    const sql = `SELECT ${columns.join(', ')} FROM conversation_summaries`;
     const rows = id === undefined ? db.prepare(sql).iterate() : db.prepare(`${sql} WHERE conversation_id = ?`).iterate(id);
-    for (const row of rows) indexed.set(row.conversation_id, row);
+    for (const { raw_summary, ...row } of rows) {
+      row.relationship = readIndexedRelationship({ ...row, raw_summary });
+      indexed.set(row.conversation_id, row);
+    }
     return indexed;
   } catch { return new Map(); }
 }
@@ -303,7 +307,7 @@ function workspaceOf(native, summary, projects, t) {
   return { projectLabel: label, projectId: safeIdentifier(id), projectKey: safeIdentifier(key), officialId: project?.id };
 }
 
-function toItem(id, native, summary, archived, meta, projects, t) {
+function toItem(id, native, summary, archived, meta, projects, t, forkParentId) {
   const annotation = native?.annotations;
   const timestamp = string(native?.state?.updateTime) || string(native?.metadata?.createTime) || string(summary?.last_modified_time);
   const ms = Date.parse(timestamp.includes('T') ? timestamp : timestamp.replace(' ', 'T'));
@@ -314,6 +318,7 @@ function toItem(id, native, summary, archived, meta, projects, t) {
   const nativeTags = [...tagsOf(annotation?.tags), ...tagsOf(native?.metadata?.tags)];
   return {
     id, title: safeText(title), ...workspaceOf(native, summary, projects, t), archived,
+    ...(forkParentId ? { forkParentId: safeIdentifier(forkParentId) } : {}),
     pinned: annotation?.pinned === true, starred: annotation?.starred === true,
     tags: tagsOf((Array.isArray(tags) ? tags : nativeTags).map(safeText)),
     note: safeText(meta?.note ?? meta?.localNote), summary: safeText(string(native?.state?.summary) || summary?.preview),
@@ -330,16 +335,12 @@ function catalogRows({ native, indexed, archivedIndex, meta, projects, scope }) 
     if (!isSafeConversationId(id) || safeText(id) !== id || !visibleInMeta(meta, id)) continue;
     const live = native?.get(id);
     const summary = indexed.get(id);
-    const subagent = subagentState([
-      [live?.parentConversationId, live?.nestingDepth],
-      [live?.metadata?.parentConversationId, live?.metadata?.nestingDepth],
-      [summary?.parent_conversation_id, summary?.nesting_depth],
-    ]);
-    if (subagent === true || (subagent === null && !record(live?.metadata))) continue;
+    const { forkParentId, visible } = sessionRelation(id, live, summary);
+    if (!visible) continue;
     const archived = archiveState(live, indexArchiveState(summary, archivedIndex, id));
     if (!scope.includeArchived && archived !== false) continue;
     const local = Object.hasOwn(meta.conversations, id) ? meta.conversations[id] : null;
-    items.push(toItem(id, live, summary, archived, local, projects, t));
+    items.push(toItem(id, live, summary, archived, local, projects, t, forkParentId));
   }
   return items.sort((a, b) => b.lastModifiedMs - a.lastModifiedMs || a.id.localeCompare(b.id));
 }
@@ -513,8 +514,9 @@ function boundedInteger(value, min, max, fallback) {
   return Number.isFinite(value) ? Math.max(min, Math.min(max, Math.trunc(value))) : fallback;
 }
 
-function resultItem({ id, title, projectLabel, archived, pinned, starred, tags, note, stepCount, updatedAt }) {
-  return { id, title, projectLabel, archived, pinned, starred, tags, note, stepCount, updatedAt };
+function resultItem({ id, title, projectLabel, archived, pinned, starred, tags, note, stepCount, updatedAt, forkParentId }) {
+  return { id, title, projectLabel, archived, pinned, starred, tags, note, stepCount, updatedAt,
+    ...(forkParentId ? { forkParentId } : {}) };
 }
 
 export async function searchHistory({ query = '', tag = '', workspace = '', includeArchived, days = 0, limit = 8 } = {}, deps = {}) {
@@ -559,7 +561,7 @@ function checkIndexedArchiveState(agyDir, id) {
   try {
     const indexed = readSummaryIndex(db, id);
     const summary = indexed.get(id);
-    if (!summary || subagentState([[summary.parent_conversation_id, summary.nesting_depth]]) !== false) return false;
+    if (!summary || !sessionRelation(id, null, summary).visible) return false;
     const statuses = readArchivedIndex(db, readFtsSchema(db), indexed, id);
     return indexArchiveState(summary, statuses, id) === false;
   } finally { db.close(); }
@@ -572,9 +574,9 @@ async function checkSessionScope(session, deps) {
     if (item.archived !== false) throw unavailable();
     if (metadataSource === 'live-hub') {
       const live = await loadNativeSession(item.id, hub, fetchImpl);
-      if (!live || archiveState(live, null) !== false || subagentState([
-        [live.parentConversationId, live.nestingDepth], [live.metadata?.parentConversationId, live.metadata?.nestingDepth],
-      ]) === true) throw unavailable();
+      const relation = classifyConversationSummary(live && { forkParentId: item.forkParentId, ...live }, item.id);
+      if (!live || archiveState(live, null) !== false || isHiddenAuxiliarySession(relation) ||
+          [live.nestingDepth, live.metadata?.nestingDepth].some(depth => depth != null && !integer(depth))) throw unavailable();
     } else if (!checkIndexedArchiveState(agyDir, item.id)) throw unavailable();
   }
   historyScope(dataDir, undefined, deps.includeArchived);
@@ -688,6 +690,7 @@ export async function readSessionExcerpt({ conversationId, query = '', fromTurn 
   await checkSessionScope(session, deps);
   return {
     conversationId, title: session.item.title, source: log.filename, totalTurns: log.truncated ? null : prefix.length,
+    ...(session.item.forkParentId ? { forkParentId: session.item.forkParentId } : {}),
     returnedFromTurn: result.messages[0]?.turn ?? null, returnedToTurn: result.messages.at(-1)?.turn ?? null,
     truncated: log.truncated || result.truncated, messages: result.messages,
   };

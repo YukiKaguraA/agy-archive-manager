@@ -97,16 +97,17 @@ function mockSidebarEnvironment(t, {
   return { advance, badgeCounts, operations };
 }
 
-test('reports visible native project labels in DOM order and keeps mounting the badge', async (t) => {
-  const makeHeader = (label, visibility = 'visible', rendered = true) => ({
+test('reports visible native project labels once in DOM order and keeps mounting the badge', async (t) => {
+  const makeHeader = (label, visibility = 'visible', rendered = true, textContent = '') => ({
     getAttribute: (name) => name === 'data-project-label' ? label : null,
     getClientRects: () => rendered ? [{}] : [],
     visibility,
+    textContent,
   });
   const headers = [
     makeHeader(' Project B '), makeHeader('Hidden', 'hidden'),
     makeHeader('Project A'), makeHeader('Unrendered', 'visible', false),
-    makeHeader(''), makeHeader('Project A'),
+    makeHeader(''), makeHeader('Project A'), makeHeader(null, 'visible', true, '  Project\n   C  '),
   ];
   let readList = () => ({
     querySelectorAll(selector) {
@@ -116,6 +117,7 @@ test('reports visible native project labels in DOM order and keeps mounting the 
   });
   const document = {
     querySelector(selector) {
+      if (selector === '[data-testid="sidebar-split"]') return null;
       assert.equal(selector, '[data-testid="conversation-list-sidebar"]');
       return readList();
     },
@@ -132,11 +134,11 @@ test('reports visible native project labels in DOM order and keeps mounting the 
     if (order.length) throw new Error('consumer failure');
   });
   await advance(500);
-  assert.deepEqual(received, [['Project B', 'Project A', 'Project A']]);
+  assert.deepEqual(received, [['Project B', 'Project A', 'Project C']]);
 
   readList = () => { throw new Error('sidebar DOM changed'); };
   await advance(2000);
-  assert.deepEqual(received, [['Project B', 'Project A', 'Project A'], []]);
+  assert.deepEqual(received, [['Project B', 'Project A', 'Project C'], []]);
   assert.deepEqual(badgeCounts, [3, 3]);
   assert.deepEqual(operations, ['mount', 'read-order', 'mount', 'read-order']);
 });
@@ -300,7 +302,7 @@ test('cleanup leaves the button owned by a newer sidecar instance', async (t) =>
   assert.deepEqual(operations, []);
 });
 
-test('mounts a concise locale-aware sidebar entry and updates it on language switch', async (t) => {
+function mockMountedSidebar(t) {
   const makeElement = () => ({
     attributes: {},
     children: [],
@@ -308,32 +310,54 @@ test('mounts a concise locale-aware sidebar entry and updates it on language swi
     handlers: {},
     setAttribute(key, value) { this.attributes[key] = value; },
     getAttribute(key) { return this.attributes[key] ?? null; },
-    appendChild(child) { this.children.push(child); },
+    appendChild(child) { this.children.push(child); child.parentElement = this; },
     addEventListener(event, handler) { this.handlers[event] = handler; },
   });
   const nav = makeElement();
+  nav.contains = (element) => nav.children.includes(element);
   const labelNode = makeElement();
   labelNode.id = 'ag-archive-nav-label';
-  let tabClicks = 0;
-  const existingTab = {
-    id: 'existing-tab',
-    innerText: '会话管理 (Session Manager)',
-    getAttribute: (key) => key === 'role' ? 'tab' : null,
-    getBoundingClientRect: () => ({ x: 240, y: 115, width: 180, height: 30 }),
-    click() { tabClicks++; },
+  const makeButton = (label, { role, testId, x = 0, y = 115 } = {}) => {
+    const button = makeElement();
+    button.innerText = label;
+    button.className = 'native-nav';
+    button.getBoundingClientRect = () => ({ x, y, width: 180, height: 30 });
+    button.getClientRects = () => [button.getBoundingClientRect()];
+    button.click = t.mock.fn();
+    if (role) button.setAttribute('role', role);
+    if (testId) button.setAttribute('data-testid', testId);
+    return button;
   };
+  const elements = new Map();
+  const matches = (selector) => elements.get(selector) ?? [];
   const pageDocument = {
     getElementById(id) {
       if (id === 'ag-archive-nav-label') return nav.children.length ? labelNode : null;
-      return nav.children[0]?.children.find((element) => element.id === id) || (nav.children[0]?.id === id ? nav.children[0] : null);
+      return nav.children.find((element) => element.id === id) ??
+        nav.children.flatMap((element) => element.children).find((element) => element.id === id) ?? null;
     },
-    querySelector: (selector) => selector.includes('automations-button') ? { parentElement: nav } : null,
-    querySelectorAll: () => [existingTab],
+    querySelector: (selector) => matches(selector)[0] ?? null,
+    querySelectorAll: matches,
     createElement: makeElement,
   };
   const { advance } = mockSidebarEnvironment(t, {
-    onMount: (expression) => runInNewContext(expression, { window: {}, document: pageDocument }),
+    onMount: (expression) => runInNewContext(expression, {
+      window: {},
+      document: pageDocument,
+      getComputedStyle: () => ({ visibility: 'visible' }),
+    }),
   });
+  return { advance, elements, labelNode, makeButton, nav, pageDocument };
+}
+
+test('mounts a concise locale-aware sidebar entry and updates it on language switch', async (t) => {
+  const { advance, elements, labelNode, makeButton, nav } = mockMountedSidebar(t);
+  const anchor = makeButton('Automations', { testId: 'automations-button' });
+  anchor.parentElement = nav;
+  const existingTab = makeButton('会话管理 (Session Manager)', { role: 'tab', x: 240 });
+  elements.set('[data-testid="automations-button"]', [anchor]);
+  elements.set('button, [role="tab"]', [existingTab]);
+  elements.set('[data-testid="sidebar-split"]', [{ contains: () => true, querySelectorAll: () => [] }]);
   let currentLang = 'zh-CN';
   const { invalidateCount } = startSidebarInjector(async () => 4, () => currentLang);
   await advance(500);
@@ -360,5 +384,70 @@ test('mounts a concise locale-aware sidebar entry and updates it on language swi
   }
 
   await button.handlers.click();
-  assert.equal(tabClicks, 1);
+  assert.equal(existingTab.click.mock.callCount(), 1);
+});
+
+test('falls back to Customizations or Skills when the Automations anchor is missing', async (t) => {
+  const { advance, elements, makeButton, nav } = mockMountedSidebar(t);
+  const anchor = makeButton('Skills', { testId: 'skills-button' });
+  anchor.parentElement = nav;
+  elements.set('[data-testid="customizations-button"], [data-testid="skills-button"]', [anchor]);
+  startSidebarInjector(async () => 4);
+  await advance(500);
+  assert.equal(nav.children[0]?.id, 'ag-archive-nav-btn');
+  assert.equal(nav.children[0]?.getAttribute('data-ver'), '6');
+  assert.equal(nav.children[0]?.className, anchor.className);
+});
+
+test('uses the expanded native Plugins entry before the side panel menu', async (t) => {
+  const { advance, elements, makeButton, nav } = mockMountedSidebar(t);
+  const anchor = makeButton('Customizations', { testId: 'customizations-button' });
+  anchor.parentElement = nav;
+  const plugin = makeButton('会话管理 (Session Manager)');
+  const plus = makeButton('New tab');
+  elements.set('[data-testid="customizations-button"], [data-testid="skills-button"]', [anchor]);
+  elements.set('[data-testid="sidebar-split"]', [{
+    querySelectorAll(selector) {
+      return selector.includes('plugins-section') ? [{ querySelectorAll: () => [plugin] }] : [];
+    },
+  }]);
+  elements.set('[data-testid="side-panel-new-tab-button"]', [plus]);
+  startSidebarInjector(async () => 4);
+  await advance(500);
+  const click = nav.children[0]?.handlers.click;
+  assert.equal(typeof click, 'function');
+  await click();
+  assert.equal(plugin.click.mock.callCount(), 1);
+  assert.equal(plus.click.mock.callCount(), 0);
+});
+
+test('recognizes a labeled native Plugins region exposed through open details', async (t) => {
+  const { advance, elements, makeButton, nav } = mockMountedSidebar(t);
+  const anchor = makeButton('Automations', { testId: 'automations-button' });
+  anchor.parentElement = nav;
+  const plugin = makeButton('會話管理');
+  const details = {
+    querySelector: () => ({ innerText: '外掛' }),
+    querySelectorAll: () => [plugin],
+  };
+  elements.set('[data-testid="automations-button"]', [anchor]);
+  elements.set('[data-testid="sidebar-split"]', [{
+    querySelectorAll: (selector) => selector === 'details[open]' ? [details] : [],
+  }]);
+  startSidebarInjector(async () => 4);
+  await advance(500);
+  await nav.children[0].handlers.click();
+  assert.equal(plugin.click.mock.callCount(), 1);
+});
+
+test('uses a navigation peer as a last resort and skips conversation entries', async (t) => {
+  const { advance, elements, makeButton, nav } = mockMountedSidebar(t);
+  const conversation = makeButton('A conversation', { testId: 'conversation-item' });
+  conversation.closest = () => ({});
+  const anchor = makeButton('New conversation');
+  anchor.parentElement = nav;
+  elements.set('[data-testid="sidebar-navigation-items"] > button, [data-testid="sidebar-split"] nav button', [conversation, anchor]);
+  startSidebarInjector(async () => 4);
+  await advance(500);
+  assert.equal(nav.children[0]?.id, 'ag-archive-nav-btn');
 });

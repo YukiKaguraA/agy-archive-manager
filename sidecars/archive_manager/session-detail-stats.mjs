@@ -1,7 +1,9 @@
 import { constants } from 'node:fs';
 import { lstat, open } from 'node:fs/promises';
+import { homedir } from 'node:os';
 import { basename, isAbsolute, join, normalize, parse, relative, resolve, sep, win32 } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { pathToFileURL } from 'node:url';
 import { isSafeConversationId } from './conversation-stats.mjs';
 
 const MAX_LINE_BYTES = 1024 * 1024;
@@ -12,8 +14,13 @@ const FLAG_COMPACTION = 1;
 const FLAG_IMAGE = 2;
 const FLAG_SPEED_SAMPLE = 8;
 const FLAG_REVERTED = 64;
+const FLAG_FAILED_ATTEMPT = 128;
 const LEDGER_NUMERIC_SLOTS = [9, 10, 11, 12, 13, 14, 16];
 const STAT_OPTIONS = { bigint: true };
+const MAX_USAGE_JSON_BYTES = 2 * MAX_LINE_BYTES;
+const LOCALE_CURRENCY = new Map([
+  ['zh-CN', 'CNY'], ['en', 'USD'], ['zh-TW', 'TWD'], ['ja', 'JPY'], ['ko', 'KRW'],
+]);
 
 const CATEGORIES = {
   read: ['read_file', 'view_file', 'view_file_outline', 'view_code_item', 'list_dir', 'list_resources', 'read_resource'],
@@ -353,17 +360,146 @@ async function checkLocalFile(path) {
   return 'unavailable';
 }
 
-async function readLedger(dbPath, id) {
+async function readJsonIfSafe(path, cache) {
+  let handle;
+  try {
+    if (await checkLocalFile(path) !== 'file') return null;
+    const expected = await lstat(path, STAT_OPTIONS);
+    if (!expected.isFile() || expected.size > MAX_USAGE_JSON_BYTES) return null;
+    handle = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+    const opened = await handle.stat(STAT_OPTIONS);
+    if (!opened.isFile() || !unchangedFile(expected, opened)) return null;
+    const previous = cache.get(path);
+    if (previous && unchangedFile(previous.stat, opened)) return previous.value;
+    const bytes = Buffer.alloc(Number(opened.size));
+    const { bytesRead } = await handle.read(bytes, 0, bytes.length, 0);
+    if (bytesRead !== bytes.length || !unchangedFile(opened, await handle.stat(STAT_OPTIONS))) return null;
+    const value = JSON.parse(bytes.toString('utf8'));
+    cache.set(path, { stat: opened, value });
+    return value;
+  } catch {
+    return null;
+  } finally {
+    await handle?.close().catch(() => {});
+  }
+}
+
+function pricingKey(value) {
+  return typeof value === 'string'
+    ? value.trim().toLowerCase().replace(/^models\//u, '').replace(/[\s_]+/gu, '-')
+    : '';
+}
+
+function priceRate(value) {
+  if (!record(value) || [value.input, value.cache, value.output].some(rate => numeric(rate) === null)) return null;
+  return { input: value.input, cache: value.cache, output: value.output };
+}
+
+function phaseTime(phase, key) {
+  if (Number.isFinite(phase[key + 'Ms'])) return phase[key + 'Ms'];
+  if (typeof phase[key] === 'string') return Date.parse(phase[key]);
+  return phase[key] == null && phase[key + 'Ms'] == null ? null : NaN;
+}
+
+function readPricingCatalog(value) {
+  const pricing = new Map();
+  const placeholders = new Map();
+  if (!record(value?.pricing)) return null;
+  for (const [key, entry] of Object.entries(value.pricing)) {
+    const rate = priceRate(entry);
+    const normalizedKey = pricingKey(key);
+    if (!rate || !normalizedKey) continue;
+    const phases = [];
+    for (const phase of Array.isArray(entry.phases) ? entry.phases : []) {
+      const phaseRate = priceRate(phase);
+      if (!phaseRate) continue;
+      const from = phaseTime(phase, 'from');
+      const until = phaseTime(phase, 'until');
+      if (Number.isNaN(from) || Number.isNaN(until) || (from != null && until != null && from >= until)) continue;
+      phases.push({ from, until, rate: phaseRate });
+    }
+    pricing.set(normalizedKey, { rate, phases });
+  }
+  if (!pricing.size) return null;
+  if (record(value.placeholders)) {
+    for (const [key, entry] of Object.entries(value.placeholders)) {
+      const modelId = pricingKey(entry?.modelId);
+      if (modelId) placeholders.set(pricingKey(key), modelId);
+    }
+  }
+  return { pricing, placeholders };
+}
+
+function resolveModelRate(catalog, accounting) {
+  if (!catalog) return null;
+  const modelKey = pricingKey(accounting[3]);
+  const candidates = [catalog.placeholders.get(modelKey), pricingKey(accounting[4]), modelKey, pricingKey(accounting[6])]
+    .filter(Boolean);
+  const exact = candidates.map(key => catalog.pricing.get(key)).find(Boolean);
+  const matched = exact ?? candidates
+    .map(key => catalog.pricing.get(key.replace(/-(?:xhigh|high|medium|low|tiered)$/u, '')))
+    .find(Boolean);
+  if (!matched) return null;
+  const at = numeric(accounting[1]);
+  if (!(at > 0)) return matched.rate;
+  return matched.phases.find(phase => (phase.from == null || at >= phase.from) &&
+    (phase.until == null || at < phase.until))?.rate ?? matched.rate;
+}
+
+function referenceCost(pricing, locale, costUsd, savedCostUsd) {
+  if (costUsd === null) return null;
+  const { displayCurrency, fxRates } = pricing;
+  const preferred = displayCurrency === 'auto' ? LOCALE_CURRENCY.get(locale) ?? 'USD' : displayCurrency;
+  const rate = fxRates?.rates.get(preferred);
+  if (preferred === 'USD' || !rate) return { code: 'USD', rate: 1, date: null, cost: costUsd, savedCost: savedCostUsd };
+  const cost = costUsd * rate;
+  const savedCost = savedCostUsd * rate;
+  if (!Number.isFinite(cost) || !Number.isFinite(savedCost)) return null;
+  return { code: preferred, rate, date: fxRates.date, cost, savedCost };
+}
+
+async function checkpointedLedgerStat(dbPath) {
+  try {
+    const stat = await lstat(dbPath, STAT_OPTIONS);
+    if (!stat.isFile()) return null;
+    for (const suffix of ['-wal', '-journal']) {
+      const path = dbPath + suffix;
+      const auxiliary = await lstat(path, STAT_OPTIONS).catch(error => {
+        if (error.code !== 'ENOENT') throw error;
+        return null;
+      });
+      if (auxiliary && (!auxiliary.isFile() || auxiliary.size !== 0n)) return null;
+    }
+    return stat;
+  } catch {
+    return null;
+  }
+}
+
+async function readLedger(dbPath, id, catalog) {
+  const unreadable = { telemetry: null, ledgerStatus: 'unreadable' };
   const fileState = await checkLocalFile(dbPath);
   if (fileState !== 'file') {
-    return { telemetry: null, ledgerStatus: fileState === 'missing' ? 'missing' : 'unreadable' };
+    return fileState === 'missing' ? { telemetry: null, ledgerStatus: 'missing' } : unreadable;
   }
+  const before = await checkpointedLedgerStat(dbPath);
+  if (!before) return unreadable;
+  const result = readLedgerSnapshot(dbPath, id, catalog);
+  const after = await checkpointedLedgerStat(dbPath);
+  return after && unchangedFile(before, after) ? result : unreadable;
+}
+
+function readLedgerSnapshot(dbPath, id, catalog) {
   const incompatible = { telemetry: null, ledgerStatus: 'incompatible' };
   const unrecorded = { telemetry: null, ledgerStatus: 'unrecorded' };
   let db;
   try {
-    db = new DatabaseSync(dbPath, { readOnly: true });
-    db.exec('PRAGMA trusted_schema = OFF; PRAGMA query_only = ON; PRAGMA busy_timeout = 1000;');
+    // A plain read-only SQLite connection can create WAL/SHM or update SHM read marks.
+    // Only use an immutable connection after confirming the ledger is checkpointed.
+    const uri = pathToFileURL(dbPath);
+    uri.search = 'immutable=1&mode=ro';
+    db = new DatabaseSync(uri.href, { readOnly: true });
+    db.exec('PRAGMA trusted_schema = OFF; PRAGMA query_only = ON;');
     const schema = db.prepare('SELECT value FROM ledger_meta WHERE key = ?').get('schema_version');
     if (schema?.value !== '1') return incompatible;
     const lowerId = id.toLowerCase();
@@ -381,6 +517,12 @@ async function readLedger(dbPath, id) {
     let ttft = 0;
     let ttftCount = 0;
     let readBytes = 0;
+    let seenSteps = 0;
+    let totalCost = 0;
+    let totalSaved = 0;
+    let pricedSteps = 0;
+    let unpricedSteps = 0;
+    const modelCosts = new Map();
     const rows = db.prepare(`
       SELECT pos,
              CASE WHEN length(CAST(accounting_json AS BLOB)) <= ? THEN accounting_json END AS accounting_json,
@@ -392,7 +534,7 @@ async function readLedger(dbPath, id) {
     `).iterate(MAX_LINE_BYTES, MAX_LINE_BYTES, matchedId, MAX_LEDGER_STEPS + 1);
     for (const { accounting_json, detail_json, detail_bytes } of rows) {
       if (typeof accounting_json !== 'string' || (detail_json != null && typeof detail_json !== 'string') ||
-        detail_bytes > MAX_LINE_BYTES || summary.stepCount >= MAX_LEDGER_STEPS) return incompatible;
+        detail_bytes > MAX_LINE_BYTES || ++seenSteps > MAX_LEDGER_STEPS) return incompatible;
       readBytes += Buffer.byteLength(accounting_json) + (detail_bytes ?? 0);
       if (readBytes > MAX_SCAN_BYTES) return incompatible;
       const a = JSON.parse(accounting_json);
@@ -402,17 +544,34 @@ async function readLedger(dbPath, id) {
       if (detail != null && !record(detail)) return incompatible;
       const flags = a[2];
       const compaction = Boolean(flags & FLAG_COMPACTION);
-      const reverted = Boolean(flags & FLAG_REVERTED);
-      const image = Boolean(flags & FLAG_IMAGE);
-      const output = numeric(a[11]);
-      const input = numeric(a[9]);
-      const cache = numeric(a[10]);
-      ledger.add({ input, cache, output, thinking: numeric(a[12]), response: numeric(a[13]),
-        model: modelName(a[6], a[4], a[3]) });
       if (compaction) summary.compactionCount++;
-      if (reverted) {
+      if (flags & FLAG_REVERTED) {
         summary.revertedStepCount++;
         continue;
+      }
+      if (flags & FLAG_FAILED_ATTEMPT) continue;
+
+      const image = Boolean(flags & FLAG_IMAGE);
+      const output = numeric(a[11]) ?? 0;
+      const input = numeric(a[9]) ?? 0;
+      const cache = numeric(a[10]) ?? 0;
+      const model = modelName(a[6], a[4], a[3]);
+      ledger.add({ input, cache, output, thinking: numeric(a[12]), response: numeric(a[13]), model });
+      if (input + cache + output > 0) {
+        const rate = resolveModelRate(catalog, a);
+        const cost = rate ? (input * rate.input + cache * rate.cache + output * rate.output) / 1e6 : NaN;
+        const saved = rate ? cache * Math.max(0, rate.input - rate.cache) / 1e6 : NaN;
+        const modelCost = modelCosts.get(model) ?? { costUsd: null, hasUnpricedSteps: false };
+        if (Number.isFinite(totalCost + cost) && Number.isFinite(totalSaved + saved)) {
+          totalCost += cost;
+          totalSaved += saved;
+          pricedSteps++;
+          modelCost.costUsd = (modelCost.costUsd ?? 0) + cost;
+        } else {
+          unpricedSteps++;
+          modelCost.hasUnpricedSteps = true;
+        }
+        modelCosts.set(model, modelCost);
       }
 
       const seconds = numeric(a[14]);
@@ -429,17 +588,30 @@ async function readLedger(dbPath, id) {
         const contextLimit = numeric(detail?.reportedContextLimitTokens);
         if (contextLimit > 0) summary.contextLimitTokens = contextLimit;
         const context = numeric(detail?.contextBreakdown?.totalTokens) || numeric(detail?.estimatedContextTokens) ||
-          (input ?? 0) + (cache ?? 0);
+          input + cache;
         if (context > 0) summary.peakContextTokens = Math.max(summary.peakContextTokens ?? 0, context);
       }
     }
-    if (!summary.stepCount) return unrecorded;
+    if (!seenSteps) return unrecorded;
     if (duration > 0) summary.avgTokPerSec = outputAtSpeed / duration;
     if (ttftCount > 0) summary.avgTtftSec = ttft / ttftCount;
     if (summary.peakContextTokens !== null && summary.contextLimitTokens > 0) {
       summary.peakContextRatio = summary.peakContextTokens / summary.contextLimitTokens;
     }
-    return { telemetry: ledger.result(), ledgerStatus: 'ok' };
+    const result = summary.stepCount ? ledger.result() : summary;
+    return {
+      telemetry: {
+        ...result,
+        costUsd: pricedSteps ? totalCost : null,
+        savedCostUsd: pricedSteps ? totalSaved : null,
+        pricedSteps,
+        unpricedSteps,
+        models: (result.models ?? []).map(model => ({
+          ...model, ...(modelCosts.get(model.name) ?? { costUsd: null, hasUnpricedSteps: false }),
+        })),
+      },
+      ledgerStatus: 'ok',
+    };
   } catch (error) {
     return error instanceof SyntaxError ? incompatible : { telemetry: null, ledgerStatus: 'unreadable' };
   } finally {
@@ -447,12 +619,35 @@ async function readLedger(dbPath, id) {
   }
 }
 
-export function createSessionDetailStats(agyDir, { inspectConversation, usageMonitorDbPath } = {}) {
+export function createSessionDetailStats(agyDir, {
+  inspectConversation, usageMonitorDbPath, usageMonitorDataDir, usageMonitorPluginDir,
+} = {}) {
   const root = resolve(agyDir);
-  const dbPath = usageMonitorDbPath ?? join(root, 'sidecar_data', 'usage-monitor', 'panel', 'data', 'trajectory_store.sqlite');
+  const dataDir = usageMonitorDataDir ?? join(root, 'sidecar_data', 'usage-monitor', 'panel', 'data');
+  const pluginDir = usageMonitorPluginDir ?? join(homedir(), '.gemini', 'config', 'plugins', 'usage-monitor');
+  const dbPath = usageMonitorDbPath ?? join(dataDir, 'trajectory_store.sqlite');
+  const usageJsonCache = new Map();
   const pending = new Map();
   const queue = [];
   let running = 0;
+
+  async function readUsagePricing() {
+    const [remote, fx, settings] = await Promise.all([
+      readJsonIfSafe(join(dataDir, 'remote_pricing_cache.json'), usageJsonCache),
+      readJsonIfSafe(join(dataDir, 'fx_rates_cache.json'), usageJsonCache),
+      readJsonIfSafe(join(dataDir, 'settings.json'), usageJsonCache),
+    ]);
+    const catalog = readPricingCatalog(remote) ??
+      readPricingCatalog(await readJsonIfSafe(join(pluginDir, 'pricing-catalog.json'), usageJsonCache));
+    const fxRates = fx?.base === 'USD' && record(fx.rates) ? {
+      date: typeof fx.date === 'string' && /^\d{4}-\d{2}-\d{2}$/u.test(fx.date) ? fx.date : null,
+      rates: new Map(Object.entries(fx.rates).filter(([code, rate]) =>
+        /^[A-Z]{3}$/u.test(code) && Number.isFinite(rate) && rate > 0)),
+    } : null;
+    const currency = settings?.displayCurrency;
+    const displayCurrency = currency === 'USD' || fxRates?.rates.has(currency) ? currency : 'auto';
+    return { catalog, fxRates, displayCurrency };
+  }
 
   async function scan(id) {
     const storageRequest = Promise.resolve().then(() => inspectConversation?.(id)).catch(() => null);
@@ -476,8 +671,9 @@ export function createSessionDetailStats(agyDir, { inspectConversation, usageMon
     const storage = await storageRequest;
     if (inspectConversation && storage?.storageStatus !== 'complete') warnings.push('detailStorageUnavailable');
     const result = await steps.result(available, storage);
-    const ledger = await readLedger(dbPath, id);
-    return {
+    const pricing = await readUsagePricing();
+    const ledger = await readLedger(dbPath, id, pricing.catalog);
+    const detail = {
       conversationId: id,
       status: !available ? 'unavailable' : warnings.length ? 'partial' : 'complete',
       source: available ? source : 'none',
@@ -486,23 +682,44 @@ export function createSessionDetailStats(agyDir, { inspectConversation, usageMon
       ...result,
       telemetry: { ...(ledger.telemetry ?? result.telemetry), ledgerStatus: ledger.ledgerStatus },
     };
+    return { detail, pricing };
   }
 
-  return async id => {
+  return async (id, { locale } = {}) => {
     if (!isSafeConversationId(id)) return null;
-    if (pending.has(id)) return pending.get(id);
-    const scheduled = (async () => {
-      if (running < MAX_CONCURRENT_SCANS) running++;
-      else await new Promise(resume => queue.push(resume));
-      try {
-        return await scan(id);
-      } finally {
-        pending.delete(id);
-        if (queue.length) queue.shift()();
-        else running--;
-      }
-    })();
-    pending.set(id, scheduled);
-    return scheduled;
+    if (!pending.has(id)) {
+      const scheduled = (async () => {
+        if (running < MAX_CONCURRENT_SCANS) running++;
+        else await new Promise(resume => queue.push(resume));
+        try {
+          return await scan(id);
+        } finally {
+          pending.delete(id);
+          if (queue.length) queue.shift()();
+          else running--;
+        }
+      })();
+      pending.set(id, scheduled);
+    }
+    const { detail, pricing } = await pending.get(id);
+    if (detail.telemetry.source !== 'usage-monitor') return detail;
+    const { costUsd, savedCostUsd, models } = detail.telemetry;
+    const costCurrency = referenceCost(pricing, locale, costUsd, savedCostUsd);
+    return {
+      ...detail,
+      telemetry: {
+        ...detail.telemetry,
+        costCurrency,
+        models: models.map(model => ({
+          ...model,
+          costCurrency: costCurrency && model.costUsd !== null ? {
+            code: costCurrency.code,
+            rate: costCurrency.rate,
+            date: costCurrency.date,
+            cost: model.costUsd * costCurrency.rate,
+          } : null,
+        })),
+      },
+    };
   };
 }

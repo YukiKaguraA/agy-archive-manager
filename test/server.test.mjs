@@ -1273,7 +1273,58 @@ test('preview supplements compatible full messages with compact tool activity wi
   assert.equal(result.messages[1].activity.tools[0].name, 'read_file');
 });
 
+test('native forks show their visible origin, while side questions and hidden origins stay private', async () => {
+  const origin = '01234567-89ab-cdef-0123-456789abcdef';
+  addConversation(origin);
+  conversations.get(origin).annotations.title = 'sk-test-abcdefghi1234567890';
+  addConversation('native-fork', { parentConversationId: origin });
+  addConversation('native-btw');
+  mkdirSync(agyDir, { recursive: true });
+  const db = new DatabaseSync(dbFile);
+  try {
+    db.exec('CREATE TABLE conversation_summaries (conversation_id, step_count, workspace_uris, preview, raw_summary)');
+    const fork = Buffer.concat([Buffer.from([194, 1, 36]), Buffer.from(origin)]);
+    const add = db.prepare("INSERT INTO conversation_summaries VALUES (?, 1, '[]', '', ?)");
+    add.run('native-fork', fork);
+    add.run('native-btw', Buffer.concat([fork, Buffer.from([176, 1, 22])]));
+  } finally { db.close(); }
+  const listed = (await call('conversations', { tab: 'active' })).items;
+  const branch = listed.find(item => item.id === 'native-fork');
+  assert.equal(listed.some(item => item.id === 'native-btw'), false);
+  assert.equal(branch.forkParentId, origin);
+  assert.equal(branch.forkParentExists, true);
+  assert.doesNotMatch(branch.forkParentTitle, /abcdefghi/);
+  assert.equal((await call('preview', { conversationId: 'native-fork' })).forkParentExists, true);
+  writeFileSync(metaFile, JSON.stringify({ conversations: {
+    [origin]: { trash: { trashedAt: Date.now(), previousArchived: false, phase: 'moving' } },
+  } }));
+  const hidden = await call('preview', { conversationId: 'native-fork' });
+  assert.equal(hidden.forkParentExists, false);
+  assert.equal(hidden.forkParentTitle, '');
+  for (const id of ['native-fork', 'native-btw']) conversations.get(id).annotations.archived = true;
+  const archived = (await call('conversations', { tab: 'archived' })).items;
+  assert.deepEqual(archived.map(item => item.id), ['native-fork']);
+});
+
+test('handoff fork routes default off and reject node-scoped requests again after disabling the option', async () => {
+  addConversation('opt-in-fork');
+  writeTranscript('opt-in-fork', 'transcript_full.jsonl', [user(0, 'Initial request')]);
+  const params = { sourceId: 'opt-in-fork', conversationId: 'opt-in-fork', upToStepIndex: 0, locale: 'en' };
+  assert.equal((await call('preferences', {})).handoffForkEnabled, false);
+  await assert.rejects(call('preferences', { handoffForkEnabled: 'true', locale: 'en' }), /Boolean/);
+  for (const route of ['session-handoff-preview', 'transfer-conversation']) {
+    await assert.rejects(call(route, params), /native Fork/i);
+  }
+  assert.equal(mutationIds('CreateConversation').length, 0);
+  assert.equal((await call('preferences', { handoffForkEnabled: true })).handoffForkEnabled, true);
+  assert.equal((await call('session-handoff-preview', params)).ok, true);
+  assert.equal((await call('transfer-conversation', params)).ok, true);
+  await call('preferences', { handoffForkEnabled: false });
+  await assert.rejects(call('transfer-conversation', params), /native Fork/i);
+});
+
 test('fork preview and submission isolate the chosen node and leave the original unarchived by default', async () => {
+  await call('preferences', { handoffForkEnabled: true });
   addConversation('fork-origin');
   conversations.get('fork-origin').state.summary = 'Future summary';
   writeFileSync(metaFile, JSON.stringify({ conversations: { 'fork-origin': { note: 'Future note' } } }));
@@ -1297,6 +1348,7 @@ test('fork preview and submission isolate the chosen node and leave the original
 });
 
 test('fork checks both mixed-transcript provenance and the existing Trash and child restrictions', async () => {
+  await call('preferences', { handoffForkEnabled: true });
   addConversation('mixed');
   addConversation('child-fork', { parentConversationId: 'mixed' });
   addConversation('trashed-fork', { archived: true });

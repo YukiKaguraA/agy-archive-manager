@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -21,6 +21,8 @@ async function fixture(t) {
   t.after(() => rm(root, { force: true, recursive: true }));
   const agy = join(root, 'agy');
   const ledger = join(agy, 'fixture.sqlite');
+  const usageMonitorDataDir = join(agy, 'sidecar_data', 'usage-monitor', 'panel', 'data');
+  const usageMonitorPluginDir = join(agy, 'usage-monitor');
   await mkdir(agy);
   async function write(path, data = 'exists') {
     const target = join(agy, path);
@@ -30,9 +32,11 @@ async function fixture(t) {
   }
   const stats = createSessionDetailStats(agy, {
     usageMonitorDbPath: ledger,
+    usageMonitorDataDir,
+    usageMonitorPluginDir,
     inspectConversation: async () => storage,
   });
-  return { agy, root, stats, ledger, write };
+  return { agy, root, stats, ledger, write, usageMonitorDataDir, usageMonitorPluginDir };
 }
 
 test('streams detail metrics, seven-category tool counts and native transcript token fallback', async t => {
@@ -196,7 +200,7 @@ test('uses matching SQLite ledger records and aggregates weighted rates, context
   assert.equal(result.status, 'complete');
   assert.equal(telemetry.source, 'usage-monitor');
   assert.equal(telemetry.ledgerStatus, 'ok');
-  assert.equal(telemetry.totalTokens, 1265);
+  assert.equal(telemetry.totalTokens, 263);
   assert.equal(telemetry.thinkingTokens, 25);
   assert.equal(telemetry.avgTokPerSec, 10);
   assert.equal(telemetry.avgTtftSec, 3);
@@ -205,8 +209,144 @@ test('uses matching SQLite ledger records and aggregates weighted rates, context
   assert.equal(telemetry.peakContextRatio, 0.5);
   assert.equal(telemetry.compactionCount, 1);
   assert.equal(telemetry.revertedStepCount, 1);
-  assert.deepEqual(telemetry.models.map(model => [model.name, model.steps]), [['Model A', 3], ['Model B', 2]]);
+  assert.deepEqual(telemetry.models.map(model => [model.name, model.steps]), [['Model A', 2], ['Model B', 2]]);
   assert.deepEqual((await stats('different')).telemetry, { source: 'none', ledgerStatus: 'unrecorded' });
+});
+
+test('prefers the remote catalog, applies time-bound phases and models, and converts the requested currency', async t => {
+  const { stats, ledger, usageMonitorDataDir, usageMonitorPluginDir } = await fixture(t);
+  await mkdir(usageMonitorDataDir, { recursive: true });
+  await mkdir(usageMonitorPluginDir);
+  const boundary = Date.parse('2026-12-01T00:00:00Z');
+  const rates = { input: 2, cache: 1, output: 5 };
+  const catalog = {
+    pricing: {
+      'model-a': {
+        ...rates,
+        phases: [
+          { until: new Date(boundary).toISOString(), ...rates },
+          { fromMs: boundary, input: 8, cache: 4, output: 16 },
+        ],
+      },
+    },
+    placeholders: { MODEL_PLACEHOLDER_M123: { modelId: 'models/MODEL_A' } },
+  };
+  const remote = join(usageMonitorDataDir, 'remote_pricing_cache.json');
+  const settings = join(usageMonitorDataDir, 'settings.json');
+  await writeFile(remote, JSON.stringify(catalog));
+  await writeFile(join(usageMonitorPluginDir, 'pricing-catalog.json'), JSON.stringify({
+    pricing: { 'model-a': { input: 50, cache: 40, output: 60 } },
+    placeholders: catalog.placeholders,
+  }));
+  await writeFile(join(usageMonitorDataDir, 'fx_rates_cache.json'), JSON.stringify({
+    base: 'USD', date: '2026-12-09', rates: { CNY: 7, JPY: 150, EUR: 0.9 },
+  }));
+  await writeFile(settings, JSON.stringify({ displayCurrency: 'auto' }));
+  const before = accounting(8, 'Model A', 1e6, 1e6, 1e6, 0, 1, 2);
+  before[1] = boundary - 1;
+  before[3] = 'MODEL_PLACEHOLDER_M123';
+  before[4] = 'not-in-catalog';
+  const after = accounting(8, 'Model A', 1e6, 1e6, 1e6, 0, 1, 2);
+  after[1] = boundary;
+  after[4] = 'models/MODEL_A-xhigh';
+  const unknown = accounting(0, 'Unpriced experimental model', 1e6, 0, 1e6, 0, null, null);
+  const failed = accounting(128 | 8, 'Model A', 5e6, 5e6, 5e6, 5e6, 10, 99);
+  const reverted = accounting(64 | 8, 'Model A', 5e6, 5e6, 5e6, 5e6, 10, 99);
+  writeLedger(ledger, { rows: [before, after, unknown, failed, reverted].map(row => [row]) });
+
+  const [{ telemetry }, { telemetry: japanese }] = await Promise.all([
+    stats(id, { locale: 'zh-CN' }), stats(id, { locale: 'ja' }),
+  ]);
+  assert.equal(telemetry.costUsd, 36);
+  assert.equal(telemetry.savedCostUsd, 5);
+  assert.equal(telemetry.pricedSteps, 2);
+  assert.equal(telemetry.unpricedSteps, 1);
+  assert.equal(telemetry.totalTokens, 8e6);
+  assert.equal(telemetry.avgTokPerSec, 1e6);
+  assert.equal(telemetry.avgTtftSec, 2);
+  assert.deepEqual(telemetry.costCurrency, { code: 'CNY', rate: 7, date: '2026-12-09', cost: 252, savedCost: 35 });
+  assert.equal(japanese.costCurrency.code, 'JPY');
+  assert.deepEqual(telemetry.models.map(({ name, costUsd, hasUnpricedSteps }) => [name, costUsd, hasUnpricedSteps]), [
+    ['Model A', 36, false], ['Unpriced experimental model', null, true],
+  ]);
+  assert.deepEqual(telemetry.models[0].costCurrency, { code: 'CNY', rate: 7, date: '2026-12-09', cost: 252 });
+  assert.equal(telemetry.models[1].costCurrency, null);
+
+  await writeFile(settings, JSON.stringify({ displayCurrency: 'EUR' }));
+  assert.equal((await stats(id, { locale: 'ja' })).telemetry.costCurrency.code, 'EUR');
+  await writeFile(settings, JSON.stringify({ displayCurrency: 'USD' }));
+  assert.equal((await stats(id, { locale: 'zh-CN' })).telemetry.costCurrency.code, 'USD');
+  await writeFile(remote, '{malformed');
+  assert.equal((await stats(id)).telemetry.costUsd, 300);
+});
+
+test('missing or redirected prices and FX degrade independently without writing to plugin data', async t => {
+  const { agy, root, ledger, usageMonitorDataDir, usageMonitorPluginDir } = await fixture(t);
+  const targets = join(root, 'foreign-plugin');
+  await mkdir(targets);
+  const pricingFile = 'pricing-catalog.json';
+  const fixturePricing = JSON.stringify({ pricing: { 'model-a': { input: 1, cache: 0.5, output: 2 } } });
+  await writeFile(join(targets, pricingFile), fixturePricing);
+  await symlink(targets, usageMonitorPluginDir, 'junction');
+  await mkdir(usageMonitorDataDir, { recursive: true });
+  const stats = createSessionDetailStats(agy, {
+    usageMonitorDbPath: ledger, usageMonitorDataDir, usageMonitorPluginDir,
+  });
+  writeLedger(ledger, { rows: [[accounting(0, 'Model A', 1000000, 0, 0, 0, null, null)]] });
+  const missing = (await stats(id)).telemetry;
+  assert.equal(missing.costUsd, null);
+  assert.equal(missing.unpricedSteps, 1);
+  assert.equal(missing.totalTokens, 1e6);
+  assert.equal(missing.costCurrency, null);
+
+  await writeFile(join(usageMonitorDataDir, 'remote_pricing_cache.json'), fixturePricing);
+  const settings = join(usageMonitorDataDir, 'settings.json');
+  const fx = join(usageMonitorDataDir, 'fx_rates_cache.json');
+  await writeFile(settings, JSON.stringify({ displayCurrency: 'CNY' }));
+  await symlink(targets, fx, 'junction');
+  const absentFx = (await stats(id, { locale: 'zh-CN' })).telemetry;
+  assert.equal(absentFx.costUsd, 1);
+  assert.equal(absentFx.costCurrency.code, 'USD');
+  assert.deepEqual(await readdir(usageMonitorDataDir), ['fx_rates_cache.json', 'remote_pricing_cache.json', 'settings.json']);
+  assert.equal(await readFile(join(targets, pricingFile), 'utf8'), fixturePricing);
+});
+
+test('reads a checkpointed WAL ledger without creating SQLite auxiliary files', async t => {
+  const { agy, stats, ledger } = await fixture(t);
+  writeLedger(ledger, {
+    rows: [[accounting(0, 'Model A', 3, 2, 1, 0, null, null)]],
+    alter: db => db.exec('PRAGMA journal_mode = WAL;'),
+  });
+  const before = await readFile(ledger);
+  assert.deepEqual(await readdir(agy), ['fixture.sqlite']);
+  const { telemetry } = await stats(id);
+  assert.equal(telemetry.ledgerStatus, 'ok');
+  assert.equal(telemetry.totalTokens, 6);
+  assert.deepEqual(await readdir(agy), ['fixture.sqlite']);
+  assert.deepEqual(await readFile(ledger), before);
+});
+
+test('falls back during an active WAL without changing the ledger, journal, or shared memory', async t => {
+  const { agy, stats, ledger, write } = await fixture(t);
+  writeLedger(ledger, { rows: [[accounting(0, 'Model A', 3, 2, 1, 0, null, null)]] });
+  await write(full, jsonl(planner({ output_tokens: 42 })));
+  const writer = new DatabaseSync(ledger);
+  try {
+    writer.exec('PRAGMA journal_mode = WAL; PRAGMA wal_autocheckpoint = 0;');
+    writer.prepare('UPDATE steps SET accounting_json = ?')
+      .run(JSON.stringify(accounting(0, 'Model A', 6, 5, 4, 0, null, null)));
+    const files = [ledger, ledger + '-wal', ledger + '-shm'];
+    const snapshots = await Promise.all(files.map(path => readFile(path)));
+    const { telemetry } = await stats(id);
+    assert.equal(telemetry.ledgerStatus, 'unreadable');
+    assert.equal(telemetry.source, 'transcript');
+    assert.equal(telemetry.outputTokens, 42);
+    assert.deepEqual(await Promise.all(files.map(path => readFile(path))), snapshots);
+    assert.deepEqual((await readdir(agy)).sort(), ['brain', 'fixture.sqlite', 'fixture.sqlite-shm', 'fixture.sqlite-wal']);
+  } finally {
+    writer.close();
+  }
+  assert.equal((await stats(id)).telemetry.totalTokens, 15);
 });
 
 test('missing and unrecorded ledgers use transcript telemetry with distinct statuses', async t => {

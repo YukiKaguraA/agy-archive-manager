@@ -1220,6 +1220,67 @@ test('an assistant timeline starts closed, escapes content and reveals only avai
   assert.equal(prevented, false);
 });
 
+test('native fork stays in the default context menu and the handoff choice follows the saved preference', async () => {
+  const opened = [];
+  let enabled = false;
+  const { element, run } = createPanel((path, body) => {
+    if (path === '/api/preferences' && Object.hasOwn(body, 'handoffForkEnabled')) enabled = body.handoffForkEnabled;
+    return { handoffForkEnabled: enabled };
+  }, 'en', { toggleConversation: id => opened.push(id) });
+  run("applyLocale('en'); state.previewData = { id: 'source', forkable: true, messages: [{ role: 'assistant', stepIndex: 1, content: 'Reply' }] }");
+  const labels = () => {
+    element('pvMessages').handlers.contextmenu({
+      target: { closest: selector => selector === '.msg-block' ? { dataset: { msgIndex: '0' } } : null },
+      preventDefault() {},
+    });
+    return element('msgContextMenu').children;
+  };
+  assert.equal(labels().some(button => /Handoff fork from/.test(button.innerHTML)), false);
+  await labels().find(button => /Fork in Antigravity/.test(button.innerHTML)).handlers.click();
+  assert.deepEqual(opened, ['source']);
+  assert.match(run('toast.message'), /Git Worktree/i);
+  const toggle = element('handoffForkToggle');
+  toggle.checked = true;
+  await toggle.handlers.change();
+  assert.equal(labels().some(button => /Handoff fork from/.test(button.innerHTML)), true);
+  toggle.checked = false;
+  await toggle.handlers.change();
+  assert.equal(labels().some(button => /Handoff fork from/.test(button.innerHTML)), false);
+});
+
+test('fork lineage discloses a navigable origin and escapes its title', async () => {
+  const requests = [];
+  const { element, run } = createPanel((path, body) => {
+    if (path === '/api/preview') requests.push(body.conversationId);
+    return { id: body.conversationId, title: 'Original', messages: [] };
+  }, 'en', { renderCards: true });
+  run("applyLocale('en'); state.selectedId = 'branch'; state.previewData = { id: 'branch', title: 'Fork', forkParentId: 'parent', forkParentExists: true, forkParentTitle: '<img>' }; updatePreviewHeaderState();");
+  assert.match(element('pvForkOrigin').innerHTML, /data-fork-parent-id="parent"/);
+  assert.match(element('pvForkOrigin').innerHTML, /&lt;img&gt;/);
+  let stopped = false;
+  await element('pvForkOrigin').handlers.click({
+    target: { closest: () => ({ dataset: { forkParentId: 'parent' } }) },
+    stopPropagation() { stopped = true; },
+  });
+  assert.equal(stopped, true);
+  assert.deepEqual(requests, ['parent']);
+  run("state.previewData = { id: 'branch', title: 'Fork', forkParentId: 'parent', forkParentExists: false }; updatePreviewHeaderState();");
+  assert.match(element('pvForkOrigin').innerHTML, /original conversation unavailable/i);
+  assert.doesNotMatch(element('pvForkOrigin').innerHTML, /<button/);
+});
+
+test('Usage Monitor estimate, partial pricing and Prism storage status use optional response fields', () => {
+  const { element, run } = createPanel(() => ({}), 'en');
+  run("applyLocale('en'); state.storageHealth = { osFreeMb: 1024, osTotalMb: 2048, coldArchive: { present: true, batchCount: 2, totalBytes: 5242880, activeTask: true } }; renderStorageHealth();");
+  assert.match(element('storageKpis').innerHTML, /Available system memory/);
+  assert.match(element('storageColdArchive').textContent, /2.*5.*active/i);
+  const html = run("telemetryHtml({ source: 'usage-monitor', costUsd: 0.0042, savedCostUsd: 0.002, costCurrency: { code: 'JPY', cost: 0.61, savedCost: 0.29 }, pricedSteps: 1, unpricedSteps: 2, models: [{ name: 'Example', steps: 1, totalTokens: 4, costUsd: 0.0042 }] })");
+  assert.match(html, /\$0\.0042/);
+  assert.match(html, /Estimated API cost/);
+  assert.match(html, /2 steps without prices/);
+  assert.doesNotMatch(run("telemetryHtml({ source: 'usage-monitor', costUsd: null, unpricedSteps: 2 })"), /Estimated API cost/);
+});
+
 test('forking from a message keeps the turn boundary and compact provenance when changing workspaces', async () => {
   const requests = [];
   const { element, run } = createPanel((path, body) => {
@@ -1232,14 +1293,14 @@ test('forking from a message keeps the turn boundary and compact provenance when
     if (path === '/api/transfer-conversation') return { ok: true, conversation: { id: 'new' } };
     return { groups: [], items: [] };
   }, 'en');
-  run("applyLocale('en'); state.previewData = { id: 'source', forkable: true, source: 'transcript_full+transcript', forkCompactSteps: [4], messages: [{ role: 'user', stepIndex: 0, content: 'One' }, { role: 'user', stepIndex: 3, content: 'Two' }, { role: 'assistant', stepIndex: 4, content: 'Reply' }] }");
+  run("applyLocale('en'); state.preferences.handoffForkEnabled = true; state.previewData = { id: 'source', forkable: true, source: 'transcript_full+transcript', forkCompactSteps: [4], messages: [{ role: 'user', stepIndex: 0, content: 'One' }, { role: 'user', stepIndex: 3, content: 'Two' }, { role: 'assistant', stepIndex: 4, content: 'Reply' }] }");
   const menu = element('msgContextMenu');
   function open(index) {
     const block = { dataset: { msgIndex: String(index) } };
     element('pvMessages').handlers.contextmenu({
       target: { closest: selector => selector === '.msg-block' ? block : null }, preventDefault() {},
     });
-    return menu.children.find(button => /Fork from/.test(button.innerHTML));
+    return menu.children.find(button => /Handoff fork from/.test(button.innerHTML));
   }
   await open(2).handlers.click();
   assert.equal(element('transferSessionDialog').open, true);
