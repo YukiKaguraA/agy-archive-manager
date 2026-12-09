@@ -1220,9 +1220,9 @@ test('an assistant timeline starts closed, escapes content and reveals only avai
   assert.equal(prevented, false);
 });
 
-test('native fork stays in the default context menu and the handoff choice follows the saved preference', async () => {
+test('native fork and handoff fork stay in the default context menu and follow the saved preference', async () => {
   const opened = [];
-  let enabled = false;
+  let enabled = true;
   const { element, run } = createPanel((path, body) => {
     if (path === '/api/preferences' && Object.hasOwn(body, 'handoffForkEnabled')) enabled = body.handoffForkEnabled;
     return { handoffForkEnabled: enabled };
@@ -1235,17 +1235,18 @@ test('native fork stays in the default context menu and the handoff choice follo
     });
     return element('msgContextMenu').children;
   };
-  assert.equal(labels().some(button => /Handoff fork from/.test(button.innerHTML)), false);
+  assert.equal(labels().some(button => /Handoff fork from/.test(button.innerHTML)), true);
   await labels().find(button => /Fork in Antigravity/.test(button.innerHTML)).handlers.click();
   assert.deepEqual(opened, ['source']);
   assert.match(run('toast.message'), /Git Worktree/i);
   const toggle = element('handoffForkToggle');
-  toggle.checked = true;
-  await toggle.handlers.change();
-  assert.equal(labels().some(button => /Handoff fork from/.test(button.innerHTML)), true);
   toggle.checked = false;
   await toggle.handlers.change();
   assert.equal(labels().some(button => /Handoff fork from/.test(button.innerHTML)), false);
+  assert.equal(labels().some(button => /Fork in Antigravity/.test(button.innerHTML)), true);
+  toggle.checked = true;
+  await toggle.handlers.change();
+  assert.equal(labels().some(button => /Handoff fork from/.test(button.innerHTML)), true);
 });
 
 test('fork lineage discloses a navigable origin and escapes its title', async () => {
@@ -1293,7 +1294,7 @@ test('forking from a message keeps the turn boundary and compact provenance when
     if (path === '/api/transfer-conversation') return { ok: true, conversation: { id: 'new' } };
     return { groups: [], items: [] };
   }, 'en');
-  run("applyLocale('en'); state.preferences.handoffForkEnabled = true; state.previewData = { id: 'source', forkable: true, source: 'transcript_full+transcript', forkCompactSteps: [4], messages: [{ role: 'user', stepIndex: 0, content: 'One' }, { role: 'user', stepIndex: 3, content: 'Two' }, { role: 'assistant', stepIndex: 4, content: 'Reply' }] }");
+  run("applyLocale('en'); state.previewData = { id: 'source', forkable: true, source: 'transcript_full+transcript', forkCompactSteps: [4], messages: [{ role: 'user', stepIndex: 0, content: 'One' }, { role: 'user', stepIndex: 3, content: 'Two' }, { role: 'assistant', stepIndex: 4, content: 'Reply' }] }");
   const menu = element('msgContextMenu');
   function open(index) {
     const block = { dataset: { msgIndex: String(index) } };

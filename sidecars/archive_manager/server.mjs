@@ -961,7 +961,7 @@ function preferenceResponse(store) {
     defaultExportDir: DEFAULT_EXPORT_DIR,
     exportRedactSecrets: store.exportRedactSecrets === true,
     exportFrontmatter: store.exportFrontmatter === true,
-    handoffForkEnabled: store.handoffForkEnabled === true,
+    handoffForkEnabled: store.handoffForkEnabled !== false,
     aiHistoryMcpEnabled, aiHistoryIncludeArchived,
     aiHistoryStatus: {
       enabled: aiHistoryMcpEnabled,
@@ -1594,7 +1594,7 @@ async function transferSource(id, store) {
 
 function forkOptions(data) {
   if (!Object.hasOwn(data, 'upToStepIndex')) return {};
-  if (readPreferencesOrDefault().handoffForkEnabled !== true) throw new Error(t('handoffForkDisabled'));
+  if (readPreferencesOrDefault().handoffForkEnabled === false) throw new Error(t('handoffForkDisabled'));
   const { upToStepIndex, forkTurnLabel = '', forkTranscriptSource, forkBoundary } = data;
   if (!Number.isSafeInteger(upToStepIndex) || upToStepIndex < 0 ||
       typeof forkTurnLabel !== 'string' || [...forkTurnLabel.trim()].length > 40 ||

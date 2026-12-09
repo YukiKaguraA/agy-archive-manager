@@ -95,7 +95,7 @@ Use the top navigation to switch between Library, Tags, and Settings, or click `
 | Find an old conversation | Exact text or Keywords search, expandable workspaces, group / tag filters, and sorting | Top of the panel |
 | Filter by activity | Choose Today, This week, Last week, This month, Last month, This year, or Earlier. Weeks start on Monday | All time dropdown |
 | Create or continue in a new chat | Start a chat in any workspace, or generate an editable redacted handoff in the same/another workspace with model and inheritance options | Top bar `+ New`, preview toolbar `↪ Transfer / Continue` |
-| Fork from a message | On Antigravity v2.39+, choose **Fork in the original chat**, then use the native Fork control in the reply or header. **Handoff forks from messages** is off by default and can be enabled in Settings to create a new chat with a redacted brief through the selected turn. | Messages context menu and Settings |
+| Fork from a message | On Antigravity v2.39+, choose **Fork in Antigravity** to jump straight to the native Fork / Git Worktree controls. **Message handoff forks** stay enabled by default (matching v2.5.0, and can be toggled off in Settings) for cross-workspace or archived-chat handoff forks. | Messages context menu and Settings |
 | Inspect assistant activity | Expand the collapsed tool/file summary beneath an assistant reply to view tool calls, changed files, and redacted commands | Messages |
 | Archive / restore | Amber **Archive** / green **Restore**, with undo | Cards, preview toolbar |
 | Work in bulk | Select chats to archive, restore, or batch-export Markdown; archived chats can also be moved to Trash | **Batch** button |
@@ -139,6 +139,16 @@ If you also use [**Usage & Speed Monitor**](https://github.com/yuhuan-dev/antigr
 - If the ledger is missing, unrecorded, incompatible, or unreadable, the panel warns only on actual ledger errors and falls back cleanly to transcript counts. Session Manager never writes to Usage Monitor data.
 
 > Acknowledgements: Special thanks to [**yuhuan-dev/antigravity-usage-monitor**](https://github.com/yuhuan-dev/antigravity-usage-monitor) for maintaining a clean, reliable local usage ledger so Session Manager can display richer per-session token and speed telemetry non-invasively.
+
+---
+
+## 🤝 Works with Obsidian Prism (Zero Conflict)
+
+Session Manager coexists cleanly with [**Obsidian Prism**](https://github.com/RMvdesi/obsidian-prism) with clear boundaries and zero conflicts:
+
+- **Automatic context-guard deferral**: When Context-limit reminders are set to **Auto-defer (`auto`)**, Session Manager detects an enabled Obsidian Prism `Ch24 contextGuard` and yields automatically so you never get duplicate notices.
+- **No duplicate storage banners**: Session Manager keeps its storage check strictly on-demand and **read-only** inside Settings—showing available system memory and read-only status for Prism's `conversations_archive/` cold archive (batch count, size, and active lock)—without injecting a second host warning banner or writing to Prism's files.
+- **Recommended pairing**: If you want proactive **memory and conversation-storage health guarding** (cross-platform OS / language-server memory monitoring, tiered idle warnings, and offline cold archival), [**Obsidian Prism**](https://github.com/RMvdesi/obsidian-prism) is a great companion alongside Session Manager's browsing, search, tagging, and on-demand inspection.
 
 ---
 
@@ -210,11 +220,11 @@ This plugin has **zero third-party npm runtime dependencies** (no `package.json`
 
 ---
 
-## 🆕 What's New in v2.5.0
+## 🆕 What's New in v2.5.1
 
-- Added a built-in read-only `history` MCP server with four progressive tools (`list_tags`, `search`, `get_brief`, `read_excerpt`) so agents can search prior chats with automatic redaction (Trash and subagent chats are always excluded).
-- Added Settings controls to disable AI history search completely (exposing an empty tool list with zero tool injection and notifying the host) or exclude archived chats.
-- Context-limit reminders now include and default to "Do not remind" (`off`), and the `PreInvocation` hook delivers reminders directly through `systemMessage` without `metadata` to avoid host deserialization panics.
+- **Antigravity v2.39+ native fork integration**: Added **Fork in Antigravity** in the preview message menu and clickable **🌿 Forked from** origin badges on cards and previews; **Message handoff forks** remain enabled by default with a Settings toggle to turn them off. Standalone native `/fork` sessions stay visible across the library, storage health, and AI history search while `/btw` side questions and nested subagents remain excluded.
+- **Per-session estimated API cost (Usage Monitor read-only)**: The Statistics tab reads Usage Monitor's local ledger, pricing catalog, and FX cache to display estimated API cost, cache savings, reference currency conversions, and per-model costs while excluding failed attempts.
+- **Obsidian Prism synergy & redesigned sidebar**: Storage health now shows available system memory and read-only Obsidian Prism cold-archive status (with Windows root junction support), auto-defer detects an enabled Prism `Ch24` guard, and sidebar mounting adapts to the redesigned collapsible Plugins section and deduplicates pinned projects.
 
 [See the full changelog](./CHANGELOG.md)
 

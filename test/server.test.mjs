@@ -1306,25 +1306,25 @@ test('native forks show their visible origin, while side questions and hidden or
   assert.deepEqual(archived.map(item => item.id), ['native-fork']);
 });
 
-test('handoff fork routes default off and reject node-scoped requests again after disabling the option', async () => {
+test('handoff fork routes default on and reject node-scoped requests when disabled', async () => {
   addConversation('opt-in-fork');
   writeTranscript('opt-in-fork', 'transcript_full.jsonl', [user(0, 'Initial request')]);
   const params = { sourceId: 'opt-in-fork', conversationId: 'opt-in-fork', upToStepIndex: 0, locale: 'en' };
-  assert.equal((await call('preferences', {})).handoffForkEnabled, false);
+  assert.equal((await call('preferences', {})).handoffForkEnabled, true);
   await assert.rejects(call('preferences', { handoffForkEnabled: 'true', locale: 'en' }), /Boolean/);
+  assert.equal((await call('session-handoff-preview', params)).ok, true);
+  assert.equal((await call('transfer-conversation', params)).ok, true);
+  assert.equal(mutationIds('CreateConversation').length, 1);
+  assert.equal((await call('preferences', { handoffForkEnabled: false })).handoffForkEnabled, false);
   for (const route of ['session-handoff-preview', 'transfer-conversation']) {
     await assert.rejects(call(route, params), /native Fork/i);
   }
-  assert.equal(mutationIds('CreateConversation').length, 0);
+  assert.equal(mutationIds('CreateConversation').length, 1);
   assert.equal((await call('preferences', { handoffForkEnabled: true })).handoffForkEnabled, true);
   assert.equal((await call('session-handoff-preview', params)).ok, true);
-  assert.equal((await call('transfer-conversation', params)).ok, true);
-  await call('preferences', { handoffForkEnabled: false });
-  await assert.rejects(call('transfer-conversation', params), /native Fork/i);
 });
 
 test('fork preview and submission isolate the chosen node and leave the original unarchived by default', async () => {
-  await call('preferences', { handoffForkEnabled: true });
   addConversation('fork-origin');
   conversations.get('fork-origin').state.summary = 'Future summary';
   writeFileSync(metaFile, JSON.stringify({ conversations: { 'fork-origin': { note: 'Future note' } } }));
@@ -1348,7 +1348,6 @@ test('fork preview and submission isolate the chosen node and leave the original
 });
 
 test('fork checks both mixed-transcript provenance and the existing Trash and child restrictions', async () => {
-  await call('preferences', { handoffForkEnabled: true });
   addConversation('mixed');
   addConversation('child-fork', { parentConversationId: 'mixed' });
   addConversation('trashed-fork', { archived: true });

@@ -2214,7 +2214,7 @@
         handoffForkHeading: "历史节点交接分叉",
         handoffForkOption: "在预览右键菜单中启用「从此消息交接分叉」",
         handoffForkHint: "Antigravity v2.39+ 支持原生分叉与 Git Worktree。交接分叉可用于跨工作区，或直接从已归档会话的历史消息新建对话。",
-        handoffForkOff: "已关闭 · 默认用原生分叉",
+        handoffForkOff: "已关闭 · 仅用原生分叉",
         handoffForkOn: "已开启",
         estimatedCost: "等效 API 花费",
         cacheSavedCost: "缓存节省",
@@ -2502,7 +2502,7 @@
         handoffForkHeading: "Message handoff forks",
         handoffForkOption: "Enable “Handoff fork from this message” in the preview menu",
         handoffForkHint: "Antigravity 2.39+ supports native forks and Git Worktrees. Use handoff forks across workspaces or to start from a message in an archived conversation.",
-        handoffForkOff: "Off · use native Fork by default",
+        handoffForkOff: "Off · native Fork only",
         handoffForkOn: "On",
         estimatedCost: "Estimated API cost",
         cacheSavedCost: "Cache savings",
@@ -2790,7 +2790,7 @@
         handoffForkHeading: "歷史節點交接分支",
         handoffForkOption: "在預覽右鍵選單中啟用「從此訊息交接分支」",
         handoffForkHint: "Antigravity v2.39+ 支援原生分支與 Git Worktree。交接分支可用於跨工作區，或直接從已封存會話的歷史訊息開啟新對話。",
-        handoffForkOff: "已關閉 · 預設用原生分支",
+        handoffForkOff: "已關閉 · 僅用原生分支",
         handoffForkOn: "已開啟",
         estimatedCost: "等效 API 費用",
         cacheSavedCost: "快取節省",
@@ -3078,7 +3078,7 @@
         handoffForkHeading: "メッセージ引き継ぎ分岐",
         handoffForkOption: "プレビューの右クリックメニューで「このメッセージから引き継ぎ分岐」を表示",
         handoffForkHint: "Antigravity 2.39 以降は標準分岐と Git Worktree に対応しています。別のワークスペースやアーカイブ済み会話のメッセージから開始する場合は引き継ぎ分岐を使えます。",
-        handoffForkOff: "オフ · 標準分岐を使用",
+        handoffForkOff: "オフ · 標準分岐のみ",
         handoffForkOn: "オン",
         estimatedCost: "推定 API 費用",
         cacheSavedCost: "キャッシュによる節約",
@@ -3367,7 +3367,7 @@
         handoffForkHeading: "메시지 인계 분기",
         handoffForkOption: "미리 보기 메뉴에서 ‘이 메시지에서 인계 분기’ 표시",
         handoffForkHint: "Antigravity 2.39 이상은 기본 분기와 Git Worktree를 지원합니다. 인계 분기로 다른 작업 공간이나 보관된 대화의 메시지에서 새 대화를 시작할 수 있습니다.",
-        handoffForkOff: "꺼짐 · 기본 분기 사용",
+        handoffForkOff: "꺼짐 · 기본 분기만 사용",
         handoffForkOn: "켜짐",
         estimatedCost: "예상 API 비용",
         cacheSavedCost: "캐시 절감액",
@@ -6325,7 +6325,7 @@
       renderSettingsModels();
       renderContextGuard();
       renderAiHistorySettings();
-      const handoffEnabled = state.preferences.handoffForkEnabled === true;
+      const handoffEnabled = state.preferences.handoffForkEnabled !== false;
       const handoffToggle = $('handoffForkToggle');
       handoffToggle.disabled = state.settingsBusy || state.updateBusy;
       if (!state.settingsBusy) handoffToggle.checked = handoffEnabled;
@@ -7504,7 +7504,7 @@
     }
 
     function mayForkFromMessage(ctx) {
-      return state.preferences.handoffForkEnabled === true && ctx.conversation?.forkable === true && mayTransfer(ctx.conversation);
+      return state.preferences.handoffForkEnabled !== false && ctx.conversation?.forkable === true && mayTransfer(ctx.conversation);
     }
 
     async function openNativeForkGuide({ conversation }) {

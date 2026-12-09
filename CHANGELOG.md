@@ -6,7 +6,7 @@ All notable changes to **Session Manager (`archive-manager`)** are documented he
 
 ## [Unreleased]
 
-## [2.5.1-rc1] - 2026-12-09（预发布 / Pre-release）
+## [2.5.1] - 2026-12-09
 
 ### 新增 / Added
 
@@ -19,9 +19,9 @@ All notable changes to **Session Manager (`archive-manager`)** are documented he
 
 ### 变更 / Changed
 
-- 旧的历史节点交接分叉默认关闭，可在设置中单独开启。独立原生分叉保留在会话库与 AI 历史检索中，旁路追问与嵌套子代理会话继续排除。
+- 历史节点交接分叉保持默认开启（与 v2.5.0 行为一致），并在设置页新增独立开关可随时关闭以仅使用原生分叉。独立原生分叉保留在会话库与 AI 历史检索中，旁路追问与嵌套子代理会话继续排除。
 - 适配新版侧栏的插件入口，合并置顶区和工作区列表的重复项目。
-- Handoff forks from historical messages are now off by default and can be enabled in Settings. Standalone native forks appear in the library and AI history search, while side questions and nested subagents remain excluded.
+- Message handoff forks remain enabled by default (matching v2.5.0), with a Settings toggle to disable them when using native Fork exclusively. Standalone native forks appear in the library and AI history search, while side questions and nested subagents remain excluded.
 - Updated sidebar mounting for the redesigned Plugins section and deduplicated projects shown in both pinned and workspace groups.
 
 ## [2.5.0] - 2026-12-06
@@ -219,7 +219,8 @@ All notable changes to **Session Manager (`archive-manager`)** are documented he
 - 首个公开版本：五大视图浏览、全文检索、免恢复预览、原地归档与恢复、置顶 / 星标 / 重命名 / 删除、标签与备注、Markdown 导出，以及可选的左侧栏快捷入口。
 - First public release: five-tab browsing, full-text search, preview without restoring, in-place archive and restore, pin / star / rename / delete, tags and notes, Markdown export, and an optional left-sidebar quick entry.
 
-[Unreleased]: https://github.com/YukiKaguraA/agy-archive-manager/compare/v2.5.0...HEAD
+[Unreleased]: https://github.com/YukiKaguraA/agy-archive-manager/compare/v2.5.1...HEAD
+[2.5.1]: https://github.com/YukiKaguraA/agy-archive-manager/compare/v2.5.0...v2.5.1
 [2.5.0]: https://github.com/YukiKaguraA/agy-archive-manager/compare/v2.4.3...v2.5.0
 [2.4.3]: https://github.com/YukiKaguraA/agy-archive-manager/compare/v2.4.2...v2.4.3
 [2.4.2]: https://github.com/YukiKaguraA/agy-archive-manager/compare/v2.4.1...v2.4.2

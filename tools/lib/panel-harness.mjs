@@ -124,7 +124,7 @@ export function buildMockScript({ version }) {
         defaultExportDir: '~/Documents/Antigravity-Exports',
         exportRedactSecrets: false,
         exportFrontmatter: false,
-        handoffForkEnabled: false,
+        handoffForkEnabled: true,
         aiHistoryMcpEnabled: true,
         aiHistoryIncludeArchived: true,
         trashRetentionDays: 7,
