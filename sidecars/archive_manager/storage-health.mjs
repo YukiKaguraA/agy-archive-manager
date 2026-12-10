@@ -105,7 +105,7 @@ async function forBatch(items, processItem) {
   }
 }
 
-async function resolveStorageRoot(agyDir, noteError) {
+export async function resolveStorageRoot(agyDir, noteError = () => {}) {
   try {
     const info = await lstat(agyDir);
     if (info.isDirectory()) return agyDir;
@@ -198,7 +198,7 @@ export function createStorageHealthScanner({
     function row(id) {
       if (!rows.has(id)) rows.set(id, {
         id, dbBytes: 0, walBytes: 0, brainBytes: 0, annotationsBytes: 0,
-        fileCount: 0, lastFileActivityMs: 0, hasLogsDir: false,
+        fileCount: 0, lastFileActivityMs: 0, hasLogsDir: false, canReveal: false,
       });
       return rows.get(id);
     }
@@ -239,6 +239,7 @@ export function createStorageHealthScanner({
       const brain = join(dir, id);
       if (!isSafeConversationId(id) || !(await stat(brain))?.isDirectory()) return;
       const entry = row(id);
+      entry.canReveal = true;
       for (const name of await names(brain)) {
         const path = join(brain, name);
         const info = await stat(path);
@@ -306,7 +307,9 @@ export function createStorageHealthScanner({
         if (!info?.isFile()) return;
         const [, id, suffix] = match;
         const wal = suffix === 'db-shm' || suffix === 'db-wal';
-        add(row(id), wal ? 'walBytes' : 'dbBytes', info, suffix !== 'db-shm' && !(wal && info.size === 0));
+        const entry = row(id);
+        if (!wal) entry.canReveal = true;
+        add(entry, wal ? 'walBytes' : 'dbBytes', info, suffix !== 'db-shm' && !(wal && info.size === 0));
       });
       const brain = join(root, 'brain');
       await forBatch(await safeNames(brain), id => scanBrain(brain, id));
@@ -315,7 +318,10 @@ export function createStorageHealthScanner({
         const id = name.slice(0, -6);
         if (!name.endsWith('.pbtxt') || !isSafeConversationId(id)) return;
         const info = await stat(join(annotations, name));
-        if (info?.isFile()) add(row(id), 'annotationsBytes', info);
+        if (!info?.isFile()) return;
+        const entry = row(id);
+        entry.canReveal = true;
+        add(entry, 'annotationsBytes', info);
       });
       subagents = await findIndexedSubagents(root);
     }

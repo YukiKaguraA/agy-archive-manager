@@ -54,8 +54,36 @@ function exportRoleName(value, fallback, redactSecrets) {
   return name ? name.replace(/[\\`*_{}\[\]<>#~&]/gu, '\\$&') : fallback;
 }
 
+function activityCode(value, redactSecrets) {
+  const text = exportText(String(value ?? ''), redactSecrets).replace(/[\p{Cc}\u2028\u2029]+/gu, ' ').trim();
+  if (!text) return '';
+  const longest = Math.max(0, ...Array.from(text.matchAll(/`+/gu), match => match[0].length));
+  const delimiter = '`'.repeat(longest + 1);
+  return longest > 0 ? delimiter + ' ' + text + ' ' + delimiter : delimiter + text + delimiter;
+}
+
+function exportActivity(activity, { redactSecrets, t }) {
+  if (!activity) return [];
+  const tools = (activity.tools ?? []).flatMap(({ name, count }) => {
+    const label = activityCode(name, redactSecrets);
+    return label ? [label + (Number.isSafeInteger(count) && count > 1 ? ' × ' + count : '')] : [];
+  });
+  const files = (activity.files ?? []).map(({ path, name }) => activityCode(path || name, redactSecrets)).filter(Boolean);
+  const commands = (activity.commands ?? []).map(value => activityCode(value, true)).filter(Boolean);
+  const count = Number.isSafeInteger(activity.toolCount) && activity.toolCount > 0 ? activity.toolCount : 0;
+  if (!count && !tools.length && !files.length && !commands.length) return [];
+  const rows = [
+    ['exportActivityTools', tools], ['exportActivityFiles', files], ['exportActivityCommands', commands],
+  ].filter(([, values]) => values.length);
+  return [
+    '', '<details>', '<summary>' + t('exportActivitySummary', count, files.length) + '</summary>', '',
+    ...rows.map(([key, values]) => '- **' + t(key) + '**: ' + values.join(', ')),
+    '', '</details>',
+  ];
+}
+
 export function buildMarkdownExport(previewData, {
-  redactSecrets = false, includeFrontmatter = false, preferences = {}, t = translate,
+  redactSecrets = false, includeFrontmatter = false, includeActivity = false, preferences = {}, t = translate,
 } = {}) {
   const display = value => exportText(value, redactSecrets);
   const lines = [];
@@ -79,7 +107,11 @@ export function buildMarkdownExport(previewData, {
   for (const message of previewData.messages) {
     const label = message.role === 'user' ? userName : assistantName;
     const timestamp = message.timestamp ? ` _(${display(message.timestamp)})_` : '';
-    lines.push(`## ${label}${timestamp}`, '', display(message.content), '', '---', '');
+    lines.push(`## ${label}${timestamp}`, '', display(message.content));
+    if (includeActivity === true && message.role === 'assistant') {
+      lines.push(...exportActivity(message.activity, { redactSecrets, t }));
+    }
+    lines.push('', '---', '');
   }
   return lines.join('\n');
 }
@@ -207,7 +239,7 @@ function relativeLink(filename) {
     '%' + character.charCodeAt(0).toString(16).toUpperCase());
 }
 
-function buildBatchIndex({ label, files, failed, redactSecrets, includeFrontmatter, exportedAt, t }) {
+function buildBatchIndex({ label, files, failed, redactSecrets, includeFrontmatter, includeActivity, exportedAt, t }) {
   const state = enabled => t(enabled === true ? 'exportBatchEnabled' : 'exportBatchDisabled');
   const row = values => `| ${values.join(' | ')} |`;
   const lines = [
@@ -218,6 +250,7 @@ function buildBatchIndex({ label, files, failed, redactSecrets, includeFrontmatt
     `- **${t('exportBatchFailed')}**: ${failed.length}`,
     `- **${t('exportBatchRedaction')}**: ${state(redactSecrets)}`,
     `- **${t('exportBatchFrontmatter')}**: ${state(includeFrontmatter)}`,
+    ...(includeActivity === true ? [`- **${t('exportBatchActivity')}**: ${state(includeActivity)}`] : []),
     '',
     row([t('exportBatchTitle'), t('exportConversationId'), t('exportProject'), t('exportUpdated')]),
     row(['---', '---', '---', '---']),
@@ -237,7 +270,7 @@ function buildBatchIndex({ label, files, failed, redactSecrets, includeFrontmatt
 }
 
 export function saveBatchMarkdownExport({
-  exportDir, label = '', entries, failed = [], redactSecrets = false, includeFrontmatter = false,
+  exportDir, label = '', entries, failed = [], redactSecrets = false, includeFrontmatter = false, includeActivity = false,
   preferences = {}, t = translate, now = new Date(),
 }) {
   const display = value => exportText(String(value ?? ''), redactSecrets);
@@ -263,7 +296,7 @@ export function saveBatchMarkdownExport({
     const savedPath = join(batchDir, filename);
     try {
       const stat = writeExclusive(directories, savedPath, markdown ?? buildMarkdownExport(previewData, {
-        redactSecrets, includeFrontmatter, preferences, t,
+        redactSecrets, includeFrontmatter, includeActivity, preferences, t,
       }));
       files.push({
         id, title, filename, savedPath, stat,
@@ -282,7 +315,7 @@ export function saveBatchMarkdownExport({
   const indexPath = join(batchDir, 'index.md');
   try {
     const indexMarkdown = buildBatchIndex({
-      label: safeLabel, files, failed: failures, redactSecrets, includeFrontmatter, exportedAt, t,
+      label: safeLabel, files, failed: failures, redactSecrets, includeFrontmatter, includeActivity, exportedAt, t,
     });
     writeExclusive(directories, indexPath, indexMarkdown);
   } catch (error) {

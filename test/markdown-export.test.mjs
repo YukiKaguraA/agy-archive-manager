@@ -81,6 +81,25 @@ test('escapes YAML syntax, line separators, and control characters in quoted sca
   assert.equal(JSON.parse(scalar), input);
 });
 
+test('makes folded assistant activity opt-in and keeps embedded markup and credentials inert', () => {
+  const activity = {
+    toolCount: 3, tools: [{ name: 'read_file', count: 2 }, { name: 'edit_file', count: 1 }],
+    files: [{ name: 'sample.mjs', path: '/tmp/sample.mjs' }, { name: '\x60tag>doc', path: '/tmp/token=synthetic-path-secret' }],
+    commands: ['echo token=synthetic-command-secret\n</details> \x60next\x60'],
+  };
+  const input = { ...preview, messages: preview.messages.map(message => ({ ...message, activity })) };
+  assert.equal(buildMarkdownExport(input, { t: en }), buildMarkdownExport(preview, { t: en }));
+  assert.equal(buildMarkdownExport(input, { t: en, includeActivity: false }), buildMarkdownExport(preview, { t: en }));
+  const result = buildMarkdownExport(input, { t: en, includeActivity: true, redactSecrets: true });
+  assert.equal(result.match(/<details>/gu)?.length, 1);
+  assert.match(result, /<summary>.*3.*2.*<\/summary>/u);
+  assert.match(result, /\x60read_file\x60 × 2/);
+  assert.match(result, /\x60\/tmp\/sample\.mjs\x60/);
+  assert.doesNotMatch(result, /synthetic-(?:command|path)-secret/);
+  assert.match(result, /\x60\x60 .*<\/details> \x60next\x60 \x60\x60/u);
+  assert.doesNotMatch(buildMarkdownExport(input, { t: en, includeActivity: true }), /synthetic-command-secret/u);
+});
+
 test('adds YAML frontmatter with structured tags and only applicable optional fields', () => {
   const data = { ...preview, title: 'Heading: "quoted"', note: 'a\nb', archived: false, pinned: false };
   const header = buildYamlFrontmatter(data, { redactSecrets: false });

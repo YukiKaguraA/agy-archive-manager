@@ -1464,6 +1464,10 @@
     .fork-origin-pill { max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
     button.fork-origin-pill { cursor:pointer; }
     .fork-origin-pill.is-missing { opacity:.75; }
+    .fork-children-menu { max-width:100%; }
+    .fork-children-list { display:grid; gap:4px; padding:4px 0; max-height:min(220px, 35vh); overflow:auto; }
+    .fork-children-list button { justify-self:start; max-width:100%; white-space:normal; text-align:start; }
+    .fork-filter-btn[aria-pressed="true"] { color:var(--am-accent); border-color:var(--am-accent); }
     #pvForkOrigin { margin:4px 0; min-width:0; }
     .telemetry-head { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-bottom:8px; }
     .telemetry-pill.is-enhanced {
@@ -1601,7 +1605,7 @@
             <span class="search-icon">
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
             </span>
-            <input id="searchInput" type="text" data-i18n-placeholder="searchPlaceholder" data-i18n-label="search" placeholder="全文搜索标题、项目、消息正文或标签..." />
+            <input id="searchInput" type="text" data-i18n-placeholder="searchPlaceholder" data-i18n-label="search" data-i18n-title="focusSearchShortcut" placeholder="全文搜索标题、项目、消息正文或标签..." />
             <button id="clearSearchBtn" class="search-clear" data-i18n-title="clearSearch" data-i18n-label="clearSearch">×</button>
             <select id="searchModeSelect" class="ctrl-select" data-i18n-label="searchMode" data-i18n-title="searchMode">
               <option value="literal" data-i18n="literal">原文片段</option>
@@ -1624,10 +1628,12 @@
             <option value="this_year" data-i18n="timeThisYear">今年</option>
             <option value="older" data-i18n="timeOlder">更早</option>
           </select>
+          <button id="forkOnlyBtn" type="button" class="btn btn-sm fork-filter-btn" aria-pressed="false" data-i18n="forkOnlyFilter">🌿 仅分叉</button>
           <select id="sortSelect" class="ctrl-select" data-i18n-title="sortBy" data-i18n-label="sortBy">
             <option value="updated" data-i18n="recent">最近更新</option>
             <option value="steps" data-i18n="mostSteps">步数最多</option>
             <option value="title" data-i18n="byTitle">按标题</option>
+            <option value="size" data-i18n="largestSize">体积最大</option>
           </select>
           <button id="batchToggleBtn" class="btn batch-toggle-btn" data-i18n="batch" data-i18n-title="batchHelp">☑ 批量</button>
         </div>
@@ -1867,6 +1873,7 @@
           <div class="session-options">
             <label><input id="exportRedactToggle" type="checkbox" disabled><span data-i18n="exportRedactOption">导出时自动脱敏密钥与 Token</span></label>
             <label><input id="exportFrontmatterToggle" type="checkbox" disabled><span data-i18n="exportFrontmatterOption">附带 YAML Frontmatter（适配 Obsidian）</span></label>
+            <label><input id="exportActivityToggle" type="checkbox" disabled><span data-i18n="exportActivityOption">附带助手活动摘要（工具、改动文件与脱敏命令）</span></label>
           </div>
           <div id="exportDirStatus" class="settings-status" role="status" hidden></div>
         </section>
@@ -1949,6 +1956,7 @@
           <div id="storageResults" hidden>
             <div id="storageKpis" class="stats-grid"></div>
             <div id="storageCategories"></div>
+            <p id="storageOrphanHint" class="modal-desc" hidden data-i18n="storageOrphanHint"></p>
             <p id="storageColdArchive" class="modal-desc" hidden></p>
             <h3 data-i18n="storageTop">体积前 10 的会话</h3>
             <div id="storageConsumers"></div>
@@ -2012,11 +2020,11 @@
               <button id="backBtn" class="btn btn-sm back-btn" data-i18n="back">← 返回</button>
               <nav id="pvViewNav" class="tabs pv-view-tabs" role="tablist" data-i18n-label="previewViews">
                 <div class="nav-glider tabs-glider" id="pvViewGlider" aria-hidden="true"></div>
-                <button type="button" class="tab-btn active" role="tab" aria-selected="true" aria-controls="pvContentView" data-pv-tab="content" id="pvContentTabBtn">
+                <button type="button" class="tab-btn active" role="tab" aria-selected="true" aria-controls="pvContentView" data-pv-tab="content" id="pvContentTabBtn" data-i18n-title="contentShortcut">
                   <span data-i18n="pvContent">会话正文</span>
                   <span class="tab-count" id="pvMsgBadge" hidden></span>
                 </button>
-                <button type="button" class="tab-btn" role="tab" aria-selected="false" aria-controls="pvStatsView" data-pv-tab="stats" id="pvStatsTabBtn" data-i18n="pvStats">详情统计</button>
+                <button type="button" class="tab-btn" role="tab" aria-selected="false" aria-controls="pvStatsView" data-pv-tab="stats" id="pvStatsTabBtn" data-i18n="pvStats" data-i18n-title="statsShortcut">详情统计</button>
               </nav>
             </div>
             <div class="preview-title-row">
@@ -2206,6 +2214,18 @@
         batchExportFailedCount: count => count + ' 条失败',
         batchExportRevealFailed: error => '无法打开导出目录 · ' + error,
         ctxForkFromMessage: "从此消息交接分叉",
+        forkOnlyFilter: "🌿 仅分叉",
+        largestSize: "体积最大",
+        focusSearchShortcut: "聚焦搜索（/）",
+        contentShortcut: "会话正文（1）",
+        statsShortcut: "详情统计（2）",
+        forkChild: title => "🌿 衍生分叉：" + title,
+        forkChildren: count => "🌿 衍生 " + count + " 条分叉",
+        exportActivityOption: "附带助手活动摘要（工具、改动文件与脱敏命令）",
+        copyStatsSummary: "📋 复制统计摘要",
+        copiedStatsSummary: "已复制统计摘要",
+        storageReveal: "定位文件",
+        storageOrphanHint: "孤儿数据可能来自历史会话或尚未登记的文件。可定位文件只读核对，或交由 Obsidian Prism 离线冷归档。",
         ctxNativeFork: "在原生对话中分叉",
         nativeForkGuideToast: "已切入原生对话。可从已完成回复下方或对话菜单选择「Fork」，并按需创建 Git Worktree。",
         nativeForkManualToast: "请从 Antigravity 左侧栏打开原会话，再选择「Fork」。",
@@ -2494,6 +2514,18 @@
         batchExportFailedCount: count => count + ' failed',
         batchExportRevealFailed: error => 'Could not open the export folder · ' + error,
         ctxForkFromMessage: "Handoff fork from this message",
+        forkOnlyFilter: "🌿 Forks only",
+        largestSize: "Largest size",
+        focusSearchShortcut: "Focus search (/)",
+        contentShortcut: "Conversation (1)",
+        statsShortcut: "Details (2)",
+        forkChild: title => "🌿 Fork: " + title,
+        forkChildren: count => "🌿 " + count + " forks",
+        exportActivityOption: "Include assistant activity (tools, changed files, and redacted commands)",
+        copyStatsSummary: "📋 Copy stats summary",
+        copiedStatsSummary: "Stats summary copied",
+        storageReveal: "Locate file",
+        storageOrphanHint: "Orphan data may belong to historical or unindexed conversations. Locate files for read-only inspection or use Obsidian Prism for offline archiving.",
         ctxNativeFork: "Fork in Antigravity",
         nativeForkGuideToast: "Antigravity is open. Choose Fork from a completed reply or the conversation menu. A new Git Worktree is available for Git repositories.",
         nativeForkManualToast: "Open the conversation in the Antigravity sidebar and choose Fork.",
@@ -2782,6 +2814,18 @@
         batchExportFailedCount: count => count + ' 筆失敗',
         batchExportRevealFailed: error => '無法開啟匯出資料夾 · ' + error,
         ctxForkFromMessage: "從此訊息交接分支",
+        forkOnlyFilter: "🌿 僅分支",
+        largestSize: "體積最大",
+        focusSearchShortcut: "聚焦搜尋（/）",
+        contentShortcut: "會話正文（1）",
+        statsShortcut: "詳細統計（2）",
+        forkChild: title => "🌿 衍生分支：" + title,
+        forkChildren: count => "🌿 衍生 " + count + " 個分支",
+        exportActivityOption: "附加助理活動摘要（工具、變更檔案及已遮蔽敏感資訊的命令）",
+        copyStatsSummary: "📋 複製統計摘要",
+        copiedStatsSummary: "已複製統計摘要",
+        storageReveal: "定位檔案",
+        storageOrphanHint: "孤立資料可能來自歷史會話或尚未登記的檔案。可定位檔案唯讀檢查，或交由 Obsidian Prism 離線冷封存。",
         ctxNativeFork: "在原生對話中分支",
         nativeForkGuideToast: "已切換至原生對話。可從已完成的回覆下方或對話選單選擇「Fork」，並視需要建立 Git Worktree。",
         nativeForkManualToast: "請從 Antigravity 左側欄開啟原會話，再選擇「Fork」。",
@@ -3070,6 +3114,18 @@
         batchExportFailedCount: count => count + ' 件失敗',
         batchExportRevealFailed: error => '保存先を開けませんでした · ' + error,
         ctxForkFromMessage: "このメッセージから引き継ぎ分岐",
+        forkOnlyFilter: "🌿 分岐のみ",
+        largestSize: "サイズの大きい順",
+        focusSearchShortcut: "検索にフォーカス（/）",
+        contentShortcut: "会話本文（1）",
+        statsShortcut: "詳細統計（2）",
+        forkChild: title => "🌿 派生分岐：" + title,
+        forkChildren: count => "🌿 派生分岐 " + count + " 件",
+        exportActivityOption: "アシスタントの操作概要を含める（ツール、変更したファイル、機密情報を伏せたコマンド）",
+        copyStatsSummary: "📋 統計概要をコピー",
+        copiedStatsSummary: "統計概要をコピーしました",
+        storageReveal: "ファイルの場所を開く",
+        storageOrphanHint: "孤立データには過去の会話や未登録のファイルが含まれます。ファイルの場所を開いて確認するか、Obsidian Prism でオフライン保存できます。",
         ctxNativeFork: "Antigravity で分岐",
         nativeForkGuideToast: "Antigravity の会話を開きました。完了した返信の下、または会話メニューから「Fork」を選択できます。Git リポジトリでは新しい Worktree も選べます。",
         nativeForkManualToast: "Antigravity のサイドバーから元の会話を開き、「Fork」を選択してください。",
@@ -3359,6 +3415,18 @@
         batchExportFailedCount: count => count + '개 실패',
         batchExportRevealFailed: error => '내보내기 폴더를 열지 못했습니다 · ' + error,
         ctxForkFromMessage: "이 메시지에서 인계 분기",
+        forkOnlyFilter: "🌿 분기만",
+        largestSize: "큰 용량순",
+        focusSearchShortcut: "검색창으로 이동 (/)",
+        contentShortcut: "대화 본문 (1)",
+        statsShortcut: "상세 통계 (2)",
+        forkChild: title => "🌿 파생 분기: " + title,
+        forkChildren: count => "🌿 파생 분기 " + count + "개",
+        exportActivityOption: "어시스턴트 활동 요약 포함(도구, 변경 파일, 민감 정보를 가린 명령)",
+        copyStatsSummary: "📋 통계 요약 복사",
+        copiedStatsSummary: "통계 요약을 복사했습니다",
+        storageReveal: "파일 위치 열기",
+        storageOrphanHint: "고아 데이터는 이전 대화나 아직 등록되지 않은 파일에서 생길 수 있습니다. 파일 위치를 열어 확인하거나 Obsidian Prism으로 오프라인 보관하세요.",
         ctxNativeFork: "Antigravity에서 분기",
         nativeForkGuideToast: "Antigravity 대화를 열었습니다. 완료된 응답 아래나 대화 메뉴에서 ‘Fork’를 선택하세요. Git 저장소에서는 새 Worktree도 선택할 수 있습니다.",
         nativeForkManualToast: "Antigravity 사이드바에서 원본 대화를 열고 ‘Fork’를 선택하세요.",
@@ -4154,6 +4222,7 @@
       deleteReport: null,
       tag: '',
       sort: 'updated',
+      forkOnly: false,
       staleDays: 7,
       items: [],
       listReady: false,
@@ -4189,6 +4258,7 @@
     const EXPORT_OPTIONS = {
       exportRedactSecrets: 'exportRedactToggle',
       exportFrontmatter: 'exportFrontmatterToggle',
+      exportIncludeActivity: 'exportActivityToggle',
     };
     const AI_HISTORY_OPTIONS = {
       aiHistoryMcpEnabled: 'aiHistoryMcpToggle',
@@ -4890,6 +4960,7 @@
         pageSize: state.pageSize,
         tag: state.tag,
         sort: state.sort,
+        forkOnly: state.forkOnly,
         staleDays: state.staleDays,
       };
     }
@@ -5247,11 +5318,28 @@
         '" title="' + label + '">' + label + '</button>';
     }
 
+    function forkChildrenHtml(item) {
+      const children = item?.forkChildren ?? [];
+      if (!children.length) return '';
+      const childButton = (child, single = false) => {
+        const title = child.title || t('conversationTitle');
+        const label = (single ? t('forkChild', title) : title) + (child.archived ? ' · ' + t('archived') : '');
+        return '<button type="button" class="pill fork-origin-pill fork-child-pill" data-fork-target-id="' +
+          escapeHtml(child.id) + '" title="' + escapeHtml(label) + '">' + escapeHtml(label) + '</button>';
+      };
+      const count = item.forkChildrenCount ?? children.length;
+      if (count === 1) return childButton(children[0], true);
+      return '<details class="fork-children-menu"><summary class="pill fork-origin-pill fork-child-pill">' +
+        escapeHtml(t('forkChildren', number(count))) + '</summary><div class="fork-children-list">' +
+        children.map(child => childButton(child)).join('') + '</div></details>';
+    }
+
     function openForkOrigin(event) {
-      const id = event.target.closest?.('[data-fork-parent-id]')?.dataset.forkParentId;
-      if (!id) return;
+      const id = event.target?.closest?.('[data-fork-target-id]')?.dataset.forkTargetId ||
+        event.target?.closest?.('[data-fork-parent-id]')?.dataset.forkParentId;
+      if (!id && !event.target?.closest?.('.fork-children-menu')) return;
       event.stopPropagation();
-      return openPreview(id);
+      if (id) return openPreview(id);
     }
 
     $('pvForkOrigin').addEventListener('click', openForkOrigin);
@@ -5259,6 +5347,7 @@
     function renderCard(pane, item) {
       const card = document.createElement('div');
       card.className = 'conv-card' + (item.id === state.selectedId ? ' selected' : '');
+      card.dataset.conversationId = item.id;
       const trash = state.tab === 'trash';
 
       const statusBadge = trash
@@ -5297,6 +5386,7 @@
           <span>·</span><span>${escapeHtml(formatTime(item.lastModifiedMs, item.lastModified))}</span>
           ${item.groupId ? `<span class="pill">${escapeHtml(item.groupId)}</span>` : ''}
           ${forkOriginHtml(item)}
+          ${forkChildrenHtml(item)}
         </div>
         <div class="card-storage"></div>
         ${trash ? `<div class="card-trash-info">${escapeHtml(formatTrashInfo(item))}</div>` : ''}
@@ -5313,8 +5403,10 @@
 
       paintCardNote(card, item.note);
       paintCardTags(card, item.tags);
-      if (item.forkParentExists) card.querySelector('[data-fork-parent-id]')?.addEventListener('click', openForkOrigin);
-      card.addEventListener('click', () => {
+      card.addEventListener('click', event => {
+        if (event?.target?.closest?.('[data-fork-parent-id], [data-fork-target-id], .fork-children-menu')) {
+          return openForkOrigin(event);
+        }
         if (state.batchMode) {
           selectItem(item, !state.checkedIds.has(item.id));
           updateBatchBar();
@@ -5357,7 +5449,7 @@
       });
 
       pane.appendChild(card);
-      observedCards.set(card, { id: item.id });
+      observedCards.set(card, { id: item.id, sizeBytes: item.sizeBytes });
       paintStats(card, cardStats.get(item.id));
       if (statsObserver && state.surface === 'library' && !cardStats.has(item.id)) statsObserver.observe(card);
       return card;
@@ -5389,7 +5481,10 @@
       return t(stats.turnStatus === 'partial' ? 'atLeastTurns' : 'turns', stats.turnCount);
     }
 
-    function formatStorage(stats) {
+    function formatStorage(stats, measuredBytes) {
+      if (Number.isFinite(measuredBytes)) {
+        return { label: t('storageLabel') + ' ' + formatBytes(measuredBytes), title: number(measuredBytes) + ' ' + t('bytes') };
+      }
       const bytes = stats?.sizeBytes;
       const partial = stats?.storageStatus === 'partial' ? ` · ${t('statsPartial')}` : '';
       if (!Number.isFinite(bytes) || !Number.isFinite(stats?.fileCount) || stats.storageStatus === 'unavailable') {
@@ -5417,7 +5512,7 @@
     function paintStats(card, stats) {
       card.querySelector('.card-turns').textContent = formatTurns(stats);
       const storage = card.querySelector('.card-storage');
-      const { label, title } = formatStorage(stats);
+      const { label, title } = formatStorage(stats, observedCards.get(card)?.sizeBytes);
       storage.textContent = label;
       storage.title = title;
     }
@@ -5714,8 +5809,9 @@
       const d = state.previewData;
       if (!d) return;
       $('pvTitle').textContent = d.title;
-      $('pvForkOrigin').innerHTML = forkOriginHtml(d);
-      $('pvForkOrigin').hidden = !d.forkParentId;
+      const lineage = forkOriginHtml(d) + forkChildrenHtml(d);
+      $('pvForkOrigin').innerHTML = lineage;
+      $('pvForkOrigin').hidden = !lineage;
       updatePreviewArchiveButton();
       $('pvRawBtn').textContent = t(state.rawMode ? 'formatted' : 'raw');
       const trash = d.trashedAt != null || state.tab === 'trash';
@@ -6223,6 +6319,8 @@
           <span class="settings-state-badge${review ? ' is-warn' : ''}">${escapeHtml(t(review ? 'storageReview' : 'storageHealthy'))}</span></div>
           <progress max="100" value="${share}" aria-label="${escapeHtml(t(label))}"></progress></div>`;
       }).join('');
+      $('storageOrphanHint').hidden = !(result.categories?.orphan?.count > 0);
+      $('storageOrphanHint').textContent = t('storageOrphanHint');
       const cold = result.coldArchive;
       $('storageColdArchive').hidden = !(cold?.present && (cold.batchCount > 0 || cold.activeTask));
       $('storageColdArchive').textContent = $('storageColdArchive').hidden ? '' : [
@@ -6234,7 +6332,8 @@
         const kind = STORAGE_CATEGORIES[item.kind];
         const actions = [
           item.canPreview ? `<button type="button" class="btn btn-sm" data-storage-action="preview" data-storage-id="${id}">${escapeHtml(t('storagePreview'))}</button>` : '',
-          item.hasLogsDir ? `<button type="button" class="btn btn-sm" data-storage-action="logs" data-storage-id="${id}">${escapeHtml(t('storageLogs'))}</button>` : '',
+          item.hasLogsDir ? `<button type="button" class="btn btn-sm" data-storage-action="logs" data-storage-id="${id}">${escapeHtml(t('storageLogs'))}</button>`
+            : item.canReveal ? `<button type="button" class="btn btn-sm" data-storage-action="reveal" data-storage-id="${id}">${escapeHtml(t('storageReveal'))}</button>` : '',
         ].join('');
         return `<div class="storage-consumer"><div><strong>${escapeHtml(item.title || item.id)}</strong>
           · ${escapeHtml(kind ? t(kind) : '')} · ${escapeHtml(formatBytes(item.totalBytes))}</div>
@@ -6288,12 +6387,16 @@
       });
     });
     $('storageScanBtn').addEventListener('click', scanStorageHealth);
-    $('storageConsumers').addEventListener('click', event => {
+    $('storageConsumers').addEventListener('click', async event => {
       const button = event.target?.closest?.('[data-storage-action]');
       if (!button) return;
       const { storageAction, storageId } = button.dataset;
       const entry = state.storageHealth?.topConsumers?.find(item => item.id === storageId);
-      if (storageAction === 'logs' && entry?.hasLogsDir) return revealConversationLogs(storageId);
+      if ((storageAction === 'logs' && entry?.hasLogsDir) || (storageAction === 'reveal' && entry?.canReveal)) {
+        try { await apiPost('/api/reveal-storage', { conversationId: storageId }); }
+        catch (error) { showToast(() => error.message); }
+        return;
+      }
       if (storageAction === 'preview' && entry?.canPreview) {
         const tab = entry.kind === 'trashed' ? 'trash' : 'all';
         showSurface('library');
@@ -6908,16 +7011,22 @@
         ? '≈ ' + formatCost(reference[field], reference.code) : '';
     }
 
+    function telemetrySourceLabel(source) {
+      if (source === 'usage-monitor') return 'Usage Monitor';
+      if (source === 'agy-context') return 'AGY-Context';
+      return source === 'transcript' ? t('transcriptLabel') : '';
+    }
+
     function telemetryHtml(telemetry) {
       const status = telemetry?.ledgerStatus;
       const warning = status === 'incompatible' ? 'ledgerIncompatibleNotice'
         : status === 'unreadable' ? 'ledgerUnreadableNotice' : '';
       const notice = warning ? '<p class="telemetry-notice is-warn">' + safe(t(warning)) + '</p>' : '';
-      if (!['usage-monitor', 'transcript'].includes(telemetry?.source)) {
+      const source = telemetrySourceLabel(telemetry?.source);
+      if (!source) {
         return sectionHtml(t('detailTokens'), notice + '<p class="telemetry-empty">' + safe(t('noTokenTelemetry')) + '</p>');
       }
-      const enhanced = telemetry.source === 'usage-monitor';
-      const source = enhanced ? 'Usage Monitor' : t('transcriptLabel');
+      const enhanced = telemetry.source !== 'transcript';
       const title = enhanced ? t('ledgerLabel') : status === 'unrecorded' ? t('ledgerUnrecordedHint') : source;
       let body = '<div class="telemetry-head"><span class="pill telemetry-pill' + (enhanced ? ' is-enhanced' : '') +
         '" title="' + safe(title) + '">' + safe(source) + '</span></div>' + notice + '<div class="stats-grid">';
@@ -6946,6 +7055,42 @@
       return sectionHtml(t('detailTokens'), body);
     }
 
+    function formatStatsSummaryText(detail, conv) {
+      const clean = value => String(value ?? '').replace(/\s+/gu, ' ').trim();
+      const lines = ['# ' + t('pvStats') + ' · ' + clean(conv?.title), '', '- ID: ' + clean(conv?.id)];
+      const add = (key, value) => lines.push('- ' + t(key) + ': ' + value);
+      const addNumber = (key, value, suffix = '') => {
+        if (Number.isFinite(value)) add(key, number(value) + suffix);
+      };
+      const { overview = {}, tools = {}, files = {}, telemetry = {} } = detail;
+      for (const key of ['userTurns', 'assistantReplies', 'plannerSteps']) addNumber(key, overview[key]);
+      addNumber('statSteps', conv?.stepCount);
+      addNumber('activeSpanMs', Number.isFinite(overview.activeSpanMs) ? overview.activeSpanMs / 60000 : null, ' min');
+      addNumber('detailTools', tools.totalCalls);
+      const topTools = [...(tools.byName || [])].sort((a, b) => b.count - a.count).slice(0, 5);
+      if (topTools.length) lines.push('  - ' + topTools.map(tool => clean(tool.name) + ' ×' + number(tool.count)).join(', '));
+      addNumber('detailFiles', files.totalUnique);
+      const source = telemetrySourceLabel(telemetry.source);
+      if (source) {
+        lines.push('', '## ' + t('detailTokens') + ' · ' + source);
+        for (const key of ['totalTokens', 'inputTokens', 'cacheReadTokens', 'outputTokens', 'peakContextTokens',
+          'compactionCount', 'avgTokPerSec', 'avgTtftSec']) addNumber(key, telemetry[key]);
+        addNumber('cacheHitRate', Number.isFinite(telemetry.cacheHitRate) ? telemetry.cacheHitRate * 100 : null, '%');
+        for (const [key, cost, ref] of [['estimatedCost', telemetry.costUsd, 'cost'], ['cacheSavedCost', telemetry.savedCostUsd, 'savedCost']]) {
+          if (Number.isFinite(cost)) add(key, [formatCost(cost), referenceCost(telemetry.costCurrency, ref)].filter(Boolean).join(' '));
+        }
+        if (telemetry.pricedSteps > 0 && telemetry.unpricedSteps > 0) {
+          lines.push('- ' + t('partialPricingHint', number(telemetry.unpricedSteps)));
+        }
+        for (const model of telemetry.models ?? []) {
+          const cost = Number.isFinite(model.costUsd) ? ' · ' + formatCost(model.costUsd) : '';
+          lines.push('- ' + clean(model.name) + ' · ' + number(model.steps) + ' ' + t('statSteps') + ' · ' +
+            number(model.totalTokens) + ' ' + t('totalTokens') + cost);
+        }
+      }
+      return lines.join('\n');
+    }
+
     function renderDetailStats() {
       const view = $('pvStatsView');
       const d = state.detailStats;
@@ -6962,7 +7107,9 @@
       }
       const o = d.overview || {};
       const warnings = [...(d.status === 'partial' ? [t('detailPartial')] : []), ...(d.warnings || [])];
-      let markup = warnings.length ? '<p class="data-status">' + safe(warnings.join(' · ')) + '</p>' : '';
+      let markup = '<div class="telemetry-head"><button id="copyStatsSummaryBtn" type="button" class="btn btn-sm">' +
+        safe(t('copyStatsSummary')) + '</button></div>';
+      if (warnings.length) markup += '<p class="data-status">' + safe(warnings.join(' · ')) + '</p>';
       const metrics = ['userTurns','assistantReplies','userChars','assistantChars','plannerSteps','errorSteps','activeSpanMs','fileCount','sizeBytes'];
       markup += sectionHtml(t('detailOverview'), '<div class="stats-grid">' + metrics.filter(key => o[key] != null).map(key => {
         const value = key === 'activeSpanMs' ? number(o[key] / 60000) + ' min' : key === 'sizeBytes' ? number(o[key] / 1024) + ' KiB' : number(o[key]);
@@ -6991,6 +7138,9 @@
     }
 
     $('pvStatsView')?.addEventListener('click', async event => {
+      if (event.target.closest?.('#copyStatsSummaryBtn') && state.detailStats && state.previewData) {
+        return copyMessageText(formatStatsSummaryText(state.detailStats, state.previewData), 'copiedStatsSummary');
+      }
       const kind = event.target.closest?.('[data-kind]')?.dataset.kind;
       if (kind) { state.fileKind = kind; renderDetailStats(); return; }
       const index = event.target.closest?.('[data-reveal]')?.dataset.reveal;
@@ -7247,7 +7397,7 @@
       }, 200);
     });
 
-    $('clearSearchBtn').addEventListener('click', () => {
+    function clearLibrarySearch() {
       clearTimeout(searchTimer);
       $('searchInput').value = '';
       $('clearSearchBtn').classList.remove('show');
@@ -7255,6 +7405,15 @@
       resetFilters();
       loadList();
       if (state.previewData) renderPreview();
+    }
+    $('clearSearchBtn').addEventListener('click', clearLibrarySearch);
+
+    $('forkOnlyBtn').addEventListener('click', () => {
+      clearTimeout(searchTimer);
+      state.forkOnly = !state.forkOnly;
+      $('forkOnlyBtn').setAttribute('aria-pressed', String(state.forkOnly));
+      resetFilters();
+      return loadList();
     });
 
     for (const [id, key] of [['groupSelect', 'groupKey'], ['searchModeSelect', 'searchMode'],
@@ -7298,12 +7457,13 @@
       updateBatchBar();
       renderList();
     });
-    $('batchExitBtn').addEventListener('click', () => {
+    function exitBatchMode() {
       state.batchMode = false;
       resetSelection();
       updateBatchBar();
       renderList();
-    });
+    }
+    $('batchExitBtn').addEventListener('click', exitBatchMode);
     $('selectAllBtn').addEventListener('click', () => {
       if (!state.listReady || state.archivePending) return;
       const eligible = state.items.filter((i) => !i.isRunning);
@@ -7362,12 +7522,63 @@
     });
     $('pvPrevMatchBtn').addEventListener('click', () => stepPreviewMatch(-1));
     $('pvNextMatchBtn').addEventListener('click', () => stepPreviewMatch(1));
+    function hasOpenDialog() {
+      return Boolean(document.querySelector?.('dialog[open]') ||
+        ['tagDialog', 'createSessionDialog', 'transferSessionDialog', 'sweepDialog'].some(id => $(id)?.open) ||
+        $('deleteModal').classList.contains('show') || state.pendingBatch);
+    }
+
+    function isEditableTarget(target) {
+      return Boolean(target?.closest?.('input, textarea, select, [contenteditable]:not([contenteditable="false"])'));
+    }
+
+    function moveLibrarySelection(step) {
+      const cards = [...$('listPane').querySelectorAll('.conv-card')].filter(card =>
+        card.dataset.conversationId && card.getClientRects?.().length !== 0);
+      const from = cards.findIndex(card => card.dataset.conversationId === state.selectedId);
+      const next = cards[from === -1 ? 0 : from + step];
+      if (!next) return;
+      next.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
+      return openPreview(next.dataset.conversationId);
+    }
+
     window.addEventListener('keydown', event => {
-      if (event.defaultPrevented || event.key !== 'F3' || event.ctrlKey || event.altKey || event.metaKey
-        || event.target?.closest?.('input, textarea, select, [contenteditable]:not([contenteditable="false"])')
-        || state.surface !== 'library' || state.previewTab !== 'content' || $('pvMatchNav').hidden || $('sweepDialog').open || state.pendingBatch
-        || $('previewPane').getClientRects?.().length === 0) return;
-      if (stepPreviewMatch(event.shiftKey ? -1 : 1)) event.preventDefault();
+      if (event.defaultPrevented || event.isComposing || event.ctrlKey || event.altKey || event.metaKey || hasOpenDialog() ||
+          state.surface !== 'library') return;
+      const { key, target } = event;
+      const search = $('searchInput');
+      if (key === 'Escape') {
+        if ($('msgContextMenu').hidden === false) closeMsgContextMenu(true);
+        else if ($('pvTitleInput').style.display === 'block') exitTitleEdit();
+        else if (state.batchMode && (!isEditableTarget(target) || target === search)) exitBatchMode();
+        else if (target === search) {
+          if (search.value) clearLibrarySearch();
+          else search.blur?.();
+        } else return;
+        event.preventDefault();
+        event.stopPropagation?.();
+        return;
+      }
+      if (isEditableTarget(target) || $('msgContextMenu').hidden === false) return;
+      if (key === 'F3') {
+        if (state.previewTab === 'content' && !$('pvMatchNav').hidden && $('previewPane').getClientRects?.().length !== 0 &&
+            stepPreviewMatch(event.shiftKey ? -1 : 1)) event.preventDefault();
+        return;
+      }
+      if (key === '/') {
+        event.preventDefault();
+        search.focus();
+        search.select?.();
+      } else if (['j', 'k', 'ArrowDown', 'ArrowUp'].includes(key)) {
+        const arrow = key.startsWith('Arrow');
+        if (arrow && target?.closest?.('#pvContentView, #pvStatsView, button:not(.card-title-button), summary')) return;
+        const move = moveLibrarySelection(key === 'j' || key === 'ArrowDown' ? 1 : -1);
+        if (move) event.preventDefault();
+        return move;
+      } else if ((key === '1' || key === '2') && state.previewData) {
+        event.preventDefault();
+        return selectPreviewTab(key === '1' ? 'content' : 'stats');
+      }
     });
     $('pvCollapseAllBtn').addEventListener('click', toggleCollapseAllMessages);
     $('pvScrollTopBtn').addEventListener('click', () => {

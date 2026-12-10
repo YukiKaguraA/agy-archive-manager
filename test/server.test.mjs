@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmdirSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -1273,6 +1273,31 @@ test('preview supplements compatible full messages with compact tool activity wi
   assert.equal(result.messages[1].activity.tools[0].name, 'read_file');
 });
 
+test('nested fork previews recheck Trash after both lineage directions have been loaded', async () => {
+  const [origin, branch, child] = [1, 2, 3].map(n =>
+    '01234567-89ab-cdef-0123-456789abcde' + n);
+  for (const id of [origin, branch, child]) addConversation(id);
+  mkdirSync(agyDir, { recursive: true });
+  const db = new DatabaseSync(dbFile);
+  try {
+    db.exec('CREATE TABLE conversation_summaries (conversation_id, step_count, workspace_uris, preview, raw_summary BLOB)');
+    const add = db.prepare("INSERT INTO conversation_summaries VALUES (?, 1, '[]', '', ?)");
+    add.run(branch, Buffer.concat([Buffer.from([194, 1, 36]), Buffer.from(origin)]));
+    add.run(child, Buffer.concat([Buffer.from([194, 1, 36]), Buffer.from(branch)]));
+  } finally { db.close(); }
+  assert.equal((await call('preview', { conversationId: branch })).forkChildrenCount, 1);
+  beforeRpc = (method, { conversationId }) => {
+    if (method !== 'GetConversation' || conversationId !== origin) return;
+    writeFileSync(metaFile, JSON.stringify({ conversations: {
+      [child]: { trash: { previousArchived: false, trashedAt: Date.now(), phase: 'moving' } },
+    } }));
+  };
+  const final = await call('preview', { conversationId: branch });
+  assert.equal(final.forkParentExists, true);
+  assert.equal(final.forkChildrenCount, 0);
+  assert.equal(JSON.stringify(final).includes(child), false);
+});
+
 test('native forks show their visible origin, while side questions and hidden origins stay private', async () => {
   const origin = '01234567-89ab-cdef-0123-456789abcdef';
   addConversation(origin);
@@ -1304,6 +1329,68 @@ test('native forks show their visible origin, while side questions and hidden or
   for (const id of ['native-fork', 'native-btw']) conversations.get(id).annotations.archived = true;
   const archived = (await call('conversations', { tab: 'archived' })).items;
   assert.deepEqual(archived.map(item => item.id), ['native-fork']);
+});
+
+test('descendant lineage counts visible forks, redacts titles, and applies the fork-only filter to a reused snapshot', async () => {
+  const origin = 'ffeeddcc-bbaa-9988-7766-554433221100';
+  const visible = Array.from({ length: 23 }, (_, index) => 'rank-' + String(index + 1).padStart(2, '0'));
+  const privateIds = ['moving-fork', 'trashed-fork', 'aux-fork', 'deleted-fork'];
+  addConversation(origin);
+  addConversation('unrelated');
+  for (const id of [...visible, ...privateIds.slice(0, -1)]) {
+    addConversation(id, { archived: id === 'rank-23' || id === 'trashed-fork' });
+    if (visible.includes(id)) conversations.get(id).state.updateTime = '2026-12-' + id.slice(-2) + 'T10:00:00Z';
+  }
+  conversations.get('rank-23').annotations.title = 'api_key=private-catalog-fixture-secret';
+  writeFileSync(metaFile, JSON.stringify({ conversations: {
+    'moving-fork': { trash: { previousArchived: false, trashedAt: Date.now(), phase: 'moving' } },
+    'trashed-fork': { trash: { previousArchived: false, trashedAt: Date.now() } },
+  } }));
+  mkdirSync(agyDir, { recursive: true });
+  const db = new DatabaseSync(dbFile);
+  try {
+    db.exec('CREATE TABLE conversation_summaries (conversation_id, step_count, workspace_uris, preview, raw_summary)');
+    const fork = Buffer.concat([Buffer.from([194, 1, 36]), Buffer.from(origin)]);
+    const add = db.prepare("INSERT INTO conversation_summaries VALUES (?, 1, '[]', '', ?)");
+    for (const id of [...visible, ...privateIds]) {
+      add.run(id, id === 'aux-fork' ? Buffer.concat([fork, Buffer.from([176, 1, 22])]) : fork);
+    }
+  } finally { db.close(); }
+  const base = { tab: 'all', pageSize: 100 };
+  const all = await call('conversations', base);
+  const root = all.items.find(item => item.id === origin);
+  const brief = await call('preview', { conversationId: origin });
+  for (const item of [root, brief]) {
+    assert.equal(item.forkChildrenCount, 23);
+    assert.deepEqual(item.forkChildren.map(({ id }) => id), visible.slice().reverse().slice(0, 20));
+    assert.equal(item.forkChildren[0].archived, true);
+    assert.doesNotMatch(item.forkChildren[0].title, /fixture-secret/);
+  }
+  const forks = await call('conversations', { ...base, snapshotId: all.snapshotId, forkOnly: true, pageSize: 2 });
+  assert.equal(forks.total, 24);
+  assert.equal(forks.items.length, 2);
+  const last = await call('conversations', { ...base, snapshotId: all.snapshotId, forkOnly: true, pageSize: 2, page: 12 });
+  assert.equal(last.items.some(item => item.id === origin), true);
+  assert.equal(mutationIds('ListConversations').length, 1);
+});
+
+test('size sorting measures filtered disk artifacts and returns deterministic byte counts', async () => {
+  for (const id of ['big', 'small', 'older', 'unknown', 'outside']) addConversation(id);
+  conversations.get('small').annotations.pinned = true;
+  conversations.get('small').state.updateTime = '2026-12-09T10:00:00Z';
+  conversations.get('older').state.updateTime = '2026-11-09T10:00:00Z';
+  conversations.get('outside').annotations.archived = true;
+  const directory = join(agyDir, 'conversations');
+  mkdirSync(directory, { recursive: true });
+  for (const [name, size] of [['big.db', 10], ['big.db-wal', 6], ['big.pb', 4], ['small.pb', 8], ['older.db', 8], ['outside.db', 99]]) {
+    writeFileSync(join(directory, name), Buffer.alloc(size));
+  }
+  const first = await call('conversations', { tab: 'active', sort: 'size', page: 1, pageSize: 2 });
+  assert.deepEqual(first.items.map(({ id, sizeBytes }) => [id, sizeBytes]), [['big', 20], ['small', 8]]);
+  const second = await call('conversations', { tab: 'active', sort: 'size', page: 2, pageSize: 2, snapshotId: first.snapshotId });
+  assert.deepEqual(second.items.map(({ id, sizeBytes }) => [id, sizeBytes]), [['older', 8], ['unknown', null]]);
+  const ordinary = await call('conversations', { tab: 'active', sort: 'updated' });
+  assert.equal(ordinary.items.every(item => !Object.hasOwn(item, 'sizeBytes')), true);
 });
 
 test('handoff fork routes default on and reject node-scoped requests when disabled', async () => {
@@ -1629,6 +1716,86 @@ test('batch exports deduplicate selections, isolate failures and export only mat
   assert.equal(none.batchDir, null);
   await assert.rejects(call('export-batch', { conversationIds: Array.from({ length: 101 }, (_, index) => 'safe-' + index) }));
   await assert.rejects(call('export-batch', { conversationIds: ['../invalid'] }));
+});
+
+test('single and batch Markdown exports honor the optional activity setting and explicit override', async () => {
+  const id = 'optional-activity-export';
+  addConversation(id);
+  writeTranscript(id, 'transcript_full.jsonl', [
+    user(0, 'Run the test'),
+    { type: 'PLANNER_RESPONSE', step_index: 1, tool_calls: [{
+      name: 'run_command', arguments: { CommandLine: 'echo token=synthetic-command-secret' },
+    }] },
+    reply(2, 'Done'),
+  ]);
+  const params = { conversationId: id, locale: 'en' };
+  const defaults = await call('preferences', {});
+  assert.equal(defaults.exportIncludeActivity, false);
+  const original = await call('export', params);
+  assert.doesNotMatch(original.markdown, /<details>/);
+  await assert.rejects(call('preferences', { exportIncludeActivity: 'false', locale: 'en' }), /Boolean/);
+  await assert.rejects(call('export', { ...params, includeActivity: 1 }), /Boolean/);
+  await call('preferences', { exportIncludeActivity: true, exportDir: join(home, 'Activity exports') });
+  const single = await call('export', params);
+  assert.match(single.markdown, /<details>[\s\S]*run_command/u);
+  assert.doesNotMatch(single.markdown, /synthetic-command-secret/u);
+  assert.deepEqual(await call('export', { ...params, includeActivity: false }), original);
+  const batch = await call('export-batch', { conversationIds: [id], locale: 'en' });
+  assert.match(readFileSync(batch.files[0].savedPath, 'utf8'), /<details>/);
+  assert.match(readFileSync(batch.indexPath, 'utf8'), /Assistant activity/);
+  const plainBatch = await call('export-batch', { conversationIds: [id], locale: 'en', includeActivity: false });
+  assert.doesNotMatch(readFileSync(plainBatch.indexPath, 'utf8'), /Assistant activity/);
+  assert.equal(readFileSync(plainBatch.files[0].savedPath, 'utf8'), original.markdown);
+});
+
+test('reveal-storage prefers logs, then brain, database and annotations and never opens linked children', async t => {
+  const id = 'reveal-locations';
+  const brain = join(agyDir, 'brain', id);
+  const logs = join(brain, '.system_generated', 'logs');
+  const database = join(agyDir, 'conversations', id + '.db');
+  const legacy = join(agyDir, 'conversations', id + '.pb');
+  const annotations = join(agyDir, 'annotations', id + '.pbtxt');
+  const outside = join(home, 'outside-storage-test');
+  let linkedBrain = false;
+  mkdirSync(logs, { recursive: true });
+  mkdirSync(dirname(database), { recursive: true });
+  mkdirSync(dirname(annotations), { recursive: true });
+  mkdirSync(outside, { recursive: true });
+  t.after(() => {
+    if (linkedBrain) {
+      rmSync(brain, { force: true });
+    } else {
+      for (const path of [logs, join(brain, '.system_generated'), brain]) {
+        if (existsSync(path)) rmdirSync(path);
+      }
+    }
+    for (const path of [database, legacy, annotations]) rmSync(path, { force: true });
+    rmdirSync(outside);
+  });
+  writeFileSync(database, 'db specimen');
+  writeFileSync(legacy, 'pb specimen');
+  writeFileSync(annotations, 'annotation specimen');
+  const params = { conversationId: id, locale: 'en' };
+  for (const [fixture, isFile, remove] of [
+    [logs, false, () => rmdirSync(logs)],
+    [brain, false, () => { rmdirSync(join(brain, '.system_generated')); rmdirSync(brain); }],
+    [database, true, () => rmSync(database)],
+    [legacy, true, () => rmSync(legacy)],
+    [annotations, true, () => rmSync(annotations)],
+  ]) {
+    const path = realpathSync(fixture);
+    assert.equal((await call('reveal-storage', params)).path, path);
+    const args = explorerCalls.at(-1).args;
+    if (process.platform === 'win32') assert.deepEqual(args, [isFile ? `/select,"${path}"` : `"${path}"`]);
+    if (process.platform === 'darwin') assert.deepEqual(args, isFile ? ['-R', path] : [path]);
+    if (process.platform !== 'win32' && process.platform !== 'darwin') assert.deepEqual(args, [isFile ? dirname(path) : path]);
+    remove();
+  }
+  symlinkSync(outside, brain, process.platform === 'win32' ? 'junction' : 'dir');
+  linkedBrain = true;
+  await assert.rejects(call('reveal-storage', params), /No storage location/u);
+  await assert.rejects(call('reveal-storage', { ...params, conversationId: '../outside' }), /valid conversation ID/u);
+  assert.equal(explorerCalls.length, 5);
 });
 
 test('a tag export truncates to the 100 most recently updated sessions and reports the full match count', async () => {

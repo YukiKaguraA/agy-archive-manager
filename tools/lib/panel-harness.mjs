@@ -59,7 +59,11 @@ export function buildMockScript({ version }) {
   });
   const items = [
     item('c1', 'Antigravity Sidecar 架构与 API 调研', 'demo-workspace', 2, 42,
-      { pinned: true, starred: true, tags: ['架构', 'Sidecar'], note: '已确认官方 ConversationService Connect API 调用规范' }),
+      { pinned: true, starred: true, tags: ['架构', 'Sidecar'], note: '已确认官方 ConversationService Connect API 调用规范',
+        forkChildrenCount: 2, forkChildren: [
+          { id: 'c3', title: 'TypeScript AST Refactoring Helper', archived: false },
+          { id: 'c6', title: 'Sidecar 安装与自定义端口笔记', archived: true },
+        ] }),
     item('c2', 'Multi-Agent Task Orchestration Pipeline', 'agent-sdk', 3, 86, { pinned: true, isRunning: true, tags: ['Workflow'] }),
     item('c3', 'TypeScript AST Refactoring Helper', 'demo-workspace', 6, 64, {
       starred: true, tags: ['TypeScript'], forkParentId: 'c1',
@@ -67,7 +71,10 @@ export function buildMockScript({ version }) {
     }),
     item('c4', 'Docker Compose Local Dev Environment', 'infra-kit', 26, 29, { tags: ['Docker'] }),
     item('c5', 'README 美化与双主题主图', 'archive-manager', 30, 18, { tags: ['Docs'] }),
-    item('c6', 'Sidecar 安装与自定义端口笔记', 'demo-workspace', 96, 33, { archived: true, tags: ['Sidecar'] }),
+    item('c6', 'Sidecar 安装与自定义端口笔记', 'demo-workspace', 96, 33, {
+      archived: true, tags: ['Sidecar'], forkParentId: 'c1',
+      forkParentTitle: 'Antigravity Sidecar 架构与 API 调研', forkParentExists: true,
+    }),
     item('c7', 'Sidecar 导出目录验证', 'archive-manager', 120, 19, { archived: true, tags: ['Sidecar'] }),
   ];
   const messages = [
@@ -124,6 +131,7 @@ export function buildMockScript({ version }) {
         defaultExportDir: '~/Documents/Antigravity-Exports',
         exportRedactSecrets: false,
         exportFrontmatter: false,
+        exportIncludeActivity: false,
         handoffForkEnabled: true,
         aiHistoryMcpEnabled: true,
         aiHistoryIncludeArchived: true,
@@ -224,8 +232,11 @@ export function buildMockScript({ version }) {
         const consumers = items.map((item, index) => ({
           id: item.id, kind: 'main', title: item.title, projectLabel: item.projectLabel, archived: item.archived,
           dbBytes: (index + 1) * 850000, walBytes: 32768, brainBytes: (index + 1) * 310000,
-          canPreview: true, hasLogsDir: true,
+          canPreview: true, hasLogsDir: true, canReveal: true,
         })).map(x => ({ ...x, totalBytes: x.dbBytes + x.walBytes + x.brainBytes }));
+        const mainBytes = consumers.reduce((sum, item) => sum + item.totalBytes, 0);
+        consumers.push({ id: 'orphan-archive', kind: 'orphan', dbBytes: 4718592, walBytes: 0,
+          brainBytes: 0, totalBytes: 4718592, canPreview: false, hasLogsDir: false, canReveal: true });
         const sum = key => consumers.reduce((total, item) => total + item[key], 0);
         const totalBytes = sum('totalBytes');
         return {
@@ -233,7 +244,7 @@ export function buildMockScript({ version }) {
           brainBytes: sum('brainBytes'), lsMemoryMb: 318, warn: false, warnReasons: [],
           osFreeMb: 12697, osTotalMb: 32768,
           coldArchive: { present: true, batchCount: 2, totalBytes: 125829120, activeTask: false },
-          categories: { main: { count: consumers.length, bytes: totalBytes } },
+          categories: { main: { count: items.length, bytes: mainBytes }, orphan: { count: 1, bytes: 4718592 } },
           topConsumers: consumers.sort((a, b) => b.totalBytes - a.totalBytes).slice(0, 10),
         };
       };
@@ -318,9 +329,10 @@ export function buildMockScript({ version }) {
           };
         },
         '/api/storage-health': scanStorage,
+        '/api/reveal-storage': ({ conversationId }) => ({ ok: true, path: '/demo/conversations/' + conversationId + '.db' }),
         '/api/update-status': () => updateStatus(now - 3600_000),
         '/api/check-update': () => updateStatus(now),
-        '/api/conversations': ({ tab, query, tag, projectKey, timePreset }) => {
+        '/api/conversations': ({ tab, query, tag, projectKey, timePreset, forkOnly, sort }) => {
           const scope = tab === 'active' ? items.filter(item => !item.archived)
             : tab === 'archived' ? items.filter(item => item.archived)
             : tab === 'starred' ? items.filter(item => item.starred)
@@ -329,10 +341,13 @@ export function buildMockScript({ version }) {
           const q = (query || '').trim().toLowerCase();
           const filtered = scope.filter(item => item.lastModifiedMs >= start && item.lastModifiedMs < end &&
             (!tag || item.tags.includes(tag)) &&
+            (!forkOnly || item.forkParentId || item.forkChildrenCount > 0) &&
             (!q || item.title.toLowerCase().includes(q) || item.projectLabel.toLowerCase().includes(q) ||
               item.tags.some(t => t.toLowerCase().includes(q)) ||
               (item.id === 'c1' && 'sidecar'.includes(q))));
-          const scoped = projectKey ? filtered.filter(item => item.projectKey === projectKey) : filtered;
+          let scoped = projectKey ? filtered.filter(item => item.projectKey === projectKey) : filtered;
+          if (sort === 'size') scoped = scoped.map(item => ({ ...item, sizeBytes: stats[item.id]?.sizeBytes ?? null }))
+            .sort((a, b) => (b.sizeBytes ?? -1) - (a.sizeBytes ?? -1) || b.lastModifiedMs - a.lastModifiedMs);
           const groupMap = new Map();
           for (const it of filtered) {
             const existing = groupMap.get(it.projectKey);
@@ -426,7 +441,7 @@ export function buildMockScript({ version }) {
             ],
           },
           telemetry: {
-            source: 'usage-monitor',
+            source: conversationId === 'c3' ? 'agy-context' : 'usage-monitor',
             ledgerStatus: 'ok',
             stepCount: 15,
             inputTokens: 48200,
@@ -443,12 +458,12 @@ export function buildMockScript({ version }) {
             peakContextRatio: 68400 / 200000,
             costUsd: 0.168, savedCostUsd: 0.238,
             pricedSteps: 15, unpricedSteps: 0,
-            costCurrency: { code: 'CNY', rate: 7.12, date: '2026-12-09', cost: 1.19616, savedCost: 1.69456 },
+            costCurrency: conversationId === 'c3' ? null : { code: 'CNY', rate: 7.12, date: '2026-12-09', cost: 1.19616, savedCost: 1.69456 },
             models: [
               { name: 'gemini-3-pro', steps: 11, totalTokens: 171200, costUsd: 0.123,
-                costCurrency: { code: 'CNY', rate: 7.12, date: '2026-12-09', cost: 0.87576 } },
+                costCurrency: conversationId === 'c3' ? null : { code: 'CNY', rate: 7.12, date: '2026-12-09', cost: 0.87576 } },
               { name: 'claude-sonnet-4', steps: 4, totalTokens: 48220, costUsd: 0.045,
-                costCurrency: { code: 'CNY', rate: 7.12, date: '2026-12-09', cost: 0.3204 } },
+                costCurrency: conversationId === 'c3' ? null : { code: 'CNY', rate: 7.12, date: '2026-12-09', cost: 0.3204 } },
             ],
           },
         }),

@@ -6,6 +6,21 @@ All notable changes to **Session Manager (`archive-manager`)** are documented he
 
 ## [Unreleased]
 
+## [2.6.0-rc1] - 2026-12-10（预发布 / Pre-release）
+
+### 新增 / Added
+
+- 详情统计只读兼容 AGY-Context 与 Usage Monitor，自动选用有效步骤较多的账本并标明来源。仅有会话日志时，也可显示已有记录的上下文峰值与压缩次数。
+- 会话卡片和预览支持双向分叉导航，会话库支持「仅分叉」筛选和「体积最大」排序。
+- 会话库新增键盘快捷键，可聚焦搜索、切换会话与预览页签，以及退出当前操作。
+- Markdown 单条与批量导出可附带助手活动摘要，默认关闭。详情统计支持一键复制 Markdown 摘要。
+- 存储体积体检支持在文件管理器中定位体积前十项的文件，包括仍有文件的孤儿会话。
+- Statistics reads AGY-Context and Usage Monitor ledgers, shows the selected source, and uses the ledger with more valid steps. Transcript-only statistics now show peak context and compactions when available.
+- Added two-way fork navigation on cards and previews, a Forks only filter, and sorting by disk usage.
+- Added keyboard shortcuts for search, chat selection, preview tabs, and dismissing panel actions.
+- Markdown exports can include assistant activity summaries, off by default. The Statistics panel can copy a Markdown summary.
+- Storage health can locate files for its ten largest entries, including orphaned chats with files on disk.
+
 ## [2.5.1] - 2026-12-09
 
 ### 新增 / Added

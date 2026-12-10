@@ -515,7 +515,7 @@ test('switching language reloads the current filters and preview without accepti
       ? { id: 'A', title: '项目原名', source: 'fts', warnings: ['Index fallback.'] }
       : oldPreview.promise;
   });
-  run("state.tab = 'all'; state.query = '术语'; state.tag = '标签';");
+  run("state.tab = 'all'; state.query = '术语'; state.tag = '标签'; state.forkOnly = true;");
   const listRequest = run('loadList()');
   const previewRequest = run("openPreview('A')");
   element('languageSelect').value = 'en';
@@ -529,7 +529,7 @@ test('switching language reloads the current filters and preview without accepti
   const list = requests.find(([path, body]) => path === '/api/conversations' && body.locale === 'en');
   assert.deepEqual(list?.[1], {
     grouped: true, tab: 'all', query: '术语', groupKey: '', tag: '标签',
-    sort: 'updated', staleDays: 7, searchMode: 'literal', timePreset: '', page: 1, pageSize: 50,
+    sort: 'updated', forkOnly: true, staleDays: 7, searchMode: 'literal', timePreset: '', page: 1, pageSize: 50,
     includeMatchingIds: false, snapshotId: null, searchClientId: run('searchClientId'), searchSequence: 2, locale: 'en',
   });
   const option = element('groupSelect').children[0];
@@ -1247,6 +1247,106 @@ test('native fork and handoff fork stay in the default context menu and follow t
   toggle.checked = true;
   await toggle.handlers.change();
   assert.equal(labels().some(button => /Handoff fork from/.test(button.innerHTML)), true);
+});
+
+test('fork children navigate from both the preview and card, while the list sends fork and size filters', async () => {
+  const requests = [];
+  const { element, run } = createPanel((path, body) => {
+    requests.push([path, body]);
+    if (path === '/api/preview') return { id: body.conversationId, title: 'Branch', messages: [] };
+    return { items: [], groups: [] };
+  }, 'en', { renderCards: true });
+  run("applyLocale('en'); state.previewData = { id: 'root', title: 'Origin', forkChildrenCount: 2, forkChildren: [{ id: 'one', title: '<Branch>' }, { id: 'two', title: 'Older', archived: true }] }; updatePreviewHeaderState();");
+  assert.match(element('pvForkOrigin').innerHTML, /<details.*2 forks.*&lt;Branch&gt;.*Archived/is);
+  const card = run("renderCard($('fixturePane'), { id: 'root', title: 'Origin', forkChildrenCount: 1, forkChildren: [{ id: 'two', title: 'Older' }], sizeBytes: 2048 })");
+  assert.match(card.innerHTML, /<button[^>]+data-fork-target-id="two"/);
+  assert.match(card.querySelector('.card-storage').textContent, /2 KiB/);
+  let stopped = false;
+  await element('pvForkOrigin').handlers.click({
+    target: { closest: selector => selector === '[data-fork-target-id]' ? { dataset: { forkTargetId: 'one' } } : null },
+    stopPropagation() { stopped = true; },
+  });
+  assert.equal(stopped, true);
+  assert.deepEqual(requests.filter(([path]) => path === '/api/preview').map(([, { conversationId }]) => conversationId), ['one']);
+  await element('forkOnlyBtn').handlers.click();
+  await element('sortSelect').handlers.change({ target: { value: 'size' } });
+  assert.equal(element('forkOnlyBtn')['aria-pressed'], 'true');
+  const filters = requests.filter(([path]) => path === '/api/conversations').at(-1)[1];
+  assert.equal(filters.forkOnly, true);
+  assert.equal(filters.sort, 'size');
+});
+
+test('library shortcuts focus search, navigate rendered cards, switch preview and respect input and dialogs', async () => {
+  const { element, run, windowHandlers } = createPanel((path, body) =>
+    ({ id: body.conversationId, title: 'Fixture', messages: [] }), 'en');
+  const cards = ['one', 'two'].map(conversationId => ({ dataset: { conversationId }, scrollIntoView(opts) { this.scroll = opts; } }));
+  element('listPane').querySelectorAll = () => cards;
+  const key = async (key, options = {}) => {
+    let prevented = false;
+    await windowHandlers.keydown({ key, preventDefault: () => { prevented = true; }, ...options });
+    return prevented;
+  };
+  element('searchInput').select = () => { element('searchInput').selected = true; };
+  assert.equal(await key('/'), true);
+  assert.equal(run("document.activeElement === $('searchInput')"), true);
+  assert.equal(element('searchInput').selected, true);
+  assert.equal(await key('j', { target: { closest: () => true } }), false);
+  element('createSessionDialog').open = true;
+  assert.equal(await key('ArrowDown'), false);
+  element('createSessionDialog').open = false;
+  assert.equal(await key('j'), true);
+  assert.equal(run('state.selectedId'), 'one');
+  assert.equal(await key('ArrowDown'), true);
+  assert.equal(run('state.selectedId'), 'two');
+  assert.equal(await key('k'), true);
+  assert.equal(run('state.selectedId'), 'one');
+  assert.equal(await key('2'), true);
+  assert.equal(run('state.previewTab'), 'stats');
+  assert.equal(await key('1'), true);
+  assert.equal(run('state.previewTab'), 'content');
+  run("state.batchMode = true; $('pvTitleInput').style.display = 'block'; $('msgContextMenu').hidden = false");
+  assert.equal(await key('Escape'), true);
+  assert.equal(element('msgContextMenu').hidden, true);
+  assert.equal(element('pvTitleInput').style.display, 'block');
+  await key('Escape');
+  assert.equal(element('pvTitleInput').style.display, 'none');
+  await key('Escape');
+  assert.equal(run('state.batchMode'), false);
+  element('searchInput').value = 'something';
+  assert.equal(await key('Escape', { target: element('searchInput') }), true);
+  assert.equal(element('searchInput').value, '');
+});
+
+test('AGY-Context detail costs and copyable stats work without an exchange rate', async () => {
+  const { element, run } = createPanel(() => ({}), 'en');
+  run("applyLocale('en'); navigator.clipboard = { writeText(text) { globalThis.copied = text; } }; state.previewData = { id: 'c1', title: 'Sample' }; state.detailStats = { overview: { userTurns: 3, activeSpanMs: 60000 }, tools: { totalCalls: 2, byName: [{ name: 'read_file', count: 2 }] }, files: { totalUnique: 1 }, telemetry: { source: 'agy-context', stepCount: 4, totalTokens: 14, cacheHitRate: 0.5, costUsd: 0.0042, savedCostUsd: 0.001, costCurrency: null, avgTokPerSec: 10, avgTtftSec: 0.25, models: [{ name: 'model-a', steps: 4, totalTokens: 14, costUsd: 0.0042 }] } }; renderDetailStats();");
+  assert.match(element('pvStatsView').innerHTML, /telemetry-pill is-enhanced.*AGY-Context.*\$0\.0042/s);
+  assert.doesNotMatch(element('pvStatsView').innerHTML, /≈/);
+  await element('pvStatsView').handlers.click({
+    target: { closest: selector => selector === '#copyStatsSummaryBtn' ? {} : null },
+  });
+  const summary = run('globalThis.copied');
+  for (const token of ['Sample', 'c1', 'AGY-Context', 'read_file', '$0.0042', '50%', 'model-a']) assert.ok(summary.includes(token), token);
+});
+
+test('Storage Health reveals orphans, and the export activity option changes the saved preference', async () => {
+  const requests = [];
+  const { element, run } = createPanel((path, body) => {
+    requests.push([path, body]);
+    return { exportIncludeActivity: body.exportIncludeActivity };
+  }, 'en');
+  run("applyLocale('en'); renderSettings(); state.storageHealth = { categories: { orphan: { count: 1 } }, topConsumers: [{ id: 'orphan-a', kind: 'orphan', canReveal: true, hasLogsDir: false }] }; renderStorageHealth();");
+  assert.match(element('storageConsumers').innerHTML, /data-storage-action="reveal"/);
+  assert.equal(element('storageOrphanHint').hidden, false);
+  await element('storageConsumers').handlers.click({
+    target: { closest: () => ({ dataset: { storageAction: 'reveal', storageId: 'orphan-a' } }) },
+  });
+  assert.equal(requests.at(-1)[0], '/api/reveal-storage');
+  assert.equal(requests.at(-1)[1].conversationId, 'orphan-a');
+  assert.equal(element('exportActivityToggle').checked, false);
+  element('exportActivityToggle').checked = true;
+  await element('exportActivityToggle').handlers.change();
+  assert.equal(requests.at(-1)[1].exportIncludeActivity, true);
 });
 
 test('fork lineage discloses a navigable origin and escapes its title', async () => {

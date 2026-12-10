@@ -51,10 +51,27 @@ test('storage health accounts for four kinds and ignores non-activity SHM and em
   assert.equal(result.topConsumers[0].lastFileActivityMs, old.getTime());
   assert.equal(result.topConsumers[1].lastFileActivityMs, fresh.getTime());
   assert.equal(result.topConsumers[0].hasLogsDir, true);
+  assert.ok(result.topConsumers.every(item => item.canReveal === true));
   assert.equal(result.topConsumers[0].canPreview, true);
   assert.equal(result.topConsumers[1].canPreview, false);
   assert.doesNotMatch(result.topConsumers[0].title, /synthetic-secret/);
   assert.deepEqual(result.warnReasons, ['memory']);
+});
+
+test('offers reveal only for stored paths the opener supports, including empty files', async t => {
+  const { dir, file } = fixture(t);
+  file('conversations/wal-only.db-wal', 8);
+  file('conversations/shm-only.db-shm', 16);
+  file('conversations/empty-db.db', 0);
+  file('conversations/empty-pb.pb', 0);
+  file('annotations/empty-annotation.pbtxt', 0);
+  mkdirSync(join(dir, 'brain', 'empty-brain'), { recursive: true });
+  const scanner = createStorageHealthScanner({ agyDir: dir, getProcessMemory: async () => 0 });
+  const result = await scanner.scan({ nativeConversations: [] });
+  assert.deepEqual(Object.fromEntries(result.topConsumers.map(({ id, canReveal }) => [id, canReveal])), {
+    'shm-only': false, 'wal-only': false, 'empty-annotation': true,
+    'empty-brain': true, 'empty-db': true, 'empty-pb': true,
+  });
 });
 
 test('storage scan bounds Top 10, skips linked paths and reuses only a current non-forced scan', async t => {

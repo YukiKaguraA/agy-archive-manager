@@ -3,7 +3,8 @@ import { mkdir, mkdtemp, rm, symlink, utimes, writeFile } from 'node:fs/promises
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
-import { createConversationStats } from '../sidecars/archive_manager/conversation-stats.mjs';
+import * as conversationStats from '../sidecars/archive_manager/conversation-stats.mjs';
+const { createConversationStats, measureConversationSizeBytes } = conversationStats;
 
 const full = 'brain/synthetic/.system_generated/logs/transcript_full.jsonl';
 const compact = 'brain/synthetic/.system_generated/logs/transcript.jsonl';
@@ -47,6 +48,33 @@ test('storage counts one regular-file list across owned locations', async (t) =>
     sizeBytes: bytes, storageStatus: 'complete',
   });
   assert.equal(await stats('missing'), null);
+});
+
+test('size-only inventory measures regular artifacts, including standalone WAL and legacy copies', async (t) => {
+  const { agy, root, write } = await fixture(t);
+  const included = [
+    ['conversations/synthetic.db', 'db'],
+    ['conversations/synthetic.db-wal', 'wal'],
+    ['conversations/synthetic.pb', 'legacy'],
+    ['annotations/synthetic.pbtxt', '注释'],
+    [full, 'not JSON!'],
+    ['brain/synthetic/note.md', 'notes'],
+  ];
+  let size = 0;
+  for (const [path, contents] of included) size += await write(path, contents);
+  await write('conversations/wal-only.db-wal', 'solo');
+  await write('conversations/synthetic.db-shm', 'excluded');
+  await write('brain/synthetic/project/unknown.md', 'excluded');
+  const external = join(root, 'external');
+  await mkdir(external);
+  await writeFile(join(external, 'private.txt'), 'excluded');
+  await symlink(external, join(agy, 'brain', 'synthetic', 'scratch'), 'junction');
+  assert.equal(await measureConversationSizeBytes(agy, 'synthetic'), size);
+  assert.equal(await measureConversationSizeBytes(agy, 'wal-only'), 4);
+  assert.equal(await measureConversationSizeBytes(agy, '../external'), null);
+  const trusted = join(root, 'redirected');
+  await symlink(agy, trusted, 'junction');
+  assert.equal(await measureConversationSizeBytes(trusted, 'synthetic'), process.platform === 'win32' ? size : null);
 });
 
 test('streamed logs deduplicate explicit user steps and include a final unanswered prompt', async (t) => {

@@ -1,5 +1,5 @@
 import { constants } from 'node:fs';
-import { lstat, open, opendir } from 'node:fs/promises';
+import { lstat, open, opendir, realpath } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 
 const SAFE_ID = /^[A-Za-z0-9_-]{1,128}$/;
@@ -30,7 +30,7 @@ async function inspect(path, type, onFailure, expected = false) {
   return null;
 }
 
-async function inventory(root, id) {
+async function inventory(root, id, measureOnly = false) {
   const logs = new Map();
   let fileCount = 0;
   let sizeBytes = 0n;
@@ -66,15 +66,20 @@ async function inventory(root, id) {
     }
   }
 
+  if (measureOnly && process.platform === 'win32') {
+    // The configured root may be a junction; all child locations still use lstat.
+    try {
+      if ((await lstat(root)).isSymbolicLink()) root = await realpath(root);
+    } catch (error) {
+      if (error.code !== 'ENOENT') logsFailed();
+    }
+  }
   const base = await inspect(root, 'directory', logsFailed);
   const conversations = await child(base, 'conversations', 'directory');
   const database = await child(conversations, `${id}.db`, 'file');
-  if (database) {
-    add(database);
-    add(await child(conversations, `${id}.db-wal`, 'file'));
-  } else {
-    add(await child(conversations, `${id}.pb`, 'file'));
-  }
+  add(database);
+  if (database || measureOnly) add(await child(conversations, `${id}.db-wal`, 'file'));
+  if (!database || measureOnly) add(await child(conversations, `${id}.pb`, 'file'));
   const annotations = await child(base, 'annotations', 'directory');
   add(await child(annotations, `${id}.pbtxt`, 'file'));
   const brain = await child(base, 'brain', 'directory', logsFailed);
@@ -91,6 +96,12 @@ async function inventory(root, id) {
     found, interrupted, fileCount, sizeBytes, logs, logsInterrupted,
     logParents: [base, brain, session, generated, logDirectory].filter(Boolean),
   };
+}
+
+export async function measureConversationSizeBytes(agyDir, id) {
+  if (!isSafeConversationId(id)) return null;
+  const { fileCount, found, interrupted, sizeBytes } = await inventory(resolve(agyDir), id, true);
+  return fileCount > 0 || (found && !interrupted) ? Number(sizeBytes) : null;
 }
 
 async function readLog(file, parents, userSteps) {

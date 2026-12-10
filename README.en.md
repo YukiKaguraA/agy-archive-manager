@@ -96,19 +96,21 @@ Use the top navigation to switch between Library, Tags, and Settings, or click `
 | Filter by activity | Choose Today, This week, Last week, This month, Last month, This year, or Earlier. Weeks start on Monday | All time dropdown |
 | Create or continue in a new chat | Start a chat in any workspace, or generate an editable redacted handoff in the same/another workspace with model and inheritance options | Top bar `+ New`, preview toolbar `↪ Transfer / Continue` |
 | Fork from a message | On Antigravity v2.39+, choose **Fork in Antigravity** to jump straight to the native Fork / Git Worktree controls. **Message handoff forks** stay enabled by default (matching v2.5.0, and can be toggled off in Settings) for cross-workspace or archived-chat handoff forks. | Messages context menu and Settings |
+| Browse fork lineage | Open the original chat or its derived forks. Use **Forks only** to filter the library or **Largest size** to sort by disk usage | Cards, preview header, filters |
 | Inspect assistant activity | Expand the collapsed tool/file summary beneath an assistant reply to view tool calls, changed files, and redacted commands | Messages |
 | Archive / restore | Amber **Archive** / green **Restore**, with undo | Cards, preview toolbar |
 | Work in bulk | Select chats to archive, restore, or batch-export Markdown; archived chats can also be moved to Trash | **Batch** button |
 | Restore or delete permanently | Select one or more conversations in Trash. Permanent deletion requires confirmation | Trash |
 | Clean up idle conversations | Archive conversations idle for 3 / 7 / 14 / 30 days | Idle view |
 | Read long conversations | Expand or collapse messages. Use `F3` and `Shift+F3` to move between search matches | Messages |
+| Use panel shortcuts | `/` focuses search, `↑` / `↓` or `j` / `k` moves through chats, `1` / `2` switches between Messages and Statistics, and `Esc` dismisses the current panel action | Library |
 | Copy a message or turn | Right-click a card and choose **Copy message text** or **Copy full turn**. Collapsed messages are copied in full | Messages |
-| View statistics | Inspect turns, tool calls, file changes, and token counts when available | Statistics |
+| View or copy statistics | Inspect turns, tool calls, file changes, and available token counts, or copy a Markdown summary | Statistics |
 | Manage tags | Create, search, filter by, rename, merge, remove, or batch-export by tag. Add existing tags in the preview | Tags or preview |
-| Export / batch export | Save `.md` or export batches into a folder with `index.md`; optionally enable credential redaction and YAML frontmatter in Settings | Preview toolbar, Batch bar, Tags, Settings |
+| Export / batch export | Save `.md` or export batches with an `index.md`. Enable credential redaction, YAML frontmatter, or assistant activity summaries in Settings. Activity summaries are off by default | Preview toolbar, Batch bar, Tags, Settings |
 | Let AI search history | Ask Antigravity directly to recall past chats via the local read-only `history` MCP server; toggle off anytime | Chat, Settings → AI history search |
 | Context-limit reminders | Off by default (`Do not remind`); switch to defer to competing guards or stay on, and tune thresholds/delivery | Settings → Context-limit reminders |
-| Check storage health | Run a read-only scan of main, Trash, subagent, and orphan sizes, language-server memory, and top-ten chats | Settings → Conversation storage check |
+| Check storage health | Scan disk and memory usage. Open logs or locate files for top-ten entries, including orphaned conversations with files still on disk | Settings → Conversation storage check |
 | Customize role names | Set user and assistant labels for the cards and Markdown exports. Leave either field blank to use the current language's default | Settings → Message Card Role Names |
 | Open the panel | Left-sidebar entry (CDP) / Plugins menu / chat prompt | Several places |
 
@@ -120,23 +122,24 @@ The Tags page shows counts by conversation status. Bulk actions skip unresolved 
 
 ## 🔗 Works with Usage Monitor
 
-If you also use [**Usage & Speed Monitor**](https://github.com/yuhuan-dev/antigravity-usage-monitor), the **Statistics** tab automatically reads its local token ledger **read-only** with zero configuration:
+The **Statistics** tab can read local usage ledgers from [**Usage & Speed Monitor**](https://github.com/yuhuan-dev/antigravity-usage-monitor) or [**AGY-Context (antigravity-context-viewer)**](https://github.com/elviscjn-cjn/antigravity-context-viewer) with no setup. When both have records for a chat, it uses the ledger with more valid steps and prefers Usage Monitor on ties. With a valid AGY-Context index, it reads only the byte ranges for that chat.
 
-| Metric | Transcript only (not installed / unrecorded) | With Usage Monitor ledger |
+| Metric | Transcript only | With a local ledger |
 | :--- | :---: | :---: |
 | Turns, tool calls, recorded file changes | ✅ | ✅ |
 | Input / cache-read / output tokens, cache hit rate, model breakdown | ✅ From transcript (when present) | ✅ From local read-only ledger |
 | Thinking vs. response token breakdown | — | ✅ |
-| Mean tokens/s, mean TTFT, peak context & ratio | — | ✅ |
-| Estimated API cost, cache savings, and reference currency | — | ✅ When pricing and exchange-rate data are available |
+| Mean tokens/s, mean TTFT | — | ✅ When recorded |
+| Peak context and compaction count | ✅ When recorded in the transcript | ✅ Peak from the ledger, compactions can be filled in from the transcript |
+| Estimated API cost, cache savings, and reference currency | — | ✅ Where costs or prices are available. Currency conversion uses locally cached rates |
 
 <p align="center">
   <img src="docs/screenshots/preview-stats.png" width="100%" alt="Statistics tab showing Usage Monitor ledger token and model breakdown" />
 </p>
 
-- The source pill clearly indicates whether metrics come from `Usage Monitor` or `Conversation log`, and distinguishes unrecorded sessions from ledger errors.
+- The source badge identifies `Usage Monitor`, `AGY-Context`, or `Conversation log`, and distinguishes unrecorded sessions from ledger errors.
 - Estimated API costs cover usage with known prices, and currency conversions use locally cached exchange rates. Billing and subscription quotas follow your provider.
-- If the ledger is missing, unrecorded, incompatible, or unreadable, the panel warns only on actual ledger errors and falls back cleanly to transcript counts. Session Manager never writes to Usage Monitor data.
+- If neither ledger has a usable record, the panel falls back to available transcript counts. Both integrations are read-only.
 
 > Acknowledgements: Special thanks to [**yuhuan-dev/antigravity-usage-monitor**](https://github.com/yuhuan-dev/antigravity-usage-monitor) for maintaining a clean, reliable local usage ledger so Session Manager can display richer per-session token and speed telemetry non-invasively.
 

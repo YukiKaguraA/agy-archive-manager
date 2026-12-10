@@ -1,10 +1,11 @@
 import { constants } from 'node:fs';
 import { lstat, open } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { basename, isAbsolute, join, normalize, parse, relative, resolve, sep, win32 } from 'node:path';
+import { basename, isAbsolute, join, normalize, relative, resolve, sep, win32 } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { pathToFileURL } from 'node:url';
 import { isSafeConversationId } from './conversation-stats.mjs';
+import { checkLocalFile, localFileSnapshot, readAgyContextLedger, readJsonIfSafe, unchangedFile, unchangedLocalFile } from './agy-context-ledger.mjs';
 
 const MAX_LINE_BYTES = 1024 * 1024;
 const MAX_SCAN_BYTES = 128 * MAX_LINE_BYTES;
@@ -17,7 +18,6 @@ const FLAG_REVERTED = 64;
 const FLAG_FAILED_ATTEMPT = 128;
 const LEDGER_NUMERIC_SLOTS = [9, 10, 11, 12, 13, 14, 16];
 const STAT_OPTIONS = { bigint: true };
-const MAX_USAGE_JSON_BYTES = 2 * MAX_LINE_BYTES;
 const LOCALE_CURRENCY = new Map([
   ['zh-CN', 'CNY'], ['en', 'USD'], ['zh-TW', 'TWD'], ['ja', 'JPY'], ['ko', 'KRW'],
 ]);
@@ -84,7 +84,7 @@ function telemetryAccumulator(source) {
       }
     },
     result() {
-      if (!summary.stepCount) return { source: 'none' };
+      if (!summary.stepCount && !(summary.compactionCount > 0)) return { source: 'none' };
       const input = summary.inputTokens + summary.cacheReadTokens;
       return {
         ...summary, cacheHitRate: input > 0 ? summary.cacheReadTokens / input : null,
@@ -192,6 +192,8 @@ function collectSteps(session) {
         userChars += countChars(cleanContent(step.content));
       } else if (step.type === 'ERROR_MESSAGE') {
         errorSteps++;
+      } else if (step.type === 'CHECKPOINT') {
+        transcriptTelemetry.summary.compactionCount = (transcriptTelemetry.summary.compactionCount ?? 0) + 1;
       } else if (step.type === 'PLANNER_RESPONSE') {
         plannerSteps++;
         const content = cleanContent(step.content);
@@ -205,6 +207,11 @@ function collectSteps(session) {
         const output = numeric(step.output_tokens);
         if (input !== null || cache !== null || output !== null) {
           transcriptTelemetry.add({ input, cache, output, model: modelName(step.model) });
+          const context = (input ?? 0) + (cache ?? 0);
+          if (context > 0) {
+            const summary = transcriptTelemetry.summary;
+            summary.peakContextTokens = Math.max(summary.peakContextTokens ?? 0, context);
+          }
         }
       }
     },
@@ -219,6 +226,7 @@ function collectSteps(session) {
       }
       const files = { totalUnique: items.length, workspaceCount: 0, artifactCount: 0, scratchCount: 0, items };
       for (const item of items) files[item.kind + 'Count']++;
+      if (available) transcriptTelemetry.summary.compactionCount ??= 0;
       return {
         overview: {
           userTurns: count(userSteps.size + unindexedTurns), assistantReplies: count(assistantReplies),
@@ -236,6 +244,7 @@ function collectSteps(session) {
         },
         files,
         telemetry: transcriptTelemetry.result(),
+        transcriptCompactionCount: transcriptTelemetry.summary.compactionCount,
       };
     },
   };
@@ -243,10 +252,6 @@ function collectSteps(session) {
 
 function sameFile(a, b) {
   return a.dev === b.dev && a.ino === b.ino;
-}
-
-function unchangedFile(a, b) {
-  return sameFile(a, b) && a.size === b.size && a.mtimeNs === b.mtimeNs && a.ctimeNs === b.ctimeNs;
 }
 
 async function readTranscript(root, id, filename, add) {
@@ -332,58 +337,6 @@ async function readTranscript(root, id, filename, add) {
   return { rows, malformed, limited, interrupted };
 }
 
-async function checkLocalFile(path) {
-  // The log can contain foreign paths, UNC shares, device paths or redirections via symlink.
-  if (typeof path !== 'string' || !isAbsolute(path) || /^[\\/]{2}/u.test(path) ||
-      (process.platform === 'win32' && (!/^[A-Za-z]:[\\/]/u.test(path) || path.slice(2).includes(':')))) {
-    return 'unavailable';
-  }
-  const root = parse(path).root;
-  let current = root;
-  const separator = process.platform === 'win32' ? /[\\/]/u : sep;
-  const parts = path.slice(root.length).split(separator).filter(Boolean);
-  if (!parts.length) return 'not-file';
-  try {
-    for (const [index, part] of parts.entries()) {
-      if (process.platform === 'win32' && /^(?:con|prn|aux|nul|com[0-9]|lpt[0-9])(?:[. ]|$)/iu.test(part)) {
-        return 'unavailable';
-      }
-      current = join(current, part);
-      const stat = await lstat(current);
-      if (stat.isSymbolicLink()) return 'unavailable';
-      if (index === parts.length - 1) return stat.isFile() ? 'file' : 'not-file';
-      if (!stat.isDirectory()) return 'not-file';
-    }
-  } catch (error) {
-    return error.code === 'ENOENT' ? 'missing' : 'unavailable';
-  }
-  return 'unavailable';
-}
-
-async function readJsonIfSafe(path, cache) {
-  let handle;
-  try {
-    if (await checkLocalFile(path) !== 'file') return null;
-    const expected = await lstat(path, STAT_OPTIONS);
-    if (!expected.isFile() || expected.size > MAX_USAGE_JSON_BYTES) return null;
-    handle = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
-    const opened = await handle.stat(STAT_OPTIONS);
-    if (!opened.isFile() || !unchangedFile(expected, opened)) return null;
-    const previous = cache.get(path);
-    if (previous && unchangedFile(previous.stat, opened)) return previous.value;
-    const bytes = Buffer.alloc(Number(opened.size));
-    const { bytesRead } = await handle.read(bytes, 0, bytes.length, 0);
-    if (bytesRead !== bytes.length || !unchangedFile(opened, await handle.stat(STAT_OPTIONS))) return null;
-    const value = JSON.parse(bytes.toString('utf8'));
-    cache.set(path, { stat: opened, value });
-    return value;
-  } catch {
-    return null;
-  } finally {
-    await handle?.close().catch(() => {});
-  }
-}
-
 function pricingKey(value) {
   return typeof value === 'string'
     ? value.trim().toLowerCase().replace(/^models\//u, '').replace(/[\s_]+/gu, '-')
@@ -446,15 +399,17 @@ function resolveModelRate(catalog, accounting) {
     (phase.until == null || at < phase.until))?.rate ?? matched.rate;
 }
 
-function referenceCost(pricing, locale, costUsd, savedCostUsd) {
+function referenceCost(pricing, locale, costUsd, savedCostUsd, useUsdFallback) {
   if (costUsd === null) return null;
   const { displayCurrency, fxRates } = pricing;
   const preferred = displayCurrency === 'auto' ? LOCALE_CURRENCY.get(locale) ?? 'USD' : displayCurrency;
   const rate = fxRates?.rates.get(preferred);
-  if (preferred === 'USD' || !rate) return { code: 'USD', rate: 1, date: null, cost: costUsd, savedCost: savedCostUsd };
+  if (preferred === 'USD' || !rate) {
+    return useUsdFallback ? { code: 'USD', rate: 1, date: null, cost: costUsd, savedCost: savedCostUsd } : null;
+  }
   const cost = costUsd * rate;
-  const savedCost = savedCostUsd * rate;
-  if (!Number.isFinite(cost) || !Number.isFinite(savedCost)) return null;
+  const savedCost = savedCostUsd === null ? null : savedCostUsd * rate;
+  if (!Number.isFinite(cost) || (savedCost !== null && !Number.isFinite(savedCost))) return null;
   return { code: preferred, rate, date: fxRates.date, cost, savedCost };
 }
 
@@ -478,15 +433,16 @@ async function checkpointedLedgerStat(dbPath) {
 
 async function readLedger(dbPath, id, catalog) {
   const unreadable = { telemetry: null, ledgerStatus: 'unreadable' };
-  const fileState = await checkLocalFile(dbPath);
-  if (fileState !== 'file') {
-    return fileState === 'missing' ? { telemetry: null, ledgerStatus: 'missing' } : unreadable;
+  const file = await localFileSnapshot(dbPath);
+  if (file.state !== 'file') {
+    return file.state === 'missing' ? { telemetry: null, ledgerStatus: 'missing' } : unreadable;
   }
   const before = await checkpointedLedgerStat(dbPath);
-  if (!before) return unreadable;
+  if (!before || !unchangedFile(file.stat, before)) return unreadable;
   const result = readLedgerSnapshot(dbPath, id, catalog);
   const after = await checkpointedLedgerStat(dbPath);
-  return after && unchangedFile(before, after) ? result : unreadable;
+  return after && unchangedFile(before, after) && unchangedLocalFile(file, await localFileSnapshot(dbPath))
+    ? result : unreadable;
 }
 
 function readLedgerSnapshot(dbPath, id, catalog) {
@@ -621,12 +577,16 @@ function readLedgerSnapshot(dbPath, id, catalog) {
 
 export function createSessionDetailStats(agyDir, {
   inspectConversation, usageMonitorDbPath, usageMonitorDataDir, usageMonitorPluginDir,
+  agyContextLedgerPath, agyContextIndexPath, agyContextCatalogPath,
 } = {}) {
   const root = resolve(agyDir);
   const dataDir = usageMonitorDataDir ?? join(root, 'sidecar_data', 'usage-monitor', 'panel', 'data');
   const pluginDir = usageMonitorPluginDir ?? join(homedir(), '.gemini', 'config', 'plugins', 'usage-monitor');
   const dbPath = usageMonitorDbPath ?? join(dataDir, 'trajectory_store.sqlite');
+  const contextLedgerPath = agyContextLedgerPath ?? join(root, 'pricing_ledger_v1.json');
+  const contextIndexPath = agyContextIndexPath ?? contextLedgerPath.replace(/\.json$/iu, '') + '.cascade-index.json';
   const usageJsonCache = new Map();
+  const agyContextCache = new Map();
   const pending = new Map();
   const queue = [];
   let running = 0;
@@ -651,6 +611,14 @@ export function createSessionDetailStats(agyDir, {
 
   async function scan(id) {
     const storageRequest = Promise.resolve().then(() => inspectConversation?.(id)).catch(() => null);
+    const pricingRequest = readUsagePricing();
+    const monitorRequest = Promise.all([
+      pricingRequest.then(pricing => readLedger(dbPath, id, pricing.catalog)),
+      readAgyContextLedger(id, {
+        agyContextLedgerPath: contextLedgerPath, agyContextIndexPath: contextIndexPath, agyContextCatalogPath,
+        cache: agyContextCache,
+      }),
+    ]);
     const session = join(root, 'brain', id);
     const warnings = [];
     let source = 'transcript_full';
@@ -670,9 +638,18 @@ export function createSessionDetailStats(agyDir, {
     if (diagnostics.limited || diagnostics.interrupted) warnings.push('detailTranscriptLimited');
     const storage = await storageRequest;
     if (inspectConversation && storage?.storageStatus !== 'complete') warnings.push('detailStorageUnavailable');
-    const result = await steps.result(available, storage);
-    const pricing = await readUsagePricing();
-    const ledger = await readLedger(dbPath, id, pricing.catalog);
+    const { transcriptCompactionCount, telemetry: transcriptTelemetry, ...result } = await steps.result(available, storage);
+    const [usageLedger, contextLedger] = await monitorRequest;
+    const pricing = await pricingRequest;
+    const ledger = (contextLedger.ledgerStatus === 'ok' && (usageLedger.ledgerStatus !== 'ok' ||
+      contextLedger.telemetry.stepCount > usageLedger.telemetry.stepCount)) ? contextLedger : usageLedger;
+    const statuses = [usageLedger.ledgerStatus, contextLedger.ledgerStatus];
+    const ledgerStatus = ledger.ledgerStatus === 'ok' ? 'ok' :
+      ['unrecorded', 'unreadable', 'incompatible', 'missing'].find(status => statuses.includes(status));
+    const telemetry = { ...(ledger.telemetry ?? transcriptTelemetry), ledgerStatus };
+    if (telemetry.source === 'agy-context' && telemetry.compactionCount === null) {
+      telemetry.compactionCount = transcriptCompactionCount;
+    }
     const detail = {
       conversationId: id,
       status: !available ? 'unavailable' : warnings.length ? 'partial' : 'complete',
@@ -680,7 +657,7 @@ export function createSessionDetailStats(agyDir, {
       warnings,
       malformedLines: diagnostics.malformed,
       ...result,
-      telemetry: { ...(ledger.telemetry ?? result.telemetry), ledgerStatus: ledger.ledgerStatus },
+      telemetry,
     };
     return { detail, pricing };
   }
@@ -702,9 +679,9 @@ export function createSessionDetailStats(agyDir, {
       pending.set(id, scheduled);
     }
     const { detail, pricing } = await pending.get(id);
-    if (detail.telemetry.source !== 'usage-monitor') return detail;
+    if (!['usage-monitor', 'agy-context'].includes(detail.telemetry.source)) return detail;
     const { costUsd, savedCostUsd, models } = detail.telemetry;
-    const costCurrency = referenceCost(pricing, locale, costUsd, savedCostUsd);
+    const costCurrency = referenceCost(pricing, locale, costUsd, savedCostUsd, detail.telemetry.source === 'usage-monitor');
     return {
       ...detail,
       telemetry: {

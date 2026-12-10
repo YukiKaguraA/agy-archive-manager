@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { accessSync, closeSync, constants, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import { accessSync, closeSync, constants, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, parse, relative, resolve, sep } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -9,19 +9,19 @@ import { promisify } from 'node:util';
 import { SidecarApp } from 'sidecar_sdk';
 import { createTranslator, DEFAULT_LANGUAGE, getRequestLanguage, isSupportedLanguage, runWithLocale, t, UNASSIGNED_PROJECT, withRequestLocale } from './server-locale.mjs';
 import { filterSearch, beginSearch } from './search.mjs';
-import { createConversationStats, isSafeConversationId } from './conversation-stats.mjs';
+import { createConversationStats, isSafeConversationId, measureConversationSizeBytes } from './conversation-stats.mjs';
 import { createSessionDetailStats } from './session-detail-stats.mjs';
 import { createPluginUpdater } from './plugin-updater.mjs';
 import { startSidebarInjector } from './sidebar_injector.mjs';
 import { createModelsService } from './models-service.mjs';
-import { classifyConversationSummary, isHiddenAuxiliarySession, MAX_SUMMARY_BYTES, readIndexedRelationship } from './summary-relations.mjs';
+import { classifyConversationSummary, isHiddenAuxiliarySession, MAX_SUMMARY_BYTES, normalizeUuid, readIndexedRelationship } from './summary-relations.mjs';
 import {
   buildTransferPrompt, filePaths, inspectHandoffSnapshot, isWriteTool, normalizedPath,
   normalizeToolName, redactSensitiveText, toolArgs,
 } from './session-handoff.mjs';
 import { COMPACT_TRANSCRIPT, FULL_TRANSCRIPT, getVisibleTranscriptMessage, stripUserPromptWrappers } from './transcript-tail.mjs';
 import { buildMarkdownExport, normalizeRoleDisplayName, sanitizeFilename, saveBatchMarkdownExport } from './markdown-export.mjs';
-import { createStorageHealthScanner, readLanguageServerMemory } from './storage-health.mjs';
+import { createStorageHealthScanner, readLanguageServerMemory, resolveStorageRoot } from './storage-health.mjs';
 import {
   CONTEXT_GUARD_DEFAULTS, getContextGuardStatus, resolveDataDir, validContextGuardComfortCap,
   validContextGuardCriticalPct, validContextGuardDelivery, validContextGuardMode, validContextGuardWarnPct,
@@ -231,7 +231,7 @@ const VALID_THEME_ACCENTS = new Set(['host', 'blue', 'emerald', 'amber', 'violet
 const VALID_FONT_SCALES = new Set(['sm', 'md', 'lg', 'xl']);
 const VALID_UPDATE_MODES = new Set(['manual', 'auto', 'off']);
 const ROLE_NAME_FIELDS = ['userDisplayName', 'assistantDisplayName'];
-const EXPORT_BOOLEAN_FIELDS = ['exportRedactSecrets', 'exportFrontmatter'];
+const EXPORT_BOOLEAN_FIELDS = ['exportRedactSecrets', 'exportFrontmatter', 'exportIncludeActivity'];
 const AI_HISTORY_BOOLEAN_FIELDS = ['aiHistoryMcpEnabled', 'aiHistoryIncludeArchived'];
 const HANDOFF_FORK_FIELD = 'handoffForkEnabled';
 const EXPORT_BATCH_LIMIT = 100;
@@ -472,7 +472,7 @@ function openReadOnlyDb() {
 }
 
 // Read step_count and workspace fallback from read-only SQLite summary index
-function loadDbStatsMap(scope) {
+function loadDbStatsMap(scope, forkParentId) {
   const map = new Map();
   if (Array.isArray(scope) && !scope.length) return map;
   try {
@@ -484,23 +484,30 @@ function loadDbStatsMap(scope) {
       const columns = new Set(db.prepare('PRAGMA table_info(conversation_summaries)').all().map(({ name }) => name));
       index.extraColumns = ['group_id', 'source', 'parent_conversation_id', 'nesting_depth']
         .filter(name => columns.has(name)).map(name => ', ' + name).join('');
-      if (columns.has('raw_summary')) {
+      index.hasRawSummary = columns.has('raw_summary');
+      if (index.hasRawSummary) {
         index.extraColumns += `, CASE WHEN length(raw_summary) <= ${MAX_SUMMARY_BYTES} THEN raw_summary END AS raw_summary`;
       }
       index.schemaVersion = schemaVersion;
     }
+    if (forkParentId && !index.hasRawSummary) return map;
     const sql = 'SELECT conversation_id, step_count, workspace_uris, preview' + index.extraColumns + ' FROM conversation_summaries';
     const ids = Array.isArray(scope) ? scope : [scope];
     for (let offset = 0; offset < ids.length; offset += 200) {
       const batch = ids.slice(offset, offset + 200);
-      const rows = scope === undefined ? db.prepare(sql).iterate() :
-        db.prepare(sql + ' WHERE conversation_id IN (' + batch.map(() => '?').join(', ') + ')').iterate(...batch);
+      const rows = forkParentId ? db.prepare(sql + ' WHERE length(raw_summary) <= ? AND instr(lower(CAST(raw_summary AS TEXT)), ?) > 0')
+        .iterate(MAX_SUMMARY_BYTES, forkParentId)
+        : scope === undefined ? db.prepare(sql).iterate()
+          : db.prepare(sql + ' WHERE conversation_id IN (' + batch.map(() => '?').join(', ') + ')').iterate(...batch);
       for (const r of rows) {
+        const relationship = readIndexedRelationship(r);
+        // The SQL substring test narrows I/O. Decode the field before trusting the match.
+        if (forkParentId && relationship.fields.forkParentId !== forkParentId) continue;
         map.set(r.conversation_id, {
           stepCount: Number(r.step_count) || 0,
           ...workspaceFromIndex(r.workspace_uris),
           groupId: r.group_id,
-          relationship: readIndexedRelationship(r),
+          relationship,
           preview: (r.preview || '').trim(),
         });
       }
@@ -550,6 +557,7 @@ function conversationItem(c, projectMap, dbInfo, localMeta, nowMs, trashRetentio
     stepCount: dbInfo.stepCount || 0,
     createTime: md.createTime || '',
     ...status,
+    forkChildrenCount: 0,
     project: projectName || UNASSIGNED_PROJECT,
     projectLabel: projectName || trans('unassignedProject'),
     projectId, projectKey,
@@ -565,6 +573,28 @@ function conversationItem(c, projectMap, dbInfo, localMeta, nowMs, trashRetentio
   };
 }
 
+function setForkChildren(item, children) {
+  item.forkChildrenCount = children.length;
+  if (!children.length) return;
+  item.forkChildren = children.sort((a, b) => b.lastModifiedMs - a.lastModifiedMs || compareId(a.id, b.id))
+    .slice(0, 20).map(({ id, title, archived }) => ({ id, title: redactSensitiveText(title), archived }));
+}
+
+async function getPreviewForkChildren(parentId, toItem, store) {
+  const normalized = normalizeUuid(parentId);
+  if (!normalized) return [];
+  const indexed = loadDbStatsMap(undefined, normalized);
+  const candidates = [...indexed.keys()].filter(id => isSafeConversationId(id) && !store.conversations[id]?.trash);
+  if (!candidates.length) return [];
+  const items = await mapConcurrent(candidates, NATIVE_BATCH_CONCURRENCY, async id => {
+    try {
+      const native = await getNativeConversation(id);
+      return toItem({ ...native, id }, indexed.get(id));
+    } catch { return null; }
+  });
+  return items.filter(item => item && !item.isSubagent && item.forkParentId === normalized);
+}
+
 async function loadConversationData(id, { resolveForkOrigin = true } = {}) {
   // Older targeted replies omit the ID. unpackConversation has already rejected a different returned ID.
   const nativeList = id === undefined ? await listAllNativeConversations() : [{ ...await getNativeConversation(id), id }];
@@ -574,25 +604,51 @@ async function loadConversationData(id, { resolveForkOrigin = true } = {}) {
   const nowMs = Date.now();
   const trashRetentionMs = getTrashRetentionMs();
   const trans = createTranslator();
-  const items = nativeList.map(c => conversationItem(c, projectMap, dbStats.get(c.id) || {}, store.conversations[c.id] || {}, nowMs, trashRetentionMs, trans));
+  const toItem = (c, stats = dbStats.get(c.id)) =>
+    conversationItem(c, projectMap, stats || {}, store.conversations[c.id] || {}, nowMs, trashRetentionMs, trans);
+  const items = nativeList.map(c => toItem(c));
   if (resolveForkOrigin) {
-    const visibleOrigins = new Map(items.filter(item => !warnings.length && !item.isSubagent && !store.conversations[item.id]?.trash)
-      .map(item => [item.id.toLowerCase(), item]));
+    const visible = items.filter(item => !warnings.length && !item.isSubagent && !store.conversations[item.id]?.trash);
+    const visibleOrigins = new Map(visible.map(item => [item.id.toLowerCase(), item]));
+    const childrenByParent = new Map();
+    if (id === undefined) {
+      for (const item of visible) {
+        if (!item.forkParentId || !visibleOrigins.has(item.forkParentId)) continue;
+        if (!childrenByParent.has(item.forkParentId)) childrenByParent.set(item.forkParentId, []);
+        childrenByParent.get(item.forkParentId).push(item);
+      }
+    }
     for (const item of items) {
-      if (!item.forkParentId) continue;
+      if (warnings.length || store.conversations[item.id]?.trash) {
+        item.forkParentId = '';
+        continue;
+      }
+      const children = id !== undefined && !item.isSubagent
+        ? await getPreviewForkChildren(item.id, toItem, store)
+        : childrenByParent.get(item.id.toLowerCase()) ?? [];
       let origin = visibleOrigins.get(item.forkParentId);
-      if (id !== undefined && !warnings.length && !store.conversations[item.forkParentId]?.trash) {
+      if (id !== undefined && item.forkParentId && !store.conversations[item.forkParentId]?.trash) {
         try {
           const parentId = item.forkParentId;
           const native = await getNativeConversation(parentId);
           const parent = conversationItem({ ...native, id: parentId }, projectMap, loadDbStatsMap(parentId).get(parentId) || {},
             store.conversations[parentId] || {}, nowMs, trashRetentionMs, trans);
-          const currentMeta = readMetaForDisplay();
-          if (!parent.isSubagent && !currentMeta.warnings.length && !currentMeta.store.conversations[parentId]?.trash) origin = parent;
+          if (!parent.isSubagent) origin = parent;
         } catch {}
       }
-      item.forkParentExists = Boolean(origin);
-      item.forkParentTitle = origin ? redactSensitiveText(origin.title) : '';
+      // The parent and child lookups can both await the host. Recheck Trash after both complete.
+      const current = id === undefined ? { store, warnings } : readMetaForDisplay();
+      const entries = current.store.conversations;
+      if (current.warnings.length || entries[item.id]?.trash) {
+        item.forkParentId = '';
+        continue;
+      }
+      setForkChildren(item, children.filter(child => !entries[child.id]?.trash));
+      if (item.forkParentId) {
+        const visibleOrigin = origin && !entries[origin.id]?.trash;
+        item.forkParentExists = Boolean(visibleOrigin);
+        item.forkParentTitle = visibleOrigin ? redactSensitiveText(origin.title) : '';
+      }
     }
   }
   return { items, warnings, savedTags: getSavedTags(store) };
@@ -617,7 +673,10 @@ async function loadSnapshot(data, paged) {
   if (!flight) {
     const pending = loadConversationData().then(({ items, warnings, savedTags }) => {
       const visible = items.filter(c => !c.isSubagent);
-      return { id: randomUUID(), locale, items: visible, ids: new Set(visible.map(c => c.id)), warnings, savedTags, results: new Map() };
+      return {
+        id: randomUUID(), locale, items: visible, ids: new Set(visible.map(c => c.id)), warnings, savedTags,
+        results: new Map(), sizes: new Map(),
+      };
     }).finally(() => {
       if (snapshotFlights.get(locale) === pending) snapshotFlights.delete(locale);
     });
@@ -887,8 +946,8 @@ function activityWorkspaceRoot(projectId) {
   }
 }
 
-async function loadConversationPreview(conversationId, { includeActivity = true } = {}) {
-  const { items: [conv], warnings } = await loadConversationData(conversationId, { resolveForkOrigin: includeActivity });
+async function loadConversationPreview(conversationId, { includeActivity = true, resolveForkOrigin = includeActivity } = {}) {
+  const { items: [conv], warnings } = await loadConversationData(conversationId, { resolveForkOrigin });
   const { source, messages, forkable, forkCompactSteps } = loadTranscript(conversationId, warnings,
     includeActivity, includeActivity ? activityWorkspaceRoot(conv.projectId) : null);
   if (source === 'transcript') warnings.push(t('transcriptCompact'));
@@ -961,6 +1020,7 @@ function preferenceResponse(store) {
     defaultExportDir: DEFAULT_EXPORT_DIR,
     exportRedactSecrets: store.exportRedactSecrets === true,
     exportFrontmatter: store.exportFrontmatter === true,
+    exportIncludeActivity: store.exportIncludeActivity === true,
     handoffForkEnabled: store.handoffForkEnabled !== false,
     aiHistoryMcpEnabled, aiHistoryIncludeArchived,
     aiHistoryStatus: {
@@ -1066,12 +1126,13 @@ function compareId(a, b) {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
-function sortedItems(items, tab, sort, collator) {
+function sortedItems(items, tab, sort, collator, sizeMap) {
   return items.sort((a, b) => {
     if (sort === 'updated' && (tab === 'active' || tab === 'all') && a.pinned !== b.pinned) return a.pinned ? -1 : 1;
     const time = b.lastModifiedMs - a.lastModifiedMs;
     if (sort === 'steps') return b.stepCount - a.stepCount || time || compareId(a.id, b.id);
     if (sort === 'title') return collator.compare(a.title, b.title) || compareId(a.id, b.id);
+    if (sort === 'size') return (sizeMap.get(b.id) ?? -1) - (sizeMap.get(a.id) ?? -1) || time || compareId(a.id, b.id);
     return time || compareId(a.id, b.id);
   });
 }
@@ -1157,6 +1218,7 @@ registerApi('/api/conversations', async (data) => {
   const project = String(data.project || '').trim();
   const tag = String(data.tag || '').trim();
   const sort = String(data.sort || 'updated');
+  const forkOnly = data.forkOnly === true;
   const staleDays = Math.max(1, Number(data.staleDays) || 7);
   const requestedPreset = typeof data.timePreset === 'string' ? data.timePreset.trim() : '';
   const timePreset = VALID_TIME_PRESETS.has(requestedPreset) ? requestedPreset : '';
@@ -1170,7 +1232,7 @@ registerApi('/api/conversations', async (data) => {
   if (signal?.aborted) return cancelled;
   const snapshot = await loadSnapshot(data, paged);
   if (signal?.aborted) return cancelled;
-  const filters = [tab, query, searchMode, filterProjectKey, groupKey, project, tag, sort, staleDays, grouped];
+  const filters = [tab, query, searchMode, filterProjectKey, groupKey, project, tag, sort, staleDays, grouped, forkOnly];
   if (timePreset) filters.push(timePreset, dayBucket);
   const key = JSON.stringify(filters);
   let result = snapshot.results.get(key);
@@ -1195,6 +1257,7 @@ registerApi('/api/conversations', async (data) => {
       (tab !== 'archived' || c.archived) && (tab !== 'active' || !c.archived) && (tab !== 'starred' || c.starred) &&
       (!filterProjectKey || c.projectKey === filterProjectKey) && (filterProjectKey || !project || c.project === project) &&
       (!groupKey || c.groupKey === groupKey) && (!tag || c.tags.includes(tag)) &&
+      (!forkOnly || c.forkParentId || c.forkChildrenCount > 0) &&
       matchesTimePreset(c.lastModifiedMs, bounds));
     const warnings = [...snapshot.warnings];
     if (query) {
@@ -1203,9 +1266,19 @@ registerApi('/api/conversations', async (data) => {
       filtered = search.items;
       if (search.warning) warnings.push(t(search.warning));
     }
-    const items = sortedItems(filtered, tab, sort, collator);
+    let sizeMap;
+    if (sort === 'size') {
+      const measured = await mapConcurrent(filtered, 16, async ({ id }) => {
+        if (signal?.aborted) return [id, null];
+        if (!snapshot.sizes.has(id)) snapshot.sizes.set(id, measureConversationSizeBytes(AGY_DIR, id));
+        return [id, await snapshot.sizes.get(id)];
+      });
+      if (signal?.aborted) return cancelled;
+      sizeMap = new Map(measured);
+    }
+    const items = sortedItems(filtered, tab, sort, collator, sizeMap);
     result = {
-      items,
+      items, sizeMap,
       workspace: grouped ? groupByWorkspace(items, collator, snapshot.items) : null,
       counts, warnings, projectLabels: Object.fromEntries(projectLabels),
       projects: [...projectLabels.keys()].sort((a, b) => collator.compare(projectLabels.get(a), projectLabels.get(b))),
@@ -1219,17 +1292,18 @@ registerApi('/api/conversations', async (data) => {
     }
   }
 
-  const { items, workspace, ...metadata } = result;
+  const { items, workspace, sizeMap, ...metadata } = result;
   const pageItems = grouped ? workspace.groups.get(projectKey)?.items ?? [] : items;
   const total = grouped && !projectKey ? items.length : pageItems.length;
   const pageSize = paged ? Math.max(1, Math.min(500, Math.floor(Number(data.pageSize)) || 50)) : total;
   const pageCount = paged ? Math.max(1, Math.ceil(total / pageSize)) : 1;
   const page = paged ? Math.min(pageCount, Math.max(1, Math.floor(Number(data.page)) || 1)) : 1;
+  const shown = paged ? pageItems.slice((page - 1) * pageSize, page * pageSize) : pageItems;
   return {
     ...(grouped && projectKey ? {} : metadata),
     page, pageSize, total, snapshotId: snapshot.id,
     ...(grouped && timePreset ? { timePresetDay: dayBucket } : {}),
-    items: paged ? pageItems.slice((page - 1) * pageSize, page * pageSize) : pageItems,
+    items: sizeMap ? shown.map(item => ({ ...item, sizeBytes: sizeMap.get(item.id) })) : shown,
     ...(grouped && !projectKey ? { groups: workspace.summaries } : {}),
     ...(tab === 'stale' && data.includeMatchingIds === true ? { matchingIds: (projectKey ? pageItems : items).map(c => c.id) } : {}),
   };
@@ -2188,13 +2262,14 @@ function scheduleTrashSweep() {
 
 function exportOptions(data) {
   const preferences = readPreferencesOrDefault();
-  for (const key of ['redactSecrets', 'includeFrontmatter']) {
+  for (const key of ['redactSecrets', 'includeFrontmatter', 'includeActivity']) {
     if (Object.hasOwn(data, key) && typeof data[key] !== 'boolean') throw new Error(t('invalidExportOptions'));
   }
   return {
     preferences, t,
     redactSecrets: data.redactSecrets ?? (preferences.exportRedactSecrets === true),
     includeFrontmatter: data.includeFrontmatter ?? (preferences.exportFrontmatter === true),
+    includeActivity: data.includeActivity ?? (preferences.exportIncludeActivity === true),
   };
 }
 
@@ -2202,7 +2277,7 @@ registerApi('/api/export', async (data) => {
   const id = String(data.conversationId || '').trim();
   if (!id) throw new Error(t('missingConversationId'));
   const options = exportOptions(data);
-  const previewData = await loadConversationPreview(id, { includeActivity: false });
+  const previewData = await loadConversationPreview(id, { includeActivity: options.includeActivity, resolveForkOrigin: false });
   const markdown = buildMarkdownExport(previewData, options);
   const title = options.redactSecrets ? redactSensitiveText(previewData.title) : previewData.title;
   const filenameId = options.redactSecrets ? redactSensitiveText(id) : id;
@@ -2243,7 +2318,7 @@ registerApi('/api/export-batch', async data => {
   const store = readMetaStore({ writable: false });
   const outcomes = await mapConcurrent(ids.slice(0, EXPORT_BATCH_LIMIT), NATIVE_BATCH_CONCURRENCY, async id => {
     try {
-      const previewData = await loadConversationPreview(id, { includeActivity: false });
+      const previewData = await loadConversationPreview(id, { includeActivity: options.includeActivity, resolveForkOrigin: false });
       if (previewData.trashedAt != null || store.conversations[id]?.trash || previewData.isSubagent) {
         return { failed: { id, error: t('exportBatchUnavailable') } };
       }
@@ -2304,6 +2379,46 @@ registerApi('/api/reveal-logs', async ({ conversationId }) => {
   const target = isLocalDirectory(generated) && isLocalDirectory(logs) ? logs : directory;
   await openInSystemExplorer(target, false);
   return { ok: true, path: target };
+});
+
+function checkedStorageLocation(root, segments, isFile) {
+  let target = root;
+  try {
+    for (const segment of segments.slice(0, -1)) {
+      target = join(target, segment);
+      if (!lstatSync(target).isDirectory()) return null;
+    }
+    target = join(target, segments.at(-1));
+    const info = lstatSync(target);
+    if (isFile ? !info.isFile() : !info.isDirectory()) return null;
+    const canonical = realpathSync(target);
+    return relative(target, canonical) === '' ? canonical : null;
+  } catch {
+    return null;
+  }
+}
+
+registerApi('/api/reveal-storage', async ({ conversationId }) => {
+  if (!isSafeConversationId(conversationId)) throw new Error(t('invalidLogConversation'));
+  const configuredRoot = await resolveStorageRoot(AGY_DIR);
+  let root;
+  try { if (configuredRoot && isLocalDirectory(configuredRoot)) root = realpathSync(configuredRoot); } catch {}
+  if (!root || !isLocalDirectory(configuredRoot)) throw new Error(t('storageLocationMissing'));
+
+  const candidates = [
+    { segments: ['brain', conversationId, '.system_generated', 'logs'], isFile: false },
+    { segments: ['brain', conversationId], isFile: false },
+    { segments: ['conversations', conversationId + '.db'], isFile: true },
+    { segments: ['conversations', conversationId + '.pb'], isFile: true },
+    { segments: ['annotations', conversationId + '.pbtxt'], isFile: true },
+  ];
+  for (const { segments, isFile } of candidates) {
+    const path = checkedStorageLocation(root, segments, isFile);
+    if (!path) continue;
+    await openInSystemExplorer(path, isFile);
+    return { ok: true, path };
+  }
+  throw new Error(t('storageLocationMissing'));
 });
 
 const windowsDirectoryDialog = `

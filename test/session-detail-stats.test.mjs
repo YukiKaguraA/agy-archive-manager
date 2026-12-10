@@ -34,6 +34,7 @@ async function fixture(t) {
     usageMonitorDbPath: ledger,
     usageMonitorDataDir,
     usageMonitorPluginDir,
+    agyContextCatalogPath: join(agy, 'pricing_catalog_cache.json'),
     inspectConversation: async () => storage,
   });
   return { agy, root, stats, ledger, write, usageMonitorDataDir, usageMonitorPluginDir };
@@ -184,6 +185,50 @@ function accounting(flags, model, input, cache, output, thinking, duration, ttft
   return [1, 0, flags, '', '', '', model, '', '', input, cache, output, thinking, output - thinking,
     duration, 0, ttft, 0, 0, 0, 0];
 }
+
+test('transcript-only telemetry reports measured context peaks and checkpoints', async t => {
+  const { stats, write } = await fixture(t);
+  await write(full, jsonl(
+    planner({ input_tokens: 20, cache_read_tokens: 400, output_tokens: 900 }),
+    { type: 'CHECKPOINT' },
+    planner({ input_tokens: 50, cache_read_tokens: 500, output_tokens: 10 }),
+    { type: 'CHECKPOINT' },
+  ));
+  const { telemetry } = await stats(id);
+  assert.equal(telemetry.source, 'transcript');
+  assert.equal(telemetry.ledgerStatus, 'missing');
+  assert.equal(telemetry.compactionCount, 2);
+  assert.equal(telemetry.peakContextTokens, 550);
+});
+
+test('selects the more complete ledger per session and preserves the Usage Monitor tiebreaker', async t => {
+  const { stats, write, ledger } = await fixture(t);
+  await write(full, jsonl({ type: 'CHECKPOINT' }, planner({ input_tokens: 3, cache_read_tokens: 6 })));
+  const makeCall = i => ({ cascadeId: id, modelKey: 'example', inputTokens: 20, cacheReadTokens: 5, outputTokens: 10,
+    outcomeStatus: 'success', costUSD: 0.25, isPriced: true, callId: String(i) });
+  const writeContext = n => write('pricing_ledger_v1.json', JSON.stringify({
+    calls: Object.fromEntries(Array.from({ length: n }, (_, i) => [String(i), makeCall(i)])),
+  }));
+  await writeContext(2);
+  const onlyContext = (await stats(id, { locale: 'zh-CN' })).telemetry;
+  assert.equal(onlyContext.source, 'agy-context');
+  assert.equal(onlyContext.compactionCount, 1);
+  assert.equal(onlyContext.costUsd, 0.5);
+  assert.equal(onlyContext.costCurrency, null);
+  const usage = [accounting(8, 'Sample', 40, 60, 30, 20, 3, 2)];
+  writeLedger(ledger, { rows: [usage] });
+  assert.equal((await stats(id)).telemetry.source, 'agy-context');
+  await write('sidecar_data/usage-monitor/panel/data/fx_rates_cache.json', JSON.stringify({
+    base: 'USD', date: '2026-12-09', rates: { CNY: 7 },
+  }));
+  const converted = (await stats(id, { locale: 'zh-CN' })).telemetry;
+  assert.deepEqual(converted.costCurrency, { code: 'CNY', rate: 7, date: '2026-12-09', cost: 3.5, savedCost: null });
+  await rm(ledger);
+  writeLedger(ledger, { rows: [usage, usage] });
+  assert.equal((await stats(id)).telemetry.source, 'usage-monitor');
+  await writeContext(1);
+  assert.equal((await stats(id)).telemetry.source, 'usage-monitor');
+});
 
 test('uses matching SQLite ledger records and aggregates weighted rates, context and models', async t => {
   const { stats, write, ledger } = await fixture(t);
