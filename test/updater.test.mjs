@@ -393,3 +393,22 @@ test('RC downloads cannot use a branch or unrelated repository and changing poli
   assert.deepEqual(urls,['https://github.com/YukiKaguraA/agy-archive-manager/archive/refs/tags/v2.6.0-rc2.tar.gz']);
   assert.equal(updater.readInstalledVersion(),'2.3.4');
 });
+
+test('a stable install cannot report success from a concurrent RC installation', async () => {
+  const version = '2.6.0-rc2';
+  const box = makeArchiveUpdater({ version });
+  const updater = createPluginUpdater({
+    ...box, getSubscribePrerelease: () => true,
+    fetchImpl: async url => {
+      if (url.endsWith('/latest')) return Response.json({ tag_name: 'v2.5.1' });
+      if (url.includes('api.github.com')) return Response.json([previewRelease(version)]);
+      return new Response(box.tarBuf);
+    },
+  });
+  await updater.checkForUpdate();
+  const [preview, stable] = await Promise.all([updater.applyUpdate(confirmPreview(version)), updater.applyUpdate()]);
+  assert.equal(preview.ok, true);
+  assert.equal(stable.ok, false);
+  assert.equal(stable.reason, 'update_in_progress');
+  assert.equal(updater.readInstalledVersion(), version);
+});

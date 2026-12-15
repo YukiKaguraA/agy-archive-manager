@@ -90,3 +90,13 @@ test('AI history preference validation has its own message in every server local
   assert.ok(messages.every(message => typeof message === 'string' && message.trim()));
   assert.equal(new Set(messages).size, languages.length);
 });
+
+test('update, bookmark and search errors have distinct translations in all five languages', () => {
+  const languages = ['zh-CN', 'en', 'zh-TW', 'ja', 'ko'];
+  for (const key of ['updateCandidateExpired', 'updateInProgress', 'invalidSearchDate', 'invalidSearchRange',
+    'bookmarkUnavailable', 'bookmarkInvalid', 'bookmarkTooLarge']) {
+    const messages = languages.map(language => locale.createTranslator(language)(key));
+    assert.ok(messages.every(message => message && message !== key), key);
+    assert.equal(new Set(messages).size, languages.length, key);
+  }
+});

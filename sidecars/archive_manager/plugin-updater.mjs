@@ -221,7 +221,7 @@ export function createPluginUpdater({
     lastUpdateResult: null,
     inFlightCheck: null,
     inFlightUpdate: null,
-    inFlightUpdateIsAuto: false,
+    inFlightTarget: null,
     lastAutoAttemptVersion: '',
   };
 
@@ -774,13 +774,15 @@ export function createPluginUpdater({
         compareSemver(version, readInstalledVersion()) <= 0))) {
       return { ok: false, skipped: true, reason: 'invalid_candidate', message: t('updateCandidateExpired') };
     }
+    const target = version ?? (state.latestVersion || undefined);
     if (state.inFlightUpdate) {
-      if (isAuto || !state.inFlightUpdateIsAuto) return state.inFlightUpdate;
-      await state.inFlightUpdate.catch(() => {});
-      if (state.inFlightUpdate) return state.inFlightUpdate;
+      // Only callers requesting the same release under the same policy may share its result.
+      const active = state.inFlightTarget;
+      if (active.owner === owner && active.channel === channel && active.target === target) return state.inFlightUpdate;
+      return { ok: false, skipped: true, reason: 'update_in_progress', message: t('updateInProgress') };
     }
 
-    state.inFlightUpdateIsAuto = Boolean(isAuto);
+    state.inFlightTarget = { owner, channel, target };
     state.inFlightUpdate = (async () => {
       state.isUpdating = true;
       state.lastError = null;
@@ -807,7 +809,7 @@ export function createPluginUpdater({
         return result;
       } finally {
         state.isUpdating = false;
-        state.inFlightUpdateIsAuto = false;
+        state.inFlightTarget = null;
         state.inFlightUpdate = null;
       }
     })();
