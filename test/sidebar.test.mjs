@@ -451,3 +451,25 @@ test('uses a navigation peer as a last resort and skips conversation entries', a
   await advance(500);
   assert.equal(nav.children[0]?.id, 'ag-archive-nav-btn');
 });
+
+test('a collapsed Plugins group is never expanded and its hidden rows are not activated', async (t) => {
+  const { advance, elements, makeButton, nav } = mockMountedSidebar(t);
+  const anchor = makeButton('Plugins', { testId: 'plugins-button' });
+  anchor.parentElement = nav;
+  anchor.setAttribute('aria-expanded', 'false');
+  const row = makeButton('会话管理');
+  const section = { closest: selector => selector.includes('closed') ? {} : null, querySelectorAll: () => [row] };
+  elements.set('[data-testid="sidebar-navigation-items"] > [data-testid="plugins-button"]', [anchor]);
+  elements.set('[data-testid="sidebar-split"]', [{
+    querySelectorAll: selector => selector.includes('plugins-section') ? [section] : [],
+  }]);
+  const { invalidateCount } = startSidebarInjector(async () => 3);
+  await advance(500);
+  invalidateCount();
+  await setImmediate();
+  assert.equal(nav.children.length, 1);
+  await nav.children[0].handlers.click();
+  assert.equal(row.click.mock.callCount(), 0);
+  assert.equal(anchor.click.mock.callCount(), 0);
+  assert.equal(anchor.getAttribute('aria-expanded'), 'false');
+});

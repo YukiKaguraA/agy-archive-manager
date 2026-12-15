@@ -1749,7 +1749,8 @@ test('card tags move below actions, search input drops inner double outline, and
 
   element('updateModeSelect').value = 'auto';
   await element('updateModeSelect').handlers.change();
-  assert.deepEqual(requests.at(-1), ['/api/preferences', { pluginUpdateMode: 'auto', locale: 'en' }]);
+  assert.deepEqual(requests.at(-2), ['/api/preferences', { pluginUpdateMode: 'auto', locale: 'en' }]);
+  assert.deepEqual(requests.at(-1), ['/api/update-status', { check: true, locale: 'en' }]);
 
   await element('checkUpdateBtn').handlers.click();
   assert.equal(element('updateLatestVersion').textContent, 'v2.5.0');
@@ -2047,4 +2048,147 @@ test('stats tab hides preview-toolbar, rapid tag picks serialize without clobber
   run('tagDialogHint()');
   await run("submitTagAction({ preventDefault() {} })");
   assert.equal(run('state.tag'), 'old');
+});
+
+test('prerelease subscription never applies an RC without a matching confirmation', async () => {
+  const writes = [];
+  const status = { currentVersion: '2.6.0-rc2', latestVersion: '2.5.1', updateAvailable: false,
+    prereleaseAvailable: true, prereleaseVersion: '2.6.0-rc3', installMode: 'archive', subscribePrerelease: true };
+  const { element, run } = createPanel(async (path, body) => {
+    if (path === '/api/apply-update') writes.push(body);
+    if (path === '/api/preferences') return body;
+    return status;
+  }, 'en');
+  run("state.preferences = { pluginUpdateMode: 'auto', subscribePrerelease: true }");
+  await run('refreshUpdateStatus()');
+  assert.equal(element('applyPrerelease').hidden, false);
+  element('applyPrerelease').handlers.click();
+  assert.equal(element('rcDialog').open, true);
+  assert.equal(writes.length, 0);
+  await element('rcConfirm').handlers.click();
+  assert.deepEqual(writes, [{ channel: 'prerelease', version: '2.6.0-rc3', confirmed: true, locale: 'en' }]);
+  run("state.preferences.pluginUpdateMode = 'off'; renderUpdateSection()");
+  assert.equal(element('subscribePrerelease').disabled, true);
+  assert.equal(element('subscribePrerelease').checked, true);
+  assert.equal(element('applyPrerelease').hidden, true);
+  run("state.preferences.pluginUpdateMode = 'manual'; state.updateStatus.installMode = 'git'; renderUpdateSection()");
+  assert.equal(element('applyPrerelease').hidden, true);
+});
+
+test('custom dates and search scope travel together, invalid dates do not change selection', async () => {
+  const { run, element } = createPanel(async () => ({ groups: [], items: [] }), 'en');
+  run("state.checkedIds.add('x'); state.searchScope='user'");
+  element('dateFrom').value = '2026-02-28';
+  element('dateTo').value = '2026-01-01';
+  await run("applyDates()");
+  assert.equal(run("state.checkedIds.size"), 1);
+  element('dateTo').value = '2026-03-02';
+  await run("applyDates()");
+  const opts = run('listOptions()');
+  assert.equal(opts.timePreset, 'custom');
+  assert.equal(opts.dateFrom, '2026-02-28');
+  assert.equal(opts.dateTo, '2026-03-02');
+  assert.equal(opts.searchScope, 'user');
+  assert.equal(run("state.checkedIds.size"), 0);
+});
+
+test('outline keeps separate positions for repeated steps, role filter preserves original indices', () => {
+  const { run, element } = createPanel(() => ({}), 'en', { renderMessages: true });
+  run(`state.previewData = { id: 'x', title: 'x', tags: [], source: 'transcript_full', messages: [
+    { role:'user', stepIndex:590, content:'PR?' }, { role:'assistant', stepIndex:592, content:'Yes' },
+    { role:'user', stepIndex:590, content:'Pre-release?' }
+  ] }; renderPreview(); toggleReader('outline');`);
+  assert.match(element('readerEntries').innerHTML, /PR\?/);
+  assert.match(element('readerEntries').innerHTML, /Pre-release\?/);
+  run("state.readRole = 'user'; renderPreview()");
+  assert.deepEqual(element('pvMessages').children.map(el => el.dataset.msgIndex), ['0', '2']);
+  assert.equal(run('state.previewData.messages.length'), 3);
+  run("state.previewData.source = 'fts'; renderPreview()");
+  assert.equal(element('outlineBtn').disabled, true);
+});
+
+test('message navigation rejects ambiguous locators, supports a unique reindexed match', () => {
+  const { run } = createPanel(() => ({}), 'en');
+  run(`const target = { stepIndex: 590, timestamp:'A', contentHash:'hash', role:'user' };
+    const other = { ...target, timestamp:'B' };
+    const moved = { ...target, stepIndex: 600 };`);
+  assert.equal(run('locateMessage([{locator:other},{locator:target}],target)'), 1);
+  assert.equal(run('locateMessage([{locator:moved}],target)'), 0);
+  assert.equal(run('locateMessage([{locator:moved},{locator:moved}],target)'), -1);
+  assert.equal(run('locateMessage([{locator:other}],target)'), -1);
+});
+
+test('late search hits cannot replace a new query and metadata matches never read transcripts', async () => {
+  const pending = deferred();
+  const requests = [];
+  const { run } = createPanel(async (path, body) => { requests.push([path,body]); return pending.promise; }, 'en');
+  run("state.query='old'; state.searchScope='user';");
+  const task = run("getCardHits('chat')");
+  run("state.query='new'; resetFilters()");
+  pending.resolve({hits:[{snippet:'old'}]});
+  assert.equal(await task, null);
+  assert.equal(requests[0][1].searchScope, 'user');
+  assert.equal(run("hitCache.size"), 0);
+  assert.doesNotMatch(run("cardHitsMarkup({matchSource:'metadata',matchSnippet:'tag'})"), /data-more-hits/);
+});
+
+test('bookmark updates work independently of stars, hiding controls for trash', async () => {
+  const calls = [];
+  const { run } = createPanel(async (path, body) => {
+    calls.push([path, body]);
+    return {bookmark:{id:'b1',conversationId:'c',...body.locator, label:body.label, note:body.note}};
+  }, 'en');
+  run(`const msg = {role:'user',content:'hello',locator:{role:'user',stepIndex:1,timestamp:'T',contentHash:'hash'}};
+    state.previewData = {id:'c',title:'Chat',tags:[],starred:false,messages:[msg]};`);
+  await run('addBookmark(msg)');
+  assert.equal(calls[0][0], '/api/bookmarks/add');
+  assert.equal(run('msg.bookmark.id'), 'b1');
+  assert.equal(run('state.previewData.starred'), false);
+  assert.equal(run('state.previewData.bookmarks.length'), 1);
+  run('state.previewData.trashedAt = 1234');
+  assert.equal(run('canBookmark(msg)'), false);
+});
+
+test('empty user prompts are visible without becoming editable text or fork boundaries', () => {
+  const { run, element } = createPanel(() => ({}), 'en', {renderMessages:true});
+  run(`const empty = {role:'user',content:'',emptyPrompt:true,stepIndex:56};
+    state.previewData = { id:'test', title:'chat', tags:[], source:'transcript_full', messages:[empty] };
+    renderPreview(); toggleReader('outline')`);
+  assert.match(element('readerEntries').innerHTML, /Attachment/);
+  assert.match(element('pvMessages').children[0].innerHTML, /Attachment/);
+  assert.equal(run("canForkAtMessage({message:empty})"), false);
+  assert.equal(run("empty.content"), '');
+});
+
+test('switching off subscription drops a late prerelease response, leaving stable updates available', async () => {
+  const old = deferred(), calls = [];
+  const { run, element } = createPanel(async (path, body) => {
+    calls.push(path);
+    if (calls.length === 1) return old.promise;
+    if (path === '/api/preferences') return { ...body, pluginUpdateMode: 'manual' };
+    return {updateAvailable:true, latestVersion:'2.6.0', subscribePrerelease:false};
+  }, 'en');
+  run("state.preferences = {pluginUpdateMode:'manual',subscribePrerelease:true};renderUpdateSection()");
+  const previous = run("refreshUpdateStatus({check:true})");
+  element('subscribePrerelease').checked = false;
+  await element('subscribePrerelease').handlers.change();
+  old.resolve({prereleaseAvailable:true, prereleaseVersion:'2.7.0-rc1',subscribePrerelease:true});
+  await previous;
+  assert.equal(element('applyPrerelease').hidden, true);
+  assert.equal(element('applyUpdateBtn').hidden, false);
+  assert.equal(run("state.updateStatus.latestVersion"), '2.6.0');
+});
+
+test('FTS snippets and preview navigation highlight matching tokens only and preserve fallback search', async () => {
+  const requests = [];
+  const { run } = createPanel((path, body) => { requests.push(body); return { hits: [] }; }, 'en');
+  run("state.query='car'; state.searchMode='keywords'; state.searchScope='user'");
+  await run("getCardHits('chat', { matchFts: true })");
+  assert.equal(requests[0].matchFts, true);
+  assert.equal(run("renderMarkdown('sidecar scar cart car Cár', 'car', true)"),
+    '<p>sidecar scar cart <mark>car</mark> <mark>Cár</mark></p>');
+  assert.equal(run("highlightText('侧car scar car 分叉分析', 'car 分叉', true)"),
+    '侧car scar <mark>car</mark> <mark>分叉</mark>分析');
+  assert.equal(run("highlightText('sidecar', 'car', false)"), 'side<mark>car</mark>');
+  assert.equal(run("highlightText('A &amp; B', '&', true)"), 'A <mark>&amp;</mark> B');
 });

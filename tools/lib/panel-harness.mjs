@@ -139,6 +139,7 @@ export function buildMockScript({ version }) {
         themeAccent: 'host',
         fontScale: 'md',
         pluginUpdateMode: 'manual',
+      subscribePrerelease: false,
         userDisplayName: '',
         assistantDisplayName: '',
         trashSummary: { totalCount: 0, expiredCount: 0 },
@@ -254,6 +255,9 @@ export function buildMockScript({ version }) {
         updateAvailable: false,
         installMode: 'archive',
         updateMode: preferences.pluginUpdateMode,
+      subscribePrerelease: preferences.subscribePrerelease,
+      prereleaseAvailable: preferences.subscribePrerelease && preferences.pluginUpdateMode !== 'off',
+      prereleaseVersion: '2.6.0-rc3', prereleaseUrl: 'https://github.com/YukiKaguraA/agy-archive-manager/releases',
         releaseUrl: 'https://github.com/YukiKaguraA/agy-archive-manager/releases',
         checkedAtMs,
         isChecking: false,
@@ -287,6 +291,21 @@ export function buildMockScript({ version }) {
         }
         return { ok: true, succeeded, unchanged: [], skipped: [], failed: [], merged };
       };
+      const bookmarks = [];
+      function previewMessages(id) {
+        return (previews[id]?.messages || []).map((msg, i) => {
+          const locator = { role: msg.role, stepIndex: msg.stepIndex ?? i, timestamp: msg.timestamp || '',
+            contentHash: String(i + 1).padStart(64, '0') };
+          return { ...msg, locator, bookmark: bookmarks.find(b => b.conversationId === id && b.contentHash === locator.contentHash) };
+        });
+      }
+      function getHits(id, q, scope, mode) {
+        const terms = mode === 'keywords' ? q.split(/\\s+/) : [q];
+        return !q || scope === 'metadata' ? [] : previewMessages(id)
+          .filter(m => (!scope || scope === 'all' || scope === m.role) &&
+            terms.some(word => m.content.toLowerCase().includes(word)))
+          .map(m => ({ ...m, snippet: m.content.slice(0, 135) }));
+      }
       const api = {
         '/api/preferences': ({ locale, ...patch }) => ({
           ...Object.assign(preferences, patch),
@@ -332,20 +351,28 @@ export function buildMockScript({ version }) {
         '/api/reveal-storage': ({ conversationId }) => ({ ok: true, path: '/demo/conversations/' + conversationId + '.db' }),
         '/api/update-status': () => updateStatus(now - 3600_000),
         '/api/check-update': () => updateStatus(now),
-        '/api/conversations': ({ tab, query, tag, projectKey, timePreset, forkOnly, sort }) => {
+        '/api/conversations': ({ tab, query, tag, projectKey, timePreset, forkOnly, sort, dateFrom, dateTo, searchMode, searchScope }) => {
           const scope = tab === 'active' ? items.filter(item => !item.archived)
             : tab === 'archived' ? items.filter(item => item.archived)
             : tab === 'starred' ? items.filter(item => item.starred)
             : tab === 'all' ? items : [];
-          const [start, end] = timeRanges.get(timePreset) || [-Infinity, Infinity];
+          const [start, end] = timePreset === 'custom'
+          ? [dateFrom ? Date.parse(dateFrom + 'T00:00:00') : -Infinity, dateTo ? Date.parse(dateTo + 'T23:59:59.999') + 1 : Infinity]
+          : timeRanges.get(timePreset) || [-Infinity, Infinity];
           const q = (query || '').trim().toLowerCase();
           const filtered = scope.filter(item => item.lastModifiedMs >= start && item.lastModifiedMs < end &&
-            (!tag || item.tags.includes(tag)) &&
-            (!forkOnly || item.forkParentId || item.forkChildrenCount > 0) &&
-            (!q || item.title.toLowerCase().includes(q) || item.projectLabel.toLowerCase().includes(q) ||
-              item.tags.some(t => t.toLowerCase().includes(q)) ||
-              (item.id === 'c1' && 'sidecar'.includes(q))));
-          let scoped = projectKey ? filtered.filter(item => item.projectKey === projectKey) : filtered;
+          (!tag || item.tags.includes(tag)) && (!forkOnly || item.forkParentId || item.forkChildrenCount > 0))
+          .flatMap(item => {
+            if (!q) return [item];
+            const hits = getHits(item.id, q, searchScope, searchMode);
+            if (hits.length) return [{...item, matchSnippet: hits[0].snippet, matchSource: hits[0].role}];
+            const fields = [item.title, item.note, ...item.tags];
+            if (searchScope !== 'metadata') fields.push(item.projectLabel);
+            const meta = fields.find(value => value?.toLowerCase().includes(q));
+            return meta && !['assistant', 'user'].includes(searchScope)
+              ? [{...item, matchSource:'metadata', matchSnippet:meta}] : [];
+          });
+        let scoped = projectKey ? filtered.filter(item => item.projectKey === projectKey) : filtered;
           if (sort === 'size') scoped = scoped.map(item => ({ ...item, sizeBytes: stats[item.id]?.sizeBytes ?? null }))
             .sort((a, b) => (b.sizeBytes ?? -1) - (a.sizeBytes ?? -1) || b.lastModifiedMs - a.lastModifiedMs);
           const groupMap = new Map();
@@ -369,9 +396,29 @@ export function buildMockScript({ version }) {
             allTags: tab === 'trash' ? [] : tagNames() };
         },
         '/api/preview': ({ conversationId }) => {
-          return { ...previews[conversationId], ...itemById(conversationId) };
+          return { ...previews[conversationId], ...itemById(conversationId), messages: previewMessages(conversationId),
+          bookmarks: bookmarks.filter(b => b.conversationId === conversationId) };
         },
-        '/api/export-batch': ({ conversationIds, tag }) => {
+        '/api/search-hits': ({conversationId, query, searchScope, searchMode}) => {
+        const hits = getHits(conversationId, query.toLowerCase(), searchScope, searchMode);
+        return { hits: hits.slice(0,3), hasMore: hits.length > 3 };
+      },
+      '/api/bookmarks': () => ({ bookmarks: [...bookmarks] }),
+      '/api/bookmarks/add': ({ conversationId, locator, label, note }) => {
+        const bookmark = { ...locator, conversationId, label, note, title: itemById(conversationId).title,
+          id: 'demo-' + Math.random(), createdAt: Date.now() };
+        bookmarks.unshift(bookmark);
+        return { bookmark };
+      },
+      '/api/bookmarks/update': ({id, label, note}) => ({
+        bookmark: Object.assign(bookmarks.find(b => b.id === id), { label, note }),
+      }),
+      '/api/bookmarks/delete': ({id}) => {
+        const index = bookmarks.findIndex(b => b.id === id);
+        if (index >= 0) bookmarks.splice(index, 1);
+        return { ok:true };
+      },
+      '/api/export-batch': ({ conversationIds, tag }) => {
           const ids = conversationIds ? [...new Set(conversationIds)] : items.filter(item => item.tags.includes(tag)).map(item => item.id);
           const batchDir = '/demo/exports/markdown-batch';
           const files = [];

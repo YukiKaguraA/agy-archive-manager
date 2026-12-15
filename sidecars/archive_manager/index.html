@@ -1544,6 +1544,58 @@
     .storage-consumer button { margin-inline-end: 6px; }
     @media(max-width:480px){ .new-session-label{display:none;} }
     @media(max-width:360px){ .primary-nav .nav-btn{padding-inline:8px;white-space:nowrap;} }
+    .local-dialog form, .local-dialog label { display: grid; gap: 8px; min-width: 0; }
+    .local-dialog input, .local-dialog textarea, .bookmark-search {
+      width:100%; min-width:0; padding:7px 9px; font:inherit; color:var(--am-fg);
+      background:var(--am-bg); border:1px solid var(--am-border); border-radius:7px;
+    }
+    .local-dialog textarea { resize:vertical; min-height:90px; }
+    .local-dialog .modal-actions { flex-wrap:wrap; }
+    #editRange { max-width:100%; font-variant-numeric:tabular-nums; }
+    .filters-bar .search-box { flex-basis:min(100%,390px); }
+    .filters-bar .search-box select { max-width:30%; min-width:0; text-overflow:ellipsis; }
+    #rcRow { flex-wrap:wrap; }
+    #rcRow span { flex:1 1 150px; color:var(--am-muted); font-size:var(--am-fs-sm); }
+    #rcDialogNotes { color:var(--am-accent); }
+    .reader-tools { display:flex; flex-wrap:wrap; gap:5px; align-items:center; padding:5px 10px; border-bottom:1px solid var(--am-border); }
+    .reader-tools .btn[aria-pressed="true"], .reader-tools .btn[aria-expanded="true"] {
+      background:var(--am-selected-bg); color:var(--am-fg); border-color:var(--am-sub-border);
+    }
+    .reader-tools .ctrl-select { max-width:46%; height:26px; }
+    .bookmark-search { flex:1 1 180px; font-size:var(--am-fs-sm); padding:5px 8px; }
+    #readerBody { container-type:inline-size; display:flex; position:relative; min-height:0; flex:1; }
+    #pvMessages { min-width:0; }
+    #readerDrawer { width:clamp(176px,32%,275px); display:flex; flex-direction:column; border-inline-end:1px solid var(--am-border); background:var(--am-card); }
+    @container (max-width: 559px) {
+      #readerDrawer { position:absolute; inset:0 auto 0 0; z-index:4; width:min(90%,300px); box-shadow:4px 0 18px #0002; }
+    }
+    .reader-heading { display:flex; align-items:center; justify-content:space-between; padding:6px 9px; font-size:var(--am-fs-sm); gap:5px; }
+    #readerEntries { overflow-y:auto; min-height:0; padding:3px 5px; }
+    .reader-entry, .hit-line, .mark-jump, .hit-more {
+      font:inherit; text-align:start; border:0; color:inherit; background:none; cursor:pointer; min-width:0;
+    }
+    .reader-entry, .hit-line, .mark-jump { width:100%; display:block; border-radius:6px; padding:7px 8px; overflow-wrap:anywhere; font-size:var(--am-fs-sm); }
+    .reader-entry:hover,.mark-jump:hover,.hit-line:hover { background:var(--am-hover); }
+    .reader-entry[aria-current="true"] { background:var(--am-selected-bg); box-shadow:inset 3px 0 var(--am-accent); }
+    .reader-entry small,.mark-jump small,.hit-line small { display:block; color:var(--am-muted); margin-bottom:3px; font-size:11px; }
+    .reader-entry span,.hit-line span,.mark-jump span { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; }
+    .msg-block.is-target { border-color:var(--am-accent); }
+    .msg-mark { opacity:0; border:none; background:transparent; color:var(--am-muted); padding:1px 4px; cursor:pointer; margin-inline-start:auto; display:flex; }
+    .msg-mark[aria-pressed="true"] { color:var(--am-accent); }
+    .msg-mark[aria-pressed="true"] svg { fill:currentColor; }
+    .msg-block:hover .msg-mark,.msg-mark:focus-visible,.msg-mark[aria-pressed="true"] { opacity:1; }
+    @media (hover:none) { .msg-mark { opacity:1; } }
+    .bookmark-row { display:flex; gap:3px; align-items:center; border-bottom:1px solid var(--am-border); padding:4px; }
+    .bookmark-row .btn { flex-shrink:0; }
+    .bookmark-group summary { padding:10px; background:var(--am-subtle-bg); font-weight:600; cursor:pointer; overflow-wrap:anywhere; }
+    .hit-more { display:block; padding:3px; font-size:var(--am-fs-sm); color:var(--am-accent); }
+    .hit-line { padding:4px 3px; }
+    .hit-line + .hit-line { border-top:1px solid var(--am-border); }
+    .batch-mode .hit-more { display:none; }
+    #previewContent { overflow-y:auto; }
+    #pvContentView:not([hidden]) { flex:1 0 155px; }
+    #readerBody { min-height:92px; }
+    #markDialog .modal-actions button { white-space:normal; }
   </style>
 </head>
 <body>
@@ -1600,14 +1652,25 @@
           <button class="tab-btn" data-tab="trash"><span aria-hidden="true">🗑️</span><span data-i18n="trashTab">回收站</span><span class="tab-count" id="cnt-trash">0</span></button>
         </nav>
 
-        <div class="filters-bar">
+        <div class="reader-tools" id="savedSwitch" hidden>
+        <button class="btn btn-sm" type="button" id="showStars" data-i18n="savedSessions" aria-pressed="true"></button>
+        <button class="btn btn-sm" type="button" id="showMarks" data-i18n="savedMarks" aria-pressed="false"></button>
+        <input type="search" id="bookmarkSearch" class="bookmark-search" data-i18n-placeholder="markSearch" data-i18n-label="markSearch" hidden>
+      </div>
+      <div class="filters-bar" id="libraryFilters">
           <div class="search-box">
             <span class="search-icon">
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
             </span>
             <input id="searchInput" type="text" data-i18n-placeholder="searchPlaceholder" data-i18n-label="search" data-i18n-title="focusSearchShortcut" placeholder="全文搜索标题、项目、消息正文或标签..." />
             <button id="clearSearchBtn" class="search-clear" data-i18n-title="clearSearch" data-i18n-label="clearSearch">×</button>
-            <select id="searchModeSelect" class="ctrl-select" data-i18n-label="searchMode" data-i18n-title="searchMode">
+            <select id="searchScopeSelect" class="ctrl-select" data-i18n-label="scopeLabel" data-i18n-title="scopeLabel">
+            <option value="all" data-i18n="scopeAll"></option>
+            <option value="metadata" data-i18n="scopeMeta"></option>
+            <option value="user" data-i18n="scopeUser"></option>
+            <option value="assistant" data-i18n="scopeAssistant"></option>
+          </select>
+          <select id="searchModeSelect" class="ctrl-select" data-i18n-label="searchMode" data-i18n-title="searchMode">
               <option value="literal" data-i18n="literal">原文片段</option>
               <option value="keywords" data-i18n="keywords">关键词</option>
             </select>
@@ -1627,8 +1690,10 @@
             <option value="last_month" data-i18n="timeLastMonth">上月</option>
             <option value="this_year" data-i18n="timeThisYear">今年</option>
             <option value="older" data-i18n="timeOlder">更早</option>
+          <option value="custom" id="customPreset" data-i18n="customDates"></option>
           </select>
-          <button id="forkOnlyBtn" type="button" class="btn btn-sm fork-filter-btn" aria-pressed="false" data-i18n="forkOnlyFilter">🌿 仅分叉</button>
+          <button id="editRange" type="button" class="btn btn-sm" hidden></button>
+        <button id="forkOnlyBtn" type="button" class="btn btn-sm fork-filter-btn" aria-pressed="false" data-i18n="forkOnlyFilter">🌿 仅分叉</button>
           <select id="sortSelect" class="ctrl-select" data-i18n-title="sortBy" data-i18n-label="sortBy">
             <option value="updated" data-i18n="recent">最近更新</option>
             <option value="steps" data-i18n="mostSteps">步数最多</option>
@@ -1981,19 +2046,28 @@
               <option value="off" data-i18n="updateModeOff">关闭更新检查与提示</option>
             </select>
           </div>
-          <div class="update-info-grid">
+          <div class="session-options">
+              <label><input id="subscribePrerelease" type="checkbox" disabled aria-describedby="rcHint"><span data-i18n="rcSubscribe"></span></label>
+            </div>
+            <p id="rcHint" class="modal-desc" data-i18n="rcHint"></p>
+            <div class="update-info-grid">
             <div class="update-cell">
               <span class="update-cell-label" data-i18n="currentVersionLabel">当前版本</span>
               <strong class="update-cell-value" id="updateCurrentVersion">v—</strong>
               <span class="update-cell-sub" id="updateCurrentSub"></span>
             </div>
             <div class="update-cell">
-              <span class="update-cell-label" data-i18n="latestVersionLabel">最新版本</span>
+              <span class="update-cell-label" data-i18n="stableLabel">最新版本</span>
               <strong class="update-cell-value" id="updateLatestVersion">—</strong>
               <span class="update-cell-sub" id="updateLatestSub"></span>
             </div>
           </div>
-          <div class="update-actions-row">
+          <div class="update-actions-row" id="rcRow" hidden>
+              <span id="rcStatus" role="status"></span>
+              <a id="rcNotes" class="btn btn-sm" target="_blank" rel="noopener noreferrer" data-i18n="releaseNotes" hidden></a>
+              <button id="applyPrerelease" type="button" class="btn btn-sm" hidden></button>
+            </div>
+            <div class="update-actions-row">
             <a id="openReleaseLink" class="btn btn-sm" target="_blank" rel="noopener noreferrer" data-i18n="releaseNotes" hidden>查看发行说明</a>
             <button id="checkUpdateBtn" type="button" class="btn btn-sm" data-i18n="checkUpdate">↻ 检查更新</button>
             <button id="applyUpdateBtn" type="button" class="btn btn-sm btn-primary" hidden>↓ 立即升级</button>
@@ -2008,6 +2082,7 @@
         <div class="empty-state" data-i18n="connecting">正在连接 ConversationService...</div>
       </div>
 
+      <div class="list-pane" id="bookmarkPane" hidden></div>
       <div id="previewPane" class="preview-pane">
         <div id="previewEmpty" class="empty-state">
           <div style="font-size:26px;">📦</div>
@@ -2080,7 +2155,25 @@
               <button id="pvPrevMatchBtn" type="button" class="btn btn-sm" data-i18n="prevMatch">↑ 上一处</button>
               <button id="pvNextMatchBtn" type="button" class="btn btn-sm" data-i18n="nextMatch">↓ 下一处</button>
             </div>
-            <div id="pvMessages" class="messages-scroll"></div>
+            <div id="readerTools" class="reader-tools" role="group" data-i18n-label="readerTabs" hidden>
+                <select id="readRole" class="ctrl-select" data-i18n-label="readerRole">
+                  <option value="all" data-i18n="readerAll"></option>
+                  <option value="user" data-i18n="scopeUser"></option>
+                  <option value="assistant" data-i18n="scopeAssistant"></option>
+                </select>
+                <button id="outlineBtn" class="btn btn-sm" type="button" aria-controls="readerDrawer"><span aria-hidden="true">☷ </span><span data-i18n="readerOutline"></span></button>
+                <button id="readerMarks" class="btn btn-sm" type="button" aria-controls="readerDrawer"><span aria-hidden="true">🔖 </span><span data-i18n="readerMarks"></span></button>
+                <button id="readerBack" type="button" class="btn btn-sm" data-i18n="readerBack" hidden></button>
+              </div>
+              <div id="readerBody">
+                <aside id="readerDrawer" hidden>
+                  <div class="reader-heading"><strong id="readerHeading"></strong>
+                    <button type="button" id="closeReader" class="btn btn-sm" data-i18n-label="readerClose">×</button>
+                  </div>
+                  <div id="readerEntries"></div>
+                </aside>
+                <div id="pvMessages" class="messages-scroll"></div>
+              </div>
           </div>
           <div id="pvStatsView" role="tabpanel" aria-labelledby="pvStatsTabBtn" hidden></div>
         </div>
@@ -2181,6 +2274,45 @@
       </div>
     </div>
   </div>
+
+  <dialog class="modal-box sweep-dialog local-dialog" id="markDialog" aria-labelledby="markHeading">
+    <form id="markForm">
+      <div class="modal-title" id="markHeading" data-i18n="markEdit"></div>
+      <label><span data-i18n="markLabel"></span><input id="markLabel" autocomplete="off"></label>
+      <label><span data-i18n="markNote"></span><textarea id="markNote" rows="4"></textarea></label>
+      <div class="modal-desc" id="markError" role="alert"></div>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-danger" id="markRemove" data-i18n="markDelete"></button>
+        <button type="button" class="btn" id="markCancel" data-i18n="cancel"></button>
+        <button type="submit" id="markSave" class="btn btn-primary" data-i18n="save"></button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="modal-box sweep-dialog local-dialog" id="dateDialog" aria-labelledby="dateHeading">
+    <form id="dateForm">
+      <div class="modal-title" id="dateHeading" data-i18n="filterTime"></div>
+      <label><span data-i18n="dateFrom"></span><input type="date" id="dateFrom" min="0001-01-01" max="9999-12-31"></label>
+      <label><span data-i18n="dateTo"></span><input type="date" id="dateTo" min="0001-01-01" max="9999-12-31"></label>
+      <div id="dateError" class="modal-desc" role="alert"></div>
+      <div class="modal-actions">
+        <button type="button" class="btn" id="dateClear" data-i18n="dateClear"></button>
+        <button type="button" class="btn" id="dateCancel" data-i18n="cancel"></button>
+        <button type="submit" class="btn btn-primary" data-i18n="dateApply"></button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="rcDialog" class="modal-box sweep-dialog" aria-labelledby="rcHeading">
+    <div class="modal-title" id="rcHeading" data-i18n="rcConfirm"></div>
+    <strong id="rcVersions"></strong>
+    <p class="modal-desc" data-i18n="rcHint"></p>
+    <a id="rcDialogNotes" target="_blank" rel="noopener noreferrer" data-i18n="releaseNotes"></a>
+    <div class="modal-actions">
+      <button id="rcCancel" type="button" class="btn" data-i18n="cancel" autofocus></button>
+      <button id="rcConfirm" type="button" class="btn btn-primary" data-i18n="rcInstall"></button>
+    </div>
+  </dialog>
 
   <dialog id="sweepDialog" class="modal-box sweep-dialog" aria-labelledby="sweepHeading" aria-describedby="sweepDescription">
     <div id="sweepHeading" class="modal-title" data-i18n="sweepTrash">立即清理已到期会话</div>
@@ -2380,6 +2512,53 @@
         saving: "保存中…",
         saveFailed: "保存失败",
         updateHeading: "版本更新",
+        rcSubscribe: "订阅预发布版本",
+        rcHint: "提前试用新功能。预发布版本可能存在问题，即使已开启自动更新，也需手动确认安装。",
+        rcAvailable: "发现预发布版本",
+        rcError: "暂时无法检查预发布版本",
+        rcNone: "暂无更新的预发布版本",
+        rcConfirm: "安装预发布版本？",
+        rcInstall: "确认安装",
+        scopeLabel: "搜索范围",
+        scopeAll: "全部内容",
+        scopeMeta: "标题与备注",
+        scopeUser: "仅我的发言",
+        scopeAssistant: "仅助手回复",
+        customDates: "自定义范围…",
+        dateFrom: "开始日期",
+        dateTo: "结束日期",
+        dateInvalid: "请检查日期，开始日期不能晚于结束日期。",
+        dateApply: "应用",
+        dateClear: "清除",
+        moreHits: "展开更多命中",
+        fewerHits: "收起摘录",
+        allHits: "查看全部命中",
+        hitLost: "无法准确定位原消息，已保留普通预览。",
+        readerOutline: "提问目录",
+        readerTabs: "阅读工具",
+        readerBack: "返回原位置",
+        readerRole: "阅读范围",
+        readerAll: "全部消息",
+        readerMissing: "仅有索引摘录，无法确定提问位置。",
+        readerFile: "附件或空白提问",
+        readerEmpty: "没有可显示的消息",
+        readerClose: "关闭侧栏",
+        readerMarks: "书签",
+        savedSessions: "会话收藏",
+        savedMarks: "消息书签",
+        markSearch: "搜索书签名称、备注或会话标题",
+        markAdd: "添加书签",
+        markEdit: "编辑书签",
+        markDelete: "移除书签",
+        markLabel: "书签名称",
+        markNote: "书签备注",
+        markSaved: "书签已保存",
+        markRemoved: "书签已移除",
+        markEmpty: "暂无匹配的书签",
+        markStale: "原消息暂时无法定位",
+        markLimit: "名称最多 80 个字符，备注最多 1000 个字符。",
+        markJump: "定位消息",
+        stableLabel: "最新正式版",
         updateModeLabel: "更新方式",
         updateModeManual: "仅提示新版本，手动更新",
         updateModeAuto: "发现新版本后自动更新",
@@ -2680,6 +2859,53 @@
         saving: "Saving…",
         saveFailed: "Could not save",
         updateHeading: "Updates",
+        rcSubscribe: "Subscribe to prereleases",
+        rcHint: "Try new features early. Prereleases may contain bugs and always require confirmation, even with automatic updates on.",
+        rcAvailable: "Prerelease available",
+        rcError: "Could not check prereleases",
+        rcNone: "No newer prerelease",
+        rcConfirm: "Install prerelease?",
+        rcInstall: "Confirm installation",
+        scopeLabel: "Search in",
+        scopeAll: "All content",
+        scopeMeta: "Title, notes & tags",
+        scopeUser: "My messages",
+        scopeAssistant: "Assistant replies",
+        customDates: "Custom range…",
+        dateFrom: "Start date",
+        dateTo: "End date",
+        dateInvalid: "Check the dates. The start cannot be after the end.",
+        dateApply: "Apply",
+        dateClear: "Clear",
+        moreHits: "Show more matches",
+        fewerHits: "Collapse matches",
+        allHits: "View all matches",
+        hitLost: "Could not locate the exact message. Showing the regular preview.",
+        readerOutline: "Questions",
+        readerTabs: "Reading tools",
+        readerBack: "Back to position",
+        readerRole: "Show messages",
+        readerAll: "All messages",
+        readerMissing: "Only indexed excerpts are available. Question positions are unknown.",
+        readerFile: "Attachment or empty question",
+        readerEmpty: "No messages to show",
+        readerClose: "Close sidebar",
+        readerMarks: "Bookmarks",
+        savedSessions: "Starred chats",
+        savedMarks: "Message bookmarks",
+        markSearch: "Search bookmarks, notes or chat titles",
+        markAdd: "Bookmark message",
+        markEdit: "Edit bookmark",
+        markDelete: "Remove bookmark",
+        markLabel: "Bookmark name",
+        markNote: "Bookmark note",
+        markSaved: "Bookmark saved",
+        markRemoved: "Bookmark removed",
+        markEmpty: "No matching bookmarks",
+        markStale: "Original message unavailable",
+        markLimit: "Use up to 80 characters for the name and 1,000 for the note.",
+        markJump: "Go to message",
+        stableLabel: "Latest stable",
         updateModeLabel: "Update mode",
         updateModeManual: "Notify only, update manually",
         updateModeAuto: "Automatically update when available",
@@ -2980,6 +3206,53 @@
         saving: "儲存中…",
         saveFailed: "儲存失敗",
         updateHeading: "版本更新",
+        rcSubscribe: "訂閱預發行版本",
+        rcHint: "提前試用新功能。預發行版本可能有問題，即使開啟自動更新，也須手動確認安裝。",
+        rcAvailable: "有新的預發行版本",
+        rcError: "暫時無法檢查預發行版本",
+        rcNone: "目前無較新的預發行版本",
+        rcConfirm: "安裝預發行版本？",
+        rcInstall: "確認安裝",
+        scopeLabel: "搜尋範圍",
+        scopeAll: "全部內容",
+        scopeMeta: "標題與備註",
+        scopeUser: "僅我的發言",
+        scopeAssistant: "僅助理回覆",
+        customDates: "自訂範圍…",
+        dateFrom: "開始日期",
+        dateTo: "結束日期",
+        dateInvalid: "請檢查日期，開始日期不得晚於結束日期。",
+        dateApply: "套用",
+        dateClear: "清除",
+        moreHits: "展開更多符合項目",
+        fewerHits: "收合摘錄",
+        allHits: "檢視全部符合項目",
+        hitLost: "無法精確定位原訊息，已保留一般預覽。",
+        readerOutline: "提問目錄",
+        readerTabs: "閱讀工具",
+        readerBack: "返回原位置",
+        readerRole: "閱讀範圍",
+        readerAll: "全部訊息",
+        readerMissing: "只有索引摘錄，無法確認提問位置。",
+        readerFile: "附件或空白提問",
+        readerEmpty: "沒有可顯示的訊息",
+        readerClose: "關閉側欄",
+        readerMarks: "書籤",
+        savedSessions: "會話收藏",
+        savedMarks: "訊息書籤",
+        markSearch: "搜尋書籤名稱、備註或會話標題",
+        markAdd: "新增書籤",
+        markEdit: "編輯書籤",
+        markDelete: "移除書籤",
+        markLabel: "書籤名稱",
+        markNote: "書籤備註",
+        markSaved: "書籤已儲存",
+        markRemoved: "書籤已移除",
+        markEmpty: "沒有符合的書籤",
+        markStale: "暫時無法定位原訊息",
+        markLimit: "名稱最多 80 個字元，備註最多 1000 個字元。",
+        markJump: "定位訊息",
+        stableLabel: "最新正式版",
         updateModeLabel: "更新方式",
         updateModeManual: "僅提示新版本，手動更新",
         updateModeAuto: "發現新版本後自動更新",
@@ -3280,6 +3553,53 @@
         saving: "保存中…",
         saveFailed: "保存できませんでした",
         updateHeading: "アップデート",
+        rcSubscribe: "プレリリースを購読",
+        rcHint: "新機能を先行して試せます。プレリリースには不具合が含まれる場合があり、自動更新が有効でもインストールには確認が必要です。",
+        rcAvailable: "プレリリースあり",
+        rcError: "プレリリースを確認できません",
+        rcNone: "新しいプレリリースはありません",
+        rcConfirm: "プレリリースをインストールしますか？",
+        rcInstall: "インストール",
+        scopeLabel: "検索範囲",
+        scopeAll: "すべて",
+        scopeMeta: "タイトル・メモ・タグ",
+        scopeUser: "自分の発言",
+        scopeAssistant: "アシスタントの返答",
+        customDates: "期間を指定…",
+        dateFrom: "開始日",
+        dateTo: "終了日",
+        dateInvalid: "開始日と終了日の順序と日付を確認してください。",
+        dateApply: "適用",
+        dateClear: "クリア",
+        moreHits: "他の一致を表示",
+        fewerHits: "折りたたむ",
+        allHits: "一致箇所をすべて表示",
+        hitLost: "元のメッセージを特定できないため通常のプレビューを表示します。",
+        readerOutline: "質問一覧",
+        readerTabs: "閲覧ツール",
+        readerBack: "元の位置へ",
+        readerRole: "表示範囲",
+        readerAll: "すべてのメッセージ",
+        readerMissing: "索引の抜粋のみのため、質問の位置を特定できません。",
+        readerFile: "添付ファイルまたは空の質問",
+        readerEmpty: "表示するメッセージがありません",
+        readerClose: "サイドバーを閉じる",
+        readerMarks: "ブックマーク",
+        savedSessions: "お気に入りの会話",
+        savedMarks: "メッセージのブックマーク",
+        markSearch: "名前・メモ・会話のタイトルを検索",
+        markAdd: "ブックマークに追加",
+        markEdit: "ブックマークを編集",
+        markDelete: "ブックマークを削除",
+        markLabel: "ブックマーク名",
+        markNote: "メモ",
+        markSaved: "保存しました",
+        markRemoved: "削除しました",
+        markEmpty: "該当するブックマークがありません",
+        markStale: "元のメッセージが見つかりません",
+        markLimit: "名前は80文字以内、メモは1000文字以内で入力してください。",
+        markJump: "メッセージに移動",
+        stableLabel: "最新の安定版",
         updateModeLabel: "更新方法",
         updateModeManual: "通知のみ行い、手動で更新",
         updateModeAuto: "新しいバージョンを自動で更新",
@@ -3581,6 +3901,53 @@
         saving: "저장 중…",
         saveFailed: "저장하지 못했습니다.",
         updateHeading: "업데이트",
+        rcSubscribe: "사전 출시 버전 구독",
+        rcHint: "새 기능을 미리 체험하세요. 사전 출시 버전에는 오류가 있을 수 있으며 자동 업데이트를 켜도 설치 전 확인이 필요합니다.",
+        rcAvailable: "새 사전 출시 버전",
+        rcError: "사전 출시 버전을 확인할 수 없습니다",
+        rcNone: "최신 사전 출시 버전이 없습니다",
+        rcConfirm: "사전 출시 버전을 설치할까요?",
+        rcInstall: "설치 확인",
+        scopeLabel: "검색 범위",
+        scopeAll: "전체 내용",
+        scopeMeta: "제목·메모·태그",
+        scopeUser: "내 메시지",
+        scopeAssistant: "어시스턴트 답변",
+        customDates: "직접 지정…",
+        dateFrom: "시작일",
+        dateTo: "종료일",
+        dateInvalid: "날짜를 확인하세요. 시작일은 종료일보다 늦을 수 없습니다.",
+        dateApply: "적용",
+        dateClear: "지우기",
+        moreHits: "일치 항목 더 보기",
+        fewerHits: "일치 항목 접기",
+        allHits: "모든 일치 항목 보기",
+        hitLost: "원래 메시지를 찾을 수 없어 일반 미리보기를 표시합니다.",
+        readerOutline: "질문 목록",
+        readerTabs: "읽기 도구",
+        readerBack: "이전 위치",
+        readerRole: "표시 범위",
+        readerAll: "모든 메시지",
+        readerMissing: "색인 발췌문만 있어 질문 위치를 찾을 수 없습니다.",
+        readerFile: "첨부 파일 또는 빈 질문",
+        readerEmpty: "표시할 메시지가 없습니다",
+        readerClose: "사이드바 닫기",
+        readerMarks: "북마크",
+        savedSessions: "즐겨찾는 대화",
+        savedMarks: "메시지 북마크",
+        markSearch: "북마크 이름, 메모, 대화 제목 검색",
+        markAdd: "북마크 추가",
+        markEdit: "북마크 편집",
+        markDelete: "북마크 삭제",
+        markLabel: "북마크 이름",
+        markNote: "북마크 메모",
+        markSaved: "북마크를 저장했습니다",
+        markRemoved: "북마크를 삭제했습니다",
+        markEmpty: "일치하는 북마크가 없습니다",
+        markStale: "원래 메시지를 찾을 수 없습니다",
+        markLimit: "이름은 80자, 메모는 1,000자까지 입력할 수 있습니다.",
+        markJump: "메시지로 이동",
+        stableLabel: "최신 정식 버전",
         updateModeLabel: "업데이트 방식",
         updateModeManual: "알림만 받고 직접 업데이트",
         updateModeAuto: "새 버전이 나오면 자동 업데이트",
@@ -4211,6 +4578,7 @@
       groupPages: new Map(),
       groupKey: '',
       timePreset: '',
+      dateFrom: '', dateTo: '', searchScope: 'all',
       timePresetDay: null,
       searchMode: 'literal',
       pageSize: 50,
@@ -4230,6 +4598,8 @@
       selectedId: null,
       previewData: null,
       previewMatchIndex: -1,
+      reader: '', readRole: 'all', readerHistory: [],
+      savedView: 'stars', bookmarks: [],
       preferences: {},
       sessionDialog: null,
       settingsModels: null,
@@ -4413,6 +4783,7 @@
       closeMsgContextMenu();
       refreshPreviewMessageLocale();
       if (state.previewData) { updateMetaSummary(state.previewData); renderTagSuggestions(); }
+      if (showingBookmarks()) renderBookmarkList();
       if (state.tagInventory) renderTagsInventory();
       if (state.previewTab === 'stats') renderDetailStats();
       updateToastText();
@@ -4431,25 +4802,43 @@
 
     let highlightCache;
 
-    function highlightText(htmlSafe, q) {
+    function highlightText(htmlSafe, q, matchFts = false) {
       const trimmed = String(q || '').trim();
       if (!trimmed) return htmlSafe;
       const mode = state.searchMode;
-      try {
-        if (highlightCache?.query !== trimmed || highlightCache.mode !== mode) {
-          const terms = mode === 'keywords'
-            ? [...new Set(trimmed.split(/\s+/u))].sort((a, b) => b.length - a.length)
-            : [trimmed];
-          const pattern = terms.map(term => term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
-          highlightCache = { query: trimmed, mode, re: new RegExp(`(${pattern})`, 'gi') };
+      if (highlightCache?.query !== trimmed || highlightCache.mode !== mode || highlightCache.matchFts !== matchFts) {
+        const terms = mode === 'keywords' ? [...new Set(trimmed.split(/\s+/u))] : [trimmed];
+        const tokens = new Set();
+        const literals = [];
+        for (const term of terms) {
+          if (matchFts && mode === 'keywords' && /^[a-z0-9]+$/i.test(term)) tokens.add(term.toLowerCase());
+          else literals.push(term.replace(/[.*+?^{}$()|[\]\\]/g, '\\$&'));
         }
-        const { re } = highlightCache;
-        re.lastIndex = 0;
-        return htmlSafe.replace(/(<[^>]+>)|([^<]+)/g, (_, tag, text) =>
-          tag || text.replace(re, '<mark>$1</mark>'));
-      } catch {
-        return htmlSafe;
+        literals.sort((a, b) => b.length - a.length);
+        const re = literals.length ? new RegExp(literals.join('|'), 'gi') : null;
+        highlightCache = { query: trimmed, mode, matchFts, tokens, re };
       }
+      const { tokens, re } = highlightCache;
+      // Match text only, so markup and HTML entity names never become navigation targets.
+      return htmlSafe.replace(/(<[^>]+>)|([^<]+)/g, (_, tag, text) => {
+        if (tag) return tag;
+        const raw = text.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&');
+        const matches = re ? [...raw.matchAll(re)] : [];
+        if (tokens.size) {
+          for (const word of raw.matchAll(/[\p{L}\p{N}\p{Co}][\p{L}\p{N}\p{Co}\p{M}]*/gu)) {
+            if (tokens.has(word[0].toLowerCase().normalize('NFD').replace(/\p{M}/gu, ''))) matches.push(word);
+          }
+          if (re) matches.sort((a, b) => a.index - b.index || b[0].length - a[0].length);
+        }
+        if (!matches.length) return text;
+        let html = '', offset = 0;
+        for (const match of matches) {
+          if (match.index < offset) continue;
+          html += escapeHtml(raw.slice(offset, match.index)) + '<mark>' + escapeHtml(match[0]) + '</mark>';
+          offset = match.index + match[0].length;
+        }
+        return html + escapeHtml(raw.slice(offset));
+      });
     }
 
     function formatTime(ms, raw) {
@@ -4502,11 +4891,19 @@
     }
 
     function refreshPreviewMessageLocale() {
+      renderReader();
       refreshPreviewRoleLabels();
       const box = $('pvMessages');
       for (const block of box?.querySelectorAll?.('.msg-block') || []) {
         const msg = state.previewData?.messages?.[Number(block.dataset?.msgIndex)];
         if (!msg) continue;
+        const mark = block.querySelector?.('.msg-mark');
+        if (mark) {
+          mark.title = t(msg.bookmark ? 'markEdit' : 'markAdd');
+          mark.setAttribute('aria-label', mark.title);
+        }
+        const body = msg.emptyPrompt && block.querySelector?.('.msg-body');
+        if (body) body.textContent = t('readerFile');
         const timestamp = block.querySelector?.('.msg-ts');
         if (timestamp) timestamp.textContent = formatTimestamp(msg.timestamp);
         const toggle = block.querySelector?.('.msg-expand-btn');
@@ -4561,12 +4958,12 @@
       toastTimer = setTimeout(hideToast, 5200);
     }
 
-    function renderMarkdown(md, q) {
+    function renderMarkdown(md, q, matchFts) {
       const codeBlocks = [];
       let text = String(md || '').replace(/\r\n/g, '\n');
       text = text.replace(/```([\w-]*)\n([\s\S]*?)```/g, (_, lang, code) => {
         const idx = codeBlocks.length;
-        codeBlocks.push(`<pre><code>${highlightText(escapeHtml(code.trimEnd()), q)}</code></pre>`);
+        codeBlocks.push(`<pre><code>${highlightText(escapeHtml(code.trimEnd()), q, matchFts)}</code></pre>`);
         return `@@CODEBLOCK_${idx}@@`;
       });
 
@@ -4584,19 +4981,19 @@
         if (hMatch) {
           if (inList) { out.push('</ul>'); inList = false; }
           const lvl = hMatch[1].length;
-          out.push(`<h${lvl}>${formatInline(hMatch[2], q)}</h${lvl}>`);
+          out.push(`<h${lvl}>${formatInline(hMatch[2], q, matchFts)}</h${lvl}>`);
           continue;
         }
         const bqMatch = line.match(/^>\s?(.*)$/);
         if (bqMatch) {
           if (inList) { out.push('</ul>'); inList = false; }
-          out.push(`<blockquote>${formatInline(bqMatch[1], q)}</blockquote>`);
+          out.push(`<blockquote>${formatInline(bqMatch[1], q, matchFts)}</blockquote>`);
           continue;
         }
         const liMatch = line.match(/^\s*[-*+]\s+(.+)$/);
         if (liMatch) {
           if (!inList) { out.push('<ul>'); inList = true; }
-          out.push(`<li>${formatInline(liMatch[1], q)}</li>`);
+          out.push(`<li>${formatInline(liMatch[1], q, matchFts)}</li>`);
           continue;
         }
         if (inList) { out.push('</ul>'); inList = false; }
@@ -4605,7 +5002,7 @@
           out.push('<hr style="border:0;border-top:1px solid var(--am-border);margin:8px 0;"/>');
           continue;
         }
-        out.push(`<p>${formatInline(line, q)}</p>`);
+        out.push(`<p>${formatInline(line, q, matchFts)}</p>`);
       }
       if (inList) out.push('</ul>');
 
@@ -4616,12 +5013,12 @@
       return html;
     }
 
-    function formatInline(raw, q) {
+    function formatInline(raw, q, matchFts) {
       let s = escapeHtml(raw);
       s = s.replace(/`([^`]+)`/g, (_, c) => `<code>${c}</code>`);
       s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
       s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^)]+)\)/g, '<a href="$2" target="_blank" style="color:var(--am-accent);">$1</a>');
-      return highlightText(s, q);
+      return highlightText(s, q, matchFts);
     }
 
     async function apiPost(path, body = {}, locale = state.locale) {
@@ -4957,6 +5354,8 @@
         groupKey: state.groupKey,
         searchMode: state.searchMode,
         timePreset: state.timePreset,
+        ...(state.timePreset === 'custom' ? { dateFrom: state.dateFrom, dateTo: state.dateTo } : {}),
+        ...(state.searchScope !== 'all' ? { searchScope: state.searchScope } : {}),
         pageSize: state.pageSize,
         tag: state.tag,
         sort: state.sort,
@@ -4966,10 +5365,16 @@
     }
 
     async function loadList({ refresh = false, retrySnapshot = true, quiet = false } = {}) {
+      clearHits();
+      if (showingBookmarks()) void loadBookmarkList();
       if (refresh) invalidateDetailCache();
       const timeSelect = $('timePresetSelect');
       if (timeSelect) {
         timeSelect.value = state.timePreset;
+        $('editRange').hidden = state.timePreset !== 'custom';
+        $('editRange').textContent = (state.dateFrom || '…') + ' – ' + (state.dateTo || '…');
+        $('searchScopeSelect').value = state.searchScope;
+        $('searchScopeSelect').classList.toggle('is-filtered', state.searchScope !== 'all');
         timeSelect.classList?.toggle?.('is-filtered', Boolean(state.timePreset));
       }
       const requestId = quiet ? ++listRequestId : invalidateList();
@@ -5100,6 +5505,7 @@
     }
 
     function resetFilters() {
+      clearHits();
       resetSelection();
       state.searchOpened.clear();
       state.deleteReport = null;
@@ -5344,6 +5750,96 @@
 
     $('pvForkOrigin').addEventListener('click', openForkOrigin);
 
+    const hitCache = new Map();
+    let hitGeneration = 0;
+    function clearHits() {
+      hitGeneration++;
+      hitCache.clear();
+    }
+    function getCardHits(conversationId, { matchSource, matchSnippet, matchFts } = {}) {
+      const { query, searchMode, searchScope, tab, snapshotId } = state;
+      const key = JSON.stringify([conversationId, query, searchMode, searchScope, tab, snapshotId, state.locale, matchFts, matchSource, matchSnippet]);
+      const generation = hitGeneration;
+      if (!hitCache.has(key)) {
+        const task = apiPost('/api/search-hits', { conversationId, query, searchMode, searchScope, tab, matchSource, matchSnippet, matchFts })
+          .then(result => generation === hitGeneration && query === state.query ? result : null)
+          .catch(err => {
+            if (generation !== hitGeneration) return null;
+            hitCache.delete(key);
+            throw err;
+          });
+        hitCache.set(key, task);
+      }
+      return hitCache.get(key);
+    }
+
+    function cardHitsMarkup(item) {
+      if (!state.query) return '';
+      if (item.matchSource === 'metadata') {
+        const text = item.matchSnippet || '';
+        return `<div class="card-snippet">${escapeHtml(t('scopeMeta'))}${text ? ' · ' + highlightText(escapeHtml(text), state.query) : ''}</div>`;
+      }
+      if (!item.matchSnippet) return '';
+      const role = ['user','assistant'].includes(item.matchSource) ? getMessageRoleLabel(item.matchSource) : '';
+      return `<div class="card-snippet" data-hits>
+        <button type="button" class="hit-line" data-first-hit>${role ? '<small>' + escapeHtml(role) + '</small>' : ''}<span>${highlightText(escapeHtml(item.matchSnippet), state.query, item.matchFts)}</span></button>
+        <div data-excerpts hidden></div>
+        <button type="button" class="hit-more" data-more-hits aria-expanded="false">${escapeHtml(t('moreHits'))}</button>
+      </div>`;
+    }
+
+    function bindCardHits(card, item) {
+      const box = card.querySelector('[data-hits]');
+      if (!box || !item.matchSnippet || item.matchSource === 'metadata') return;
+      const more = box.querySelector('[data-more-hits]');
+      const first = box.querySelector('[data-first-hit]');
+      const details = box.querySelector('[data-excerpts]');
+      let hits = [];
+      box.addEventListener('click', async event => {
+        if (state.batchMode) return;
+        event.stopPropagation();
+        const button = event.target.closest('button');
+        if (!button || more.disabled) return;
+        if (button.hasAttribute('data-view-all')) return openPreview(item.id, { showHits: true });
+        if (button.hasAttribute('data-hit-index')) {
+          const target = hits[Number(button.dataset.hitIndex)];
+          if (!target?.locator) showToast('hitLost');
+          return openPreview(item.id, { locator: target?.locator, showHits: true });
+        }
+        if (!details.hidden && button === more) {
+          first.hidden = false;
+          details.hidden = true;
+          more.setAttribute('aria-expanded', 'false');
+          more.textContent = t('moreHits');
+          return;
+        }
+        more.disabled = true;
+        const generation = hitGeneration;
+        try {
+          const request = previewRequestId;
+          const result = await getCardHits(item.id, item);
+          if (!result || !card.isConnected || generation !== hitGeneration || state.batchMode) return;
+          hits = result.hits;
+          if (button === first) {
+            if (request !== previewRequestId) return;
+            const locator = Object.hasOwn(result, 'primary') ? result.primary : hits[0]?.locator;
+            if (!locator) showToast('hitLost');
+            return openPreview(item.id, { locator, showHits: true });
+          }
+          first.hidden = true;
+          details.hidden = false;
+          more.setAttribute('aria-expanded', 'true');
+          more.textContent = t('fewerHits');
+          details.innerHTML = (hits.map((hit, i) => `<button type="button" class="hit-line" data-hit-index="${i}">
+            <small>${escapeHtml(getMessageRoleLabel(hit.role))}　${escapeHtml(formatTimestamp(hit.timestamp))}</small>
+            <span>${highlightText(escapeHtml(hit.snippet), state.query, item.matchFts)}</span></button>`).join('') ||
+            escapeHtml(t('hitLost'))) + `<button type="button" class="hit-more" data-view-all>${escapeHtml(t('allHits'))}</button>`;
+        } catch (err) {
+          if (generation === hitGeneration && card.isConnected) showToast(() => err.message);
+        } finally { more.disabled = false; }
+      });
+    }
+
     function renderCard(pane, item) {
       const card = document.createElement('div');
       card.className = 'conv-card' + (item.id === state.selectedId ? ' selected' : '');
@@ -5358,9 +5854,7 @@
           ? `<span class="pill pill-status pill-archived"><span class="status-dot"></span>${escapeHtml(t('archived'))}</span>`
           : `<span class="pill pill-status pill-active"><span class="status-dot"></span>${escapeHtml(t('active'))}</span>`;
 
-      const snippetHtml = item.matchSnippet
-        ? `<div class="card-snippet">${highlightText(escapeHtml(item.matchSnippet), state.query)}</div>`
-        : '';
+      const snippetHtml = cardHitsMarkup(item);
 
       const stepText = Number.isFinite(item.stepCount) ? `<span>·</span><span>${escapeHtml(t('steps', item.stepCount))}</span>` : '';
       const archiveAction = trash || item.archived ? 'restore' : 'archive';
@@ -5403,6 +5897,7 @@
 
       paintCardNote(card, item.note);
       paintCardTags(card, item.tags);
+      bindCardHits(card, item);
       card.addEventListener('click', event => {
         if (event?.target?.closest?.('[data-fork-parent-id], [data-fork-target-id], .fork-children-menu')) {
           return openForkOrigin(event);
@@ -5713,10 +6208,12 @@
       deleteTrigger = null;
     }
 
-    async function openPreview(convId, { refreshLocale = false } = {}) {
+    async function openPreview(convId, { refreshLocale = false, locator, bookmarkId, showHits = false } = {}) {
       if (deletingIds.has(convId)) return;
       closeMsgContextMenu();
       const previous = refreshLocale && state.previewData?.id === convId ? state.previewData : null;
+      if (!previous) resetReader();
+      if (locator || bookmarkId || showHits) state.previewTab = 'content';
       const keepMessagesWhileLoading = Boolean(previous?.messages?.length);
       const query = state.query;
       const searchMode = state.searchMode;
@@ -5747,6 +6244,12 @@
       try {
         const data = await apiPost('/api/preview', { conversationId: convId });
         if (requestId !== previewRequestId) return;
+        if (bookmarkId && (data.isSubagent || data.trashedAt != null || !data.bookmarks?.some(b => b.id === bookmarkId))) {
+          clearPreview();
+          showToast('markStale');
+          if (showingBookmarks()) void loadBookmarkList();
+          return;
+        }
         if (data.id !== convId) throw new Error(t('previewMismatch'));
         const item = state.items.find(item => item.id === convId);
         state.previewData = { ...item, ...data, ...previewOverrides };
@@ -5758,13 +6261,24 @@
         const unchangedMessages = keepMessagesWhileLoading && query === state.query && searchMode === state.searchMode &&
           currentMessages?.length === previous.messages.length &&
           currentMessages.every((message, index) =>
-            ['role', 'stepIndex', 'timestamp', 'content'].every(key => message[key] === previous.messages[index][key]) &&
-            JSON.stringify(message.activity) === JSON.stringify(previous.messages[index].activity));
+            ['role', 'stepIndex', 'timestamp', 'content', 'emptyPrompt'].every(key => message[key] === previous.messages[index][key]) &&
+            JSON.stringify(message.locator) === JSON.stringify(previous.messages[index].locator) &&
+            JSON.stringify(message.bookmark) === JSON.stringify(previous.messages[index].bookmark) &&
+                    JSON.stringify(message.activity) === JSON.stringify(previous.messages[index].activity));
         if (unchangedMessages) {
           updatePreviewHeaderState();
           refreshPreviewMessageLocale();
-        } else renderPreview();
+        } else renderPreview(!locator && !bookmarkId);
         updatePreviewTabs();
+        if (locator || bookmarkId) {
+          const index = bookmarkId ? currentMessages?.findIndex(msg => msg.bookmark?.id === bookmarkId)
+            : locateMessage(currentMessages || [], locator);
+          if (index >= 0) jumpToMessage(index, Boolean(locator));
+          else {
+            if (locator) stepPreviewMatch(1);
+            showToast(bookmarkId ? 'markStale' : 'hitLost');
+          }
+        }
         if (state.previewTab === 'stats') loadDetailStats();
       } catch (err) {
         if (requestId !== previewRequestId) return;
@@ -5920,6 +6434,346 @@
       if (offset) container.scrollBy?.({ top: offset, behavior: 'smooth' });
     }
 
+    // The rendered position is transient. Only a unique source message can satisfy a saved locator.
+    function locateMessage(messages, target) {
+      if (!target?.contentHash) return -1;
+      let exact = -1, moved = -1;
+      for (const [index, msg] of messages.entries()) {
+        const loc = msg.locator;
+        if (!loc || loc.role !== target.role || loc.timestamp !== target.timestamp ||
+            loc.contentHash !== target.contentHash) continue;
+        moved = moved === -1 ? index : -2;
+        if (loc.stepIndex === target.stepIndex) exact = exact === -1 ? index : -2;
+      }
+      return exact >= 0 ? exact : exact === -1 && moved >= 0 ? moved : -1;
+    }
+
+    // Bookmarks are local annotations. Keep the library's native stars and bulk selection independent.
+    let bookmarkRequest = 0;
+    let editingMark = null;
+    const savingMarks = new Set();
+
+    function showingBookmarks() {
+      return state.tab === 'starred' && state.savedView === 'marks';
+    }
+    function canBookmark(msg) {
+      const d = state.previewData;
+      return Boolean(msg?.locator && !msg.emptyPrompt && d && d.source !== 'fts' && !d.isSubagent &&
+        d.trashedAt == null && state.tab !== 'trash');
+    }
+    function messageMarkButton(msg) {
+      if (!canBookmark(msg)) return '';
+      const label = escapeHtml(t(msg.bookmark ? 'markEdit' : 'markAdd'));
+      return `<button type="button" class="msg-mark" title="${label}" aria-label="${label}" aria-pressed="${Boolean(msg.bookmark)}">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12v18l-6-4-6 4z"/></svg></button>`;
+    }
+
+    function markRow(b, msg, inPreview = false) {
+      const role = getMessageRoleLabel(b.role);
+      const name = b.label || (msg ? readerText(msg) : role + ' · #' + b.stepIndex);
+      const meta = inPreview && !msg ? t('markStale') : [role, formatTimestamp(b.timestamp)].filter(Boolean).join(' · ');
+      return `<div class="bookmark-row" data-mark-id="${escapeHtml(b.id)}">
+        <button class="mark-jump" type="button" data-mark-action="jump" title="${escapeHtml(t('markJump'))}">
+          <small>${escapeHtml(meta)}</small><span>${escapeHtml(name)}</span>
+          ${b.note ? '<span>' + escapeHtml(b.note) + '</span>' : ''}</button>
+        <button type="button" class="btn btn-sm" data-mark-action="edit" title="${escapeHtml(t('markEdit'))}" aria-label="${escapeHtml(t('markEdit'))}">✎</button>
+      </div>`;
+    }
+
+    function renderBookmarkList() {
+      const query = ($('bookmarkSearch').value || '').trim().toLowerCase();
+      const groups = new Map();
+      const visible = state.bookmarks.filter(b => !query || [b.label, b.note, b.title]
+        .some(value => value?.toLowerCase().includes(query)));
+      for (const b of visible.sort((a,b) => b.createdAt - a.createdAt)) {
+        if (!groups.has(b.conversationId)) groups.set(b.conversationId, []);
+        groups.get(b.conversationId).push(b);
+      }
+      $('bookmarkPane').innerHTML = [...groups.values()].map(group => {
+        const d = state.previewData?.id === group[0].conversationId ? state.previewData : null;
+        const map = new Map((d?.messages || []).filter(m => m.bookmark).map(m => [m.bookmark.id,m]));
+        return `<details open class="bookmark-group">
+          <summary>${escapeHtml(group[0].title || group[0].conversationId)} · ${number(group.length)}</summary>
+          ${group.map(b => markRow(b, map.get(b.id))).join('')}</details>`;
+      }).join('') || `<div class="empty-state">${escapeHtml(t('markEmpty'))}</div>`;
+    }
+
+    async function loadBookmarkList() {
+      const request = ++bookmarkRequest;
+      try {
+        const result = await apiPost('/api/bookmarks');
+        if (request !== bookmarkRequest || !showingBookmarks()) return;
+        state.bookmarks = result.bookmarks;
+        if (state.previewData && !state.bookmarks.some(b => b.conversationId === state.previewData.id)) clearPreview();
+        renderBookmarkList();
+      } catch (err) {
+        if (request !== bookmarkRequest) return;
+        state.bookmarks = [];
+        $('bookmarkPane').textContent = err.message;
+      }
+    }
+
+    function setSavedView(view) {
+      const changed = state.savedView !== view;
+      state.savedView = view;
+      const marks = showingBookmarks();
+      $('savedSwitch').hidden = state.tab !== 'starred';
+      $('showMarks').setAttribute('aria-pressed', marks);
+      $('showStars').setAttribute('aria-pressed', !marks);
+      $('bookmarkSearch').hidden = $('bookmarkPane').hidden = !marks;
+      $('libraryFilters').hidden = $('listPane').hidden = marks;
+      if (changed) {
+        ++bookmarkRequest;
+        clearTimeout(searchTimer);
+        clearPreview();
+        if (state.batchMode) exitBatchMode();
+        if (marks) {
+          $('bookmarkPane').textContent = t('loading');
+          return loadBookmarkList();
+        }
+      }
+    }
+
+    function handleMarkAction(event, records) {
+      const button = event.target.closest('[data-mark-action]');
+      if (!button) return;
+      const id = button.closest('[data-mark-id]').dataset.markId;
+      const record = records?.find(b => b.id === id);
+      if (!record) return;
+      if (button.dataset.markAction === 'edit') return editBookmark(record);
+      if (state.previewData?.id === record.conversationId && records === state.previewData.bookmarks) {
+        const index = state.previewData.messages.findIndex(msg => msg.bookmark?.id === record.id);
+        if (index < 0) return showToast('markStale');
+        selectPreviewTab('content');
+        return jumpToMessage(index);
+      }
+      return openPreview(record.conversationId, { bookmarkId: record.id });
+    }
+
+    function editBookmark(record) {
+      editingMark = record;
+      $('markLabel').value = record.label || '';
+      $('markNote').value = record.note || '';
+      $('markError').textContent = '';
+      $('markDialog').showModal();
+    }
+
+    async function mutateMark(action, payload) {
+      const {conversationId} = payload;
+      const result = await apiPost('/api/bookmarks/' + action, payload);
+      const d = state.previewData;
+      if (d?.id === conversationId && d.trashedAt == null && state.tab !== 'trash') {
+        const id = payload.id || result.bookmark.id;
+        const marks = (d.bookmarks || []).filter(b => b.id !== id);
+        if (result.bookmark) marks.unshift(result.bookmark);
+        d.bookmarks = marks.sort((a,b) => b.createdAt - a.createdAt);
+        const index = action === 'add' ? locateMessage(d.messages, result.bookmark)
+          : d.messages.findIndex(m => m.bookmark?.id === id);
+        if (index >= 0) {
+          const msg = d.messages[index];
+          msg.bookmark = result.bookmark || null;
+          const control = $('pvMessages').querySelector('[data-msg-index="' + index + '"] .msg-mark');
+          if (control) {
+            control.title = t(msg.bookmark ? 'markEdit' : 'markAdd');
+            control.setAttribute('aria-label', control.title);
+            control.setAttribute('aria-pressed', Boolean(msg.bookmark));
+          }
+        }
+        renderReader();
+      }
+      if (showingBookmarks()) await loadBookmarkList();
+      showToast(action === 'delete' ? 'markRemoved' : 'markSaved');
+    }
+
+    async function addBookmark(msg) {
+      if (!canBookmark(msg) || msg.bookmark || savingMarks.has(msg) || !state.previewData.messages.includes(msg)) return;
+      savingMarks.add(msg);
+      try {
+        await mutateMark('add', { conversationId: state.previewData.id, locator: msg.locator, label: '', note: '' });
+      } catch (err) { showToast(() => err.message); }
+      finally { savingMarks.delete(msg); }
+    }
+
+    async function saveEditedMark(remove) {
+      if (!editingMark || $('markSave').disabled) return;
+      const { conversationId, id } = editingMark;
+      const label = $('markLabel').value.trim(), note = $('markNote').value.trim();
+      if (!remove && (Array.from(label).length > 80 || Array.from(note).length > 1000)) {
+        $('markError').textContent = t('markLimit');
+        return;
+      }
+      $('markSave').disabled = $('markRemove').disabled = $('markCancel').disabled = true;
+      try {
+        await mutateMark(remove ? 'delete' : 'update', { conversationId, id, ...(!remove && {label, note}) });
+        $('markDialog').close();
+      } catch (err) { $('markError').textContent = err.message; }
+      finally { $('markSave').disabled = $('markRemove').disabled = $('markCancel').disabled = false; }
+    }
+
+    $('showMarks').addEventListener('click', () => setSavedView('marks'));
+    $('showStars').addEventListener('click', () => {
+      setSavedView('stars');
+      if (!state.listReady && !listLoading) return loadList();
+    });
+    $('bookmarkSearch').addEventListener('input', renderBookmarkList);
+    $('bookmarkPane').addEventListener('click', event => handleMarkAction(event, state.bookmarks));
+    $('markForm').addEventListener('submit', event => { event.preventDefault(); return saveEditedMark(false); });
+    $('markRemove').addEventListener('click', () => saveEditedMark(true));
+    $('markCancel').addEventListener('click', () => $('markDialog').close());
+    $('markDialog').addEventListener('cancel', event => { if ($('markSave').disabled) event.preventDefault(); });
+    $('markDialog').addEventListener('close', () => { editingMark = null; });
+
+    function resetReader() {
+      state.reader = '';
+      state.readRole = 'all';
+      state.readerHistory = [];
+      $('readerDrawer').hidden = $('readerTools').hidden = true;
+      $('readerEntries').innerHTML = '';
+    }
+
+    function readerText(msg, limit = 48) {
+      const line = msg.content?.trim().split(/\r?\n/, 1)[0] || t('readerFile');
+      const chars = Array.from(line.slice(0, limit * 2 + 2));
+      return chars.slice(0, limit).join('') + (chars.length > limit ? '…' : '');
+    }
+
+    function toggleReader(view) {
+      state.reader = state.reader === view ? '' : view;
+      renderReader();
+      if (state.reader) $('readerEntries').querySelector('button')?.focus?.({ preventScroll: true });
+    }
+
+    function renderReader() {
+      const d = state.previewData;
+      const messages = d?.messages || [];
+      $('readerTools').hidden = !messages.length;
+      const fallback = d?.source === 'fts';
+      const canShowMarks = d && !d.isSubagent && d.trashedAt == null && state.tab !== 'trash';
+      if (!messages.length || (state.reader === 'marks' && !canShowMarks) ||
+          (state.reader === 'outline' && fallback)) state.reader = '';
+      $('outlineBtn').disabled = fallback;
+      $('outlineBtn').title = fallback ? t('readerMissing') : t('readerOutline');
+      $('readerMarks').hidden = !canShowMarks;
+      $('outlineBtn').setAttribute('aria-expanded', state.reader === 'outline');
+      $('readerMarks').setAttribute('aria-expanded', state.reader === 'marks');
+      $('readRole').value = state.readRole;
+      $('readerBack').hidden = !state.readerHistory.length;
+      $('readerDrawer').hidden = !state.reader;
+      if (!state.reader) return;
+      const outline = state.reader === 'outline';
+      let count = 0, html = '';
+      if (outline) {
+        for (const [i, msg] of messages.entries()) {
+          if (msg.role !== 'user') continue;
+          html += `<button class="reader-entry" type="button" data-jump="${i}" title="${escapeHtml(readerText(msg, 160))}">
+            <small>${number(++count)}　${escapeHtml(formatTimestamp(msg.timestamp))}</small><span>${escapeHtml(readerText(msg))}</span></button>`;
+        }
+      } else {
+        const byId = new Map(messages.filter(m => m.bookmark).map(m => [m.bookmark.id, m]));
+        for (const b of d.bookmarks || []) {
+          html += markRow(b, byId.get(b.id), true);
+          count++;
+        }
+      }
+      $('readerHeading').textContent = t(outline ? 'readerOutline' : 'readerMarks') + ' · ' + number(count);
+      $('readerEntries').innerHTML = html || `<div class="modal-desc">${escapeHtml(t(outline ? 'readerEmpty' : 'markEmpty'))}</div>`;
+      syncOutline();
+    }
+
+    function syncOutline() {
+      if (state.reader !== 'outline') return;
+      const pane = $('pvMessages');
+      const edge = pane.getBoundingClientRect().top + 15;
+      const entries = $('readerEntries');
+      // Binary search the displayed blocks, including assistant replies following a question.
+      let lo = 0, hi = pane.children.length;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (pane.children[mid].getBoundingClientRect().top <= edge) lo = mid + 1;
+        else hi = mid;
+      }
+      const current = Number(pane.children[Math.max(0, lo - 1)]?.dataset.msgIndex);
+      const links = entries.children;
+      lo = 0; hi = links.length;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (Number(links[mid].dataset.jump) <= current) lo = mid + 1;
+        else hi = mid;
+      }
+      const active = links[lo - 1];
+      const prior = entries.querySelector('[aria-current="true"]');
+      if (active === prior) return;
+      prior?.removeAttribute('aria-current');
+      active?.setAttribute('aria-current', 'true');
+      if (active && !entries.contains(document.activeElement)) scrollWithin(entries, active);
+    }
+
+    function jumpToMessage(index, highlight = false) {
+      if (!state.previewData?.messages?.[index]) return showToast('hitLost');
+      const pane = $('pvMessages');
+      state.readerHistory.push({ top: pane.scrollTop, role: state.readRole });
+      if (state.readerHistory.length > 32) state.readerHistory.shift();
+      if (state.readRole !== 'all' && state.previewData.messages[index].role !== state.readRole) {
+        state.readRole = 'all';
+        renderPreview(false);
+      }
+      if ($('readerBody').clientWidth < 560 && state.reader) toggleReader(state.reader);
+      $('readerBack').hidden = false;
+      const block = pane.querySelector('[data-msg-index="' + index + '"]');
+      if (!block) return showToast('hitLost');
+      pane.querySelector('.is-target')?.classList.remove('is-target');
+      block.classList.add('is-target');
+      block.classList.remove('is-folded', 'is-collapsed');
+      const expand = block.querySelector('.msg-expand-btn');
+      if (expand) expand.textContent = t('foldMessage');
+      syncCollapseAllBtn();
+      const mark = highlight && block.querySelector('mark');
+      if (mark) {
+        const marks = Array.from(pane.querySelectorAll('mark'));
+        resetPreviewMatches();
+        state.previewMatchIndex = marks.indexOf(mark) - 1;
+        stepPreviewMatch(1, false);
+      }
+      const target = mark || block;
+      pane.scrollTop += target.getBoundingClientRect().top - pane.getBoundingClientRect().top - 10;
+      syncOutline();
+    }
+
+    function closeReader() {
+      const trigger = state.reader === 'outline' ? 'outlineBtn' : 'readerMarks';
+      state.reader = '';
+      renderReader();
+      $(trigger).focus();
+    }
+    $('readerBack').addEventListener('click', () => {
+      const last = state.readerHistory.pop();
+      if (!last) return;
+      if (state.readRole !== last.role) { state.readRole = last.role; renderPreview(false); }
+      $('pvMessages').scrollTop = last.top;
+      $('readerBack').hidden = !state.readerHistory.length;
+      syncOutline();
+    });
+    $('readRole').addEventListener('change', event => {
+      state.readRole = event.target.value;
+      renderPreview();
+    });
+    $('outlineBtn').addEventListener('click', () => toggleReader('outline'));
+    $('readerMarks').addEventListener('click', () => toggleReader('marks'));
+    $('closeReader').addEventListener('click', closeReader);
+    $('readerEntries').addEventListener('click', event => {
+      const btn = event.target.closest('[data-jump]');
+      if (btn) return jumpToMessage(Number(btn.dataset.jump));
+      return handleMarkAction(event, state.previewData?.bookmarks);
+    });
+    $('readerEntries').addEventListener('keydown', event => {
+      if (event.isComposing || !['ArrowDown', 'ArrowUp'].includes(event.key)) return;
+      const buttons = [...$('readerEntries').querySelectorAll('button')];
+      const index = buttons.indexOf(event.target);
+      if (index < 0) return;
+      event.preventDefault();
+      buttons[(index + (event.key === 'ArrowUp' ? -1 : 1) + buttons.length) % buttons.length].focus();
+    });
+
     function resetPreviewMatches() {
       const box = $('pvMessages');
       box.querySelectorAll('mark')[state.previewMatchIndex]?.classList.remove('is-current-match');
@@ -5928,7 +6782,7 @@
       $('pvMatchCount').textContent = '';
     }
 
-    function stepPreviewMatch(direction) {
+    function stepPreviewMatch(direction, scroll = true) {
       if (state.surface !== 'library' || !state.previewData) return false;
       const marks = state.query ? $('pvMessages').querySelectorAll('mark') : [];
       if (!marks.length) {
@@ -5950,7 +6804,7 @@
       mark.classList.add('is-current-match');
       $('pvMatchNav').hidden = false;
       $('pvMatchCount').textContent = t('matchCount', index + 1, marks.length);
-      if ($('pvMessages').getClientRects?.().length !== 0) {
+      if (scroll && $('pvMessages').getClientRects?.().length !== 0) {
         scrollWithin($('pvMessages'), mark, true);
       }
       return true;
@@ -5973,12 +6827,13 @@
       return '<details class="msg-activity"><summary>' + safe(messageActivitySummary(activity)) + '</summary>' + rows.join('') + '</details>';
     }
 
-    function renderPreview() {
+    function renderPreview(autoJump = true) {
       const d = state.previewData;
       if (!d) return;
       closeMsgContextMenu();
       updatePreviewHeaderState();
       resetPreviewMatches();
+      renderReader();
 
       const box = $('pvMessages');
       if (!d.messages || !d.messages.length) {
@@ -5989,19 +6844,22 @@
 
       box.innerHTML = '';
       for (const [index, m] of d.messages.entries()) {
+        if (state.readRole !== 'all' && state.readRole !== m.role) continue;
         const blk = document.createElement('div');
         blk.className = `msg-block ${m.role}`;
         blk.dataset.msgIndex = String(index);
         blk.dataset.msgRole = m.role;
         const roleLabel = getMessageRoleLabel(m.role);
         const tsLabel = formatTimestamp(m.timestamp);
-        const bodyHtml = state.rawMode
-          ? highlightText(escapeHtml(m.content), state.query)
-          : renderMarkdown(m.content, state.query);
+        const query = !showingBookmarks() && (state.searchScope === 'all' || state.searchScope === m.role) ? state.query : '';
+        const bodyHtml = m.emptyPrompt ? escapeHtml(t('readerFile')) : state.rawMode
+          ? highlightText(escapeHtml(m.content), query, d.matchFts)
+          : renderMarkdown(m.content, query, d.matchFts);
 
         blk.innerHTML = `
           <div class="msg-head">
             <span class="msg-role">${escapeHtml(roleLabel)}</span>
+            ${messageMarkButton(m)}
             <span class="msg-ts">${escapeHtml(tsLabel)}</span>
           </div>
           ${m.role === 'assistant' ? renderMessageActivity(m.activity) : ''}
@@ -6013,6 +6871,11 @@
         `;
         box.appendChild(blk);
 
+        if (canBookmark(m)) blk.querySelector('.msg-mark').addEventListener('click', event => {
+          event.stopPropagation();
+          if (m.bookmark) editBookmark(m.bookmark);
+          else return addBookmark(m);
+        });
         const bodyEl = blk.querySelector('.msg-body');
         const expandBtn = blk.querySelector('.msg-expand-btn');
         if (bodyEl.scrollHeight > MSG_COLLAPSE_THRESHOLD) {
@@ -6035,9 +6898,11 @@
           }
         });
       }
+      if (!box.children.length) box.innerHTML = '<div class="empty-state">' + escapeHtml(t('readerEmpty')) + '</div>';
       box.scrollTop = 0;
       syncCollapseAllBtn();
-      stepPreviewMatch(1);
+      if (autoJump) stepPreviewMatch(1);
+      syncOutline();
     }
 
     $('pvMessages')?.addEventListener('click', async event => {
@@ -6153,7 +7018,21 @@
       const modeTag = t(status?.installMode === 'git' ? 'updateModeGit' : 'updateModeArchive');
       const available = Boolean(status?.updateAvailable && mode !== 'off');
 
-      $('updateDot').hidden = !available;
+      const subscribed = state.preferences.subscribePrerelease === true;
+      const preview = subscribed && mode !== 'off' && status?.subscribePrerelease === true;
+      const candidate = Boolean(preview && !status.prereleaseError && status.prereleaseAvailable && status.prereleaseVersion);
+      $('subscribePrerelease').checked = subscribed;
+      $('subscribePrerelease').disabled = mode === 'off' || state.settingsBusy || state.updateBusy;
+      $('rcRow').hidden = !preview;
+      $('rcStatus').textContent = !preview ? '' : status.prereleaseError ? t('rcError')
+        : candidate ? t('rcAvailable') + ' v' + status.prereleaseVersion
+        : status.checkedAtMs ? t('rcNone') : t('updateNotChecked');
+      $('rcNotes').hidden = !candidate || !status.prereleaseUrl;
+      $('rcNotes').href = candidate ? status.prereleaseUrl || '' : '';
+      $('applyPrerelease').hidden = !candidate || status.installMode === 'git';
+      $('applyPrerelease').disabled = state.settingsBusy || state.updateBusy;
+      if (candidate) $('applyPrerelease').textContent = t('upgradeToVersion', status.prereleaseVersion);
+      $('updateDot').hidden = !available && !candidate;
       $('updateCurrentVersion').textContent = curVer ? `v${curVer}` : 'v—';
       const curSub = $('updateCurrentSub');
       if (status) {
@@ -6162,7 +7041,8 @@
           ? t('updateOffSub', modeTag)
           : status.updateAvailable
             ? t('updateAvailableSub', latVer, modeTag)
-            : t('updateLatestSub', modeTag);
+            : status.lastError || (status.prereleaseError ? t('rcError') : candidate ? t('rcAvailable') :
+              !status.checkedAtMs ? t('updateNotChecked') : t('updateLatestSub', modeTag));
       } else {
         curSub.classList.remove('is-available');
         curSub.textContent = '';
@@ -6189,7 +7069,7 @@
         : status?.updateAvailable
           ? t('recheckUpdate')
           : t('checkUpdate');
-      applyBtn.hidden = !status?.updateAvailable;
+      applyBtn.hidden = !available;
       applyBtn.disabled = state.settingsBusy || state.updateBusy;
       if (latVer) applyBtn.textContent = state.updateBusy ? t('applyingUpdate') : t('upgradeToVersion', latVer);
       if (status?.lastError && !$('updateStatusFeedback').textContent) {
@@ -6494,14 +7374,56 @@
       renderSettings();
     }
 
+    let updateRequestId = 0;
+    let pendingRelease;
+    $('subscribePrerelease').addEventListener('change', async () => {
+      if ($('subscribePrerelease').disabled) return;
+      const subscribePrerelease = $('subscribePrerelease').checked;
+      state.settingsBusy = true;
+      ++updateRequestId;
+      renderSettings();
+      try {
+        const saved = await apiPost('/api/preferences', { subscribePrerelease });
+        state.updateStatus = null;
+        updatePreferences(saved);
+        $('updateStatusFeedback').textContent = t('settingsSaved');
+        await refreshUpdateStatus({ check: saved.pluginUpdateMode !== 'off' });
+      } catch (err) {
+        $('updateStatusFeedback').textContent = err.message || t('saveFailed');
+      } finally {
+        state.settingsBusy = false;
+        renderSettings();
+      }
+    });
+    $('applyPrerelease').addEventListener('click', () => {
+      if ($('applyPrerelease').hidden || $('applyPrerelease').disabled) return;
+      const s = state.updateStatus;
+      pendingRelease = s.prereleaseVersion;
+      $('rcVersions').textContent = 'v' + s.currentVersion + ' → v' + pendingRelease;
+      $('rcDialogNotes').hidden = !s.prereleaseUrl;
+      $('rcDialogNotes').href = s.prereleaseUrl || '';
+      $('rcDialog').showModal();
+    });
+    $('rcCancel').addEventListener('click', () => $('rcDialog').close());
+    $('rcDialog').addEventListener('close', () => { pendingRelease = null; });
+    $('rcConfirm').addEventListener('click', () => {
+      const version = pendingRelease;
+      $('rcDialog').close();
+      if (!version || version !== state.updateStatus?.prereleaseVersion || $('applyPrerelease').hidden) return;
+      return applyPanelUpdate({ channel: 'prerelease', version, confirmed: true });
+    });
+
     async function refreshUpdateStatus({ check = false, force = false } = {}) {
+      const request = ++updateRequestId;
       try {
         const endpoint = force ? '/api/check-update' : '/api/update-status';
         const status = await apiPost(endpoint, force ? {} : { check });
+        if (request !== updateRequestId) return null;
         state.updateStatus = status;
         renderUpdateSection();
         return status;
       } catch (err) {
+        if (request !== updateRequestId) return null;
         if (force) $('updateStatusFeedback').textContent = err.message || t('updateCheckErrorMsg');
         renderUpdateSection();
         return null;
@@ -6559,18 +7481,25 @@
     $('updateModeSelect').addEventListener('change', async () => {
       const mode = $('updateModeSelect').value;
       const previous = state.preferences.pluginUpdateMode ?? 'manual';
-      if (mode === previous) return;
+      if (mode === previous || state.settingsBusy || state.updateBusy) return;
+      ++updateRequestId;
+      state.settingsBusy = true;
+      renderSettings();
       $('updateStatusFeedback').textContent = t('saving');
       try {
         const saved = await apiPost('/api/preferences', { pluginUpdateMode: mode });
+        state.updateStatus = { currentVersion: state.updateStatus?.currentVersion, installMode: state.updateStatus?.installMode };
         updatePreferences(saved);
         $('updateStatusFeedback').textContent = t('settingsSaved');
-        if (mode !== 'off' && !state.updateStatus?.checkedAtMs) {
-          void refreshUpdateStatus({ check: true });
+        if (mode !== 'off') {
+          await refreshUpdateStatus({ check: true });
         }
       } catch (err) {
         $('updateModeSelect').value = previous;
         $('updateStatusFeedback').textContent = err?.message || t('saveFailed');
+      } finally {
+        state.settingsBusy = false;
+        renderSettings();
       }
     });
 
@@ -6581,10 +7510,12 @@
       renderSettings();
       try {
         const status = await refreshUpdateStatus({ force: true });
-        if (status && !status.lastError) {
-          $('updateStatusFeedback').textContent = status.updateAvailable
+        if (status) {
+          $('updateStatusFeedback').textContent = status.lastError || (status.prereleaseError ? t('rcError') : status.prereleaseAvailable
+            ? t('rcAvailable') + ' v' + status.prereleaseVersion
+            : status.updateAvailable
             ? t('updateAvailableSub', status.latestVersion, t(status.installMode === 'git' ? 'updateModeGit' : 'updateModeArchive'))
-            : t('updateUpToDateMsg', status.currentVersion);
+            : t('updateUpToDateMsg', status.currentVersion));
         }
       } finally {
         state.updateBusy = false;
@@ -6592,13 +7523,15 @@
       }
     });
 
-    $('applyUpdateBtn').addEventListener('click', async () => {
+    $('applyUpdateBtn').addEventListener('click', () => applyPanelUpdate({}));
+
+    async function applyPanelUpdate(payload) {
       if (state.updateBusy || state.settingsBusy) return;
       state.updateBusy = true;
       $('updateStatusFeedback').textContent = t('updateApplyingMsg');
       renderSettings();
       try {
-        const res = await apiPost('/api/apply-update');
+        const res = await apiPost('/api/apply-update', payload);
         $('updateStatusFeedback').textContent = res.message || (res.ok ? t('updateRestartingMsg') : t('updateCheckErrorMsg'));
         await refreshUpdateStatus({ check: false });
       } catch (err) {
@@ -6607,7 +7540,7 @@
         state.updateBusy = false;
         renderSettings();
       }
-    });
+    }
 
     async function runSettingsAction(status, action) {
       if (state.settingsBusy) return;
@@ -6843,6 +7776,7 @@
         syncAllGliders();
         return settings ? Promise.all([loadSettings(), refreshSettingsModels()]) : loadTagsSurface();
       } else {
+        if (showingBookmarks()) void loadBookmarkList();
         if (state.listReady) renderList();
         if (state.previewTab === 'stats' && state.previewData) loadDetailStats();
         if (state.previewMatchIndex < 0) stepPreviewMatch(1);
@@ -7218,6 +8152,7 @@
       clearTimeout(searchTimer);
       state.query = '';
       state.groupKey = '';
+      if (showingBookmarks()) setSavedView('stars');
       state.timePreset = '';
       $('searchInput').value = '';
       $('groupSelect').value = '';
@@ -7362,6 +8297,7 @@
       clearTimeout(searchTimer);
       state.tab = tab;
       clearPreview();
+      setSavedView('stars');
       resetFilters();
       document.querySelectorAll('.tab-btn').forEach((b) => {
         b.classList.toggle('active', b.dataset.tab === tab);
@@ -7416,14 +8352,42 @@
       return loadList();
     });
 
-    for (const [id, key] of [['groupSelect', 'groupKey'], ['searchModeSelect', 'searchMode'],
+    function editDates() {
+      $('timePresetSelect').value = state.timePreset;
+      $('dateFrom').value = state.dateFrom;
+      $('dateTo').value = state.dateTo;
+      $('dateError').textContent = '';
+      $('dateDialog').showModal();
+    }
+    function applyDates(clear = false) {
+      const from = clear ? '' : $('dateFrom').value;
+      const to = clear ? '' : $('dateTo').value;
+      if (from && to && from > to) {
+        $('dateError').textContent = t('dateInvalid');
+        return;
+      }
+      clearTimeout(searchTimer);
+      state.dateFrom = from;
+      state.dateTo = to;
+      state.timePreset = from || to ? 'custom' : '';
+      $('dateDialog').close();
+      resetFilters();
+      return loadList();
+    }
+    $('dateForm').addEventListener('submit', event => { event.preventDefault(); return applyDates(); });
+    $('editRange').addEventListener('click', editDates);
+    $('dateCancel').addEventListener('click', () => $('dateDialog').close());
+    $('dateClear').addEventListener('click', () => applyDates(true));
+
+    for (const [id, key] of [['groupSelect', 'groupKey'], ['searchModeSelect', 'searchMode'], ['searchScopeSelect', 'searchScope'],
       ['tagSelect', 'tag'], ['timePresetSelect', 'timePreset'], ['sortSelect', 'sort'], ['staleDaysSelect', 'staleDays']]) {
       $(id).addEventListener('change', e => {
         clearTimeout(searchTimer);
+        if (key === 'timePreset' && e.target.value === 'custom') return editDates();
         state[key] = key === 'staleDays' ? Number(e.target.value) || 7 : e.target.value;
         resetFilters();
         const req = loadList();
-        if (key === 'searchMode' && state.previewData) renderPreview();
+        if (['searchMode', 'searchScope'].includes(key) && state.previewData) renderPreview();
         return req;
       });
     }
@@ -7546,13 +8510,15 @@
       if (event.defaultPrevented || event.isComposing || event.ctrlKey || event.altKey || event.metaKey || hasOpenDialog() ||
           state.surface !== 'library') return;
       const { key, target } = event;
-      const search = $('searchInput');
+      const search = $(showingBookmarks() ? 'bookmarkSearch' : 'searchInput');
       if (key === 'Escape') {
         if ($('msgContextMenu').hidden === false) closeMsgContextMenu(true);
         else if ($('pvTitleInput').style.display === 'block') exitTitleEdit();
+        else if (state.reader && state.previewTab === 'content') closeReader();
         else if (state.batchMode && (!isEditableTarget(target) || target === search)) exitBatchMode();
         else if (target === search) {
-          if (search.value) clearLibrarySearch();
+          if (showingBookmarks() && search.value) { search.value = ''; renderBookmarkList(); }
+          else if (search.value) clearLibrarySearch();
           else search.blur?.();
         } else return;
         event.preventDefault();
@@ -7570,6 +8536,7 @@
         search.focus();
         search.select?.();
       } else if (['j', 'k', 'ArrowDown', 'ArrowUp'].includes(key)) {
+        if (showingBookmarks()) return;
         const arrow = key.startsWith('Arrow');
         if (arrow && target?.closest?.('#pvContentView, #pvStatsView, button:not(.card-title-button), summary')) return;
         const move = moveLibrarySelection(key === 'j' || key === 'ArrowDown' ? 1 : -1);
@@ -7732,13 +8699,13 @@
     }
 
     function canForkAtMessage({ message }) {
-      return Number.isSafeInteger(message?.stepIndex) && message.stepIndex >= 0;
+      return !message?.emptyPrompt && Number.isSafeInteger(message?.stepIndex) && message.stepIndex >= 0;
     }
 
     function openForkFromMessage(ctx) {
       if (!mayForkFromMessage(ctx) || !canForkAtMessage(ctx)) return;
       const upToStepIndex = ctx.message.stepIndex;
-      const turn = ctx.messages.slice(0, ctx.index + 1).filter(message => message.role === 'user').length;
+      const turn = ctx.messages.slice(0, ctx.index + 1).filter(message => message.role === 'user' && !message.emptyPrompt).length;
       const compact = ctx.conversation.source === 'transcript' || ctx.conversation.forkCompactSteps?.includes(upToStepIndex);
       const { role, content, timestamp = '' } = ctx.message;
       const boundary = typeof content === 'string' && content.length <= 1024 * 1024 &&
@@ -7769,6 +8736,14 @@
         disabled: ctx => !ctx.turnMessages.items.some(item => item.content),
         action: ctx => copyMessageText(formatTurnPlainText(ctx.turnMessages.items), 'copiedTurnText'),
       },
+      { type: 'separator', visible: ctx => canBookmark(ctx.message) },
+      { icon: '🔖', label: 'markAdd', visible: ctx => canBookmark(ctx.message) && !ctx.message.bookmark,
+        action: ctx => addBookmark(ctx.message) },
+      { icon: '✎', label: 'markEdit', visible: ctx => canBookmark(ctx.message) && ctx.message.bookmark,
+        action: ctx => editBookmark(ctx.message.bookmark) },
+      { icon: '×', label: 'markDelete', visible: ctx => canBookmark(ctx.message) && ctx.message.bookmark,
+        action: ctx => mutateMark('delete', { conversationId: ctx.conversation.id, id: ctx.message.bookmark.id })
+          .catch(err => showToast(() => err.message)) },
       { type: 'separator', visible: ctx => mayTransfer(ctx.conversation) },
       {
         icon: '🌿',
@@ -7846,7 +8821,7 @@
       const rect = block.getBoundingClientRect?.();
       showMsgContextMenu(menu, context, event.clientX ?? rect?.left ?? 0, event.clientY ?? rect?.top ?? 0);
     });
-    $('pvMessages')?.addEventListener('scroll', () => closeMsgContextMenu());
+    $('pvMessages')?.addEventListener('scroll', () => { closeMsgContextMenu(); syncOutline(); });
     $('msgContextMenu')?.addEventListener('keydown', event => {
       const menu = $('msgContextMenu');
       if (event.key === 'Escape' || event.key === 'Tab') {
@@ -7877,6 +8852,7 @@
     window.addEventListener('blur', () => closeMsgContextMenu());
 
     function clearPreview() {
+      resetReader();
       closeMsgContextMenu();
       resetDetailStats();
       ++previewRequestId;
