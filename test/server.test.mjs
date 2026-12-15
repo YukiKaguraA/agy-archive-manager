@@ -2368,6 +2368,10 @@ test('expanded matches check session eligibility, preserve same-step edits and a
   assert.deepEqual(result.hits[0].locator, view.messages[1].locator);
   assert.notDeepEqual(view.messages[0].locator, view.messages[1].locator);
   assert.equal((await call('search-hits', { ...body, searchScope: 'assistant' })).hits.length, 2);
+  const target = await call('search-hits', { ...body, matchSource:'assistant', matchSnippet:'Pre-release done' });
+  assert.deepEqual(target.primary, view.messages.at(-1).locator);
+  assert.equal((await call('search-hits', { ...body, matchSource:'assistant', matchSnippet:'Pre-release' })).primary,null);
+  assert.equal((await call('search-hits', { ...body, matchSource:'user', matchSnippet:'Pre-release done' })).primary,null);
   assert.equal((await call('search-hits', { ...body, searchScope: 'metadata' })).hits.length, 0);
   addConversation('child-preview', { parentConversationId: conversationId });
   await assert.rejects(call('search-hits', { ...body, conversationId:'child-preview' }));
@@ -2375,7 +2379,9 @@ test('expanded matches check session eligibility, preserve same-step edits and a
   await call('trash', { conversationIds:[conversationId] });
   await assert.rejects(call('search-hits', body));
   assert.equal((await call('search-hits', { ...body, tab:'trash' })).hits.length, 3);
-  assert.ok(!(await call('preview', { conversationId })).messages[0].locator);
+  const trashView = await call('preview', { conversationId });
+  assert.deepEqual(trashView.messages[1].locator, result.hits[0].locator);
+  assert.deepEqual(trashView.bookmarks, []);
 });
 
 test('bookmarks live with their original conversation through edits, archive, Trash, recovery and purge', async () => {

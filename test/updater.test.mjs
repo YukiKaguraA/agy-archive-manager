@@ -353,3 +353,28 @@ test('RC install is explicit, version-locked, archive-only, and never automatic'
   assert.equal((await updater.applyUpdate(confirmPreview(version))).ok, true);
   assert.equal(updater.readInstalledVersion(), version);
 });
+
+test('RC downloads cannot use a branch or unrelated repository and changing policy cancels a staged install', async () => {
+  const version = '2.6.0-rc2';
+  const box = makeArchiveUpdater({ version });
+  let enabled = true;
+  const urls = [];
+  const updater = createPluginUpdater({
+    ...box, getSubscribePrerelease: () => enabled,
+    fetchImpl: async url => {
+      if (url.endsWith('/latest')) return Response.json({ tag_name:'v2.3.4' });
+      if (url.includes('api.github.com')) return Response.json([{ ...previewRelease(version),
+        assets:[{ name:'archive-manager.tar.gz', browser_download_url:'https://github.com/other/repo/releases/download/v2.6.0-rc2/archive-manager.tar.gz' }],
+        tarball_url:'https://github.com/YukiKaguraA/agy-archive-manager/archive/refs/heads/main.tar.gz',
+      }]);
+      urls.push(url);
+      enabled = false;
+      return new Response(box.tarBuf);
+    },
+  });
+  await updater.checkForUpdate();
+  const result = await updater.applyUpdate(confirmPreview(version));
+  assert.equal(result.ok, false);
+  assert.deepEqual(urls,['https://github.com/YukiKaguraA/agy-archive-manager/archive/refs/tags/v2.6.0-rc2.tar.gz']);
+  assert.equal(updater.readInstalledVersion(),'2.3.4');
+});

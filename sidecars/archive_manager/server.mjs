@@ -1353,10 +1353,12 @@ registerApi('/api/preview', async (data) => {
   const preview = await loadConversationPreview(id);
   const { store, warnings } = readMetaForDisplay();
   const entry = store.conversations[id];
-  const eligible = preview.verifiedTarget && !warnings.length && !preview.isSubagent && !entry?.trash;
+  const navigable = preview.verifiedTarget && !warnings.length && !preview.isSubagent &&
+    (!entry?.trash || (!entry.trash.phase && preview.archived));
+  const eligible = navigable && !entry?.trash;
   delete preview.verifiedTarget;
   preview.bookmarks = eligible ? displayBookmarks(preview, entry) : [];
-  if (eligible && hasTranscript(preview)) {
+  if (navigable && hasTranscript(preview)) {
     const index = indexMessages(preview.messages);
     const matches = new Map();
     for (const record of preview.bookmarks) {
@@ -1396,7 +1398,7 @@ registerApi('/api/search-hits', async data => {
       (data.tab === 'starred' && !item.starred)) throw new Error(t('detailNotAvailable'));
   const preview = loadTranscript(id, [], false);
   if (!hasTranscript(preview)) return { hits: [], hasMore: false };
-  return matchingMessages(preview.messages, indexMessages(preview.messages), query, data.searchMode, scope);
+  return matchingMessages(preview.messages, indexMessages(preview.messages), query, data.searchMode, scope, data);
 });
 
 function displayBookmarks(item, entry) {

@@ -286,11 +286,21 @@ export function createPluginUpdater({
     if (release?.draft || !isValidSemver(tag) || Boolean(parseSemverParts(tag).pre.length) !== preview ||
         (preview ? release.prerelease !== true : Boolean(release.prerelease))) return null;
     const latestVersion = tag.replace(/^v/i, '');
-    const downloadUrls = selectReleaseDownloadUrls(release);
+    // A preview may never resolve to a moving branch or a different release.
+    const repo = 'https://github.com/' + OFFICIAL_GITHUB_REPO;
+    const api = 'https://api.github.com/repos/' + OFFICIAL_GITHUB_REPO;
+    const downloadUrls = selectReleaseDownloadUrls(release).filter(raw => {
+      if (!preview) return true;
+      const url = new URL(raw);
+      const target = url.origin + url.pathname;
+      return target.startsWith(repo + '/releases/download/' + tag + '/') ||
+        target === api + '/tarball/' + tag || target === api + '/zipball/' + tag ||
+        target === repo + '/archive/refs/tags/' + tag + '.tar.gz';
+    });
     if (!downloadUrls.length) {
       downloadUrls.push('https://github.com/' + OFFICIAL_GITHUB_REPO + '/archive/refs/tags/' + tag + '.tar.gz');
     }
-    const releaseUrl = isTrustedHttpsUrl(release.html_url) ? release.html_url : RELEASES_PAGE_URL + '/tag/' + tag;
+    const releaseUrl = RELEASES_PAGE_URL + '/tag/' + tag;
     return { latestVersion, releaseUrl, downloadUrls };
   }
 
@@ -678,6 +688,8 @@ export function createPluginUpdater({
           signal: AbortSignal.timeout(25000),
         });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        if (res.url && !isTrustedHttpsUrl(res.url)) throw new Error(t('updatePackageInvalid'));
+        assertCurrent();
         const buf = Buffer.from(await res.arrayBuffer());
         if (buf.length < MIN_ARCHIVE_BYTES || buf.length > MAX_ARCHIVE_BYTES) {
           throw new Error(t('updatePackageInvalid'));

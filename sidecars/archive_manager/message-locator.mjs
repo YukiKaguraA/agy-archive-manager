@@ -52,21 +52,40 @@ function excerpt(content, offset, length) {
     (end < content.length ? '…' : '');
 }
 
-export function matchingMessages(messages, index, query, mode, scope) {
+function normalized(text) {
+  return text.replace(/\s+/gu, ' ').trim().toLowerCase();
+}
+
+export function matchingMessages(messages, index, query, mode, scope, hint = {}) {
   const words = mode === 'keywords' ? [...new Set(query.split(/\s+/u))] : [query];
   const hits = [];
   if (!query || scope === 'metadata') return { hits, hasMore: false };
+  // The index can choose a different column or chunk from the first chronological
+  // occurrence. Only jump if a single message contains the entire displayed excerpt.
+  const snippet = typeof hint.matchSnippet === 'string'
+    ? normalized(hint.matchSnippet).replace(/^…|…$/gu, '').trim() : '';
+  let primary = null, matches = 0, hasMore = false;
   // The library already applied AND across the whole conversation. A single
   // message may contribute just one of those terms, including across chunks.
   for (const [i, message] of messages.entries()) {
     const { role, content, timestamp } = message;
     const locator = index.locators[i];
-    if (!locator || (scope !== 'all' && scope !== role)) continue;
+    if (scope !== 'all' && scope !== role) continue;
     const lower = content.toLowerCase();
     const word = words.find(term => lower.includes(term));
     if (!word) continue;
-    if (hits.length === 3) return { hits, hasMore: true };
+    if (snippet && (!hint.matchSource || hint.matchSource === 'body' || hint.matchSource === role) &&
+        normalized(content).includes(snippet)) {
+      primary = locator;
+      matches++;
+    }
+    if (!locator) continue;
+    if (hits.length === 3) {
+      hasMore = true;
+      if (!snippet || matches > 1) break;
+      continue;
+    }
     hits.push({ role, timestamp, snippet: excerpt(content, lower.indexOf(word), word.length), locator });
   }
-  return { hits, hasMore: false };
+  return { hits, hasMore, primary: matches === 1 ? primary : null };
 }
