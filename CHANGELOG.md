@@ -6,6 +6,19 @@ All notable changes to **Session Manager (`archive-manager`)** are documented he
 
 ## [Unreleased]
 
+## [2.6.0-rc2] - 2026-12-15（预发布 / Pre-release）
+
+### 新增 / Added
+
+- 设置中可单独订阅预发布版，默认关闭。正式版与 RC 分开检查和展示，即使开启自动更新，安装 RC 也需确认目标版本。RC1 首次升级至 RC2 需手动安装。
+- 会话库可按标题与备注、我的发言或助手回复检索，并按本地日期范围筛选。正文结果默认显示一条摘要，可按需展开至三条，点击摘要跳到原文。
+- 预览新增提问目录、返回上次位置和按发言人阅读。只显示部分消息时，复制本轮、交接分叉和导出仍使用原始会话。
+- 可为单条消息添加本地书签、名称和备注，在「收藏」中跨会话查找。书签不保存消息正文，归档后仍可用，移入回收站后隐藏，恢复会话后重新显示。
+- Prerelease notifications are opt-in. Stable releases and RCs appear separately. Installing an RC always requires confirmation of the target version, even with automatic updates enabled. The first upgrade from RC1 to RC2 requires manual installation.
+- Search titles, notes and tags, or narrow results to your messages or assistant replies. Filter by local date range. Expand one excerpt to up to three matching messages and jump to the original text.
+- Navigate questions, return to a previous position and filter the preview by speaker. Copying a turn, forking and exporting still use the original conversation.
+- Save message bookmarks with optional names and notes, then search them across conversations in Favorites. Bookmarks store no message text. They remain available after archiving, disappear in Trash and return when the conversation is restored.
+
 ## [2.6.0-rc1] - 2026-12-10（预发布 / Pre-release）
 
 ### 新增 / Added
