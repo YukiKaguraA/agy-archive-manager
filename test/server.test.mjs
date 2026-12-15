@@ -2377,3 +2377,78 @@ test('expanded matches check session eligibility, preserve same-step edits and a
   assert.equal((await call('search-hits', { ...body, tab:'trash' })).hits.length, 3);
   assert.ok(!(await call('preview', { conversationId })).messages[0].locator);
 });
+
+test('bookmarks live with their original conversation through edits, archive, Trash, recovery and purge', async () => {
+  const conversationId = 'bookmarked';
+  const ids = { conversationIds: [conversationId] };
+  addConversation(conversationId);
+  addConversation('other');
+  writeTranscript(conversationId, 'transcript_full.jsonl', [
+    user(590,'private original'), user(590,'private corrected'), reply(602,'private answer'),
+  ]);
+  const preview = () => call('preview',{conversationId});
+  const { messages } = await preview();
+  const input = { conversationId, locator: messages[1].locator, label:'decision', note:'change' };
+  const [a,b] = await Promise.all([call('bookmarks/add', input), call('bookmarks/add', input)]);
+  assert.equal(a.bookmark.id, b.bookmark.id);
+  const id = a.bookmark.id;
+  assert.equal((await preview()).messages[1].bookmark.id, id);
+  assert.equal((await preview()).messages[0].bookmark, null);
+  assert.equal((await call('bookmarks',{})).bookmarks.length, 1);
+  await assert.rejects(call('bookmarks/update',{ conversationId:'other', id, label:'wrong' }));
+  await assert.rejects(call('bookmarks/delete',{ conversationId:'other', id }));
+  await call('bookmarks/update',{ conversationId, id, note:'edited' });
+  await call('meta/update',{ conversationId, title:'renamed', starred:false, archived:true, note:'preserved' });
+  let results = (await call('bookmarks',{})).bookmarks;
+  assert.equal(results[0].title, 'renamed');
+  assert.equal(results[0].note, 'edited');
+  assert.doesNotMatch(readFileSync(metaFile,'utf8'), /private/);
+  assert.doesNotMatch(JSON.stringify(results), /private/);
+  await call('trash', ids);
+  assert.deepEqual((await call('bookmarks',{})).bookmarks, []);
+  assert.doesNotMatch(JSON.stringify(await preview()), /decision/);
+  await assert.rejects(call('bookmarks/delete',{ conversationId,id }));
+  await assert.rejects(call('bookmarks/add',input));
+  await call('restore-trash',ids);
+  assert.equal((await preview()).messages[1].bookmark.id, id);
+  writeTranscript(conversationId, 'transcript_full.jsonl', [user(590,'different')]);
+  const stale = await preview();
+  assert.equal(stale.bookmarks.length, 1);
+  assert.equal(stale.messages[0].bookmark, null);
+  await assert.rejects(call('bookmarks/add',input));
+  await call('trash',ids);
+  failures.add('DeleteConversation:' + conversationId);
+  assert.equal((await call('purge-trash',ids)).failed.length, 1);
+  assert.match(readFileSync(metaFile,'utf8'), /decision/);
+  failures.clear();
+  assert.equal((await call('purge-trash',ids)).succeeded.length, 1);
+  assert.doesNotMatch(readFileSync(metaFile,'utf8'), /decision/);
+});
+
+test('bookmark list and writes exclude pending, hidden and unverified conversations', async () => {
+  const conversationId = 'pendingmark';
+  addConversation(conversationId);
+  writeTranscript(conversationId,'transcript_full.jsonl',[reply(1,'answer')]);
+  const { locator } = (await call('preview',{conversationId})).messages[0];
+  const { bookmark } = await call('bookmarks/add',{ conversationId,locator });
+  const previous = JSON.parse(readFileSync(metaFile));
+  for (const phase of ['moving','restoring']) {
+    previous.conversations[conversationId].trash = { phase, trashedAt:Date.now(), previousArchived:false };
+    writeFileSync(metaFile,JSON.stringify(previous));
+    assert.equal((await call('bookmarks',{})).bookmarks.length, 0);
+    await assert.rejects(call('bookmarks/update',{conversationId,id:bookmark.id, label:'no'}));
+  }
+  delete previous.conversations[conversationId].trash;
+  writeFileSync(metaFile, JSON.stringify(previous));
+  conversations.get(conversationId).metadata.parentConversationId = 'parent';
+  assert.equal((await call('bookmarks',{})).bookmarks.length, 0);
+  await assert.rejects(call('bookmarks/add',{conversationId,locator}));
+  delete conversations.get(conversationId).metadata.parentConversationId;
+  getReply = () => Response.json({ id: conversationId });
+  await assert.rejects(call('bookmarks/delete',{conversationId,id:bookmark.id}));
+  getReply = null;
+  const deleted = await call('bookmarks/delete',{conversationId,id:bookmark.id});
+  assert.equal(deleted.ok, true);
+  assert.equal((await call('bookmarks',{conversationId})).bookmarks.length, 0);
+  assert.equal(JSON.parse(readFileSync(metaFile)).conversations[conversationId],undefined);
+});

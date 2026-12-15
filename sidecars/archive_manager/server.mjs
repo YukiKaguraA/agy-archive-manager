@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { SidecarApp } from 'sidecar_sdk';
 import { createTranslator, DEFAULT_LANGUAGE, getRequestLanguage, isSupportedLanguage, runWithLocale, t, UNASSIGNED_PROJECT, withRequestLocale } from './server-locale.mjs';
+import { bookmarkList, bookmarkMutation, replaceBookmarks } from './bookmarks.mjs';
 import { indexMessages, matchingMessages, SYNTHETIC_STEP } from './message-locator.mjs';
 import { filterSearch, beginSearch } from './search.mjs';
 import { createConversationStats, isSafeConversationId, measureConversationSizeBytes } from './conversation-stats.mjs';
@@ -598,7 +599,8 @@ async function getPreviewForkChildren(parentId, toItem, store) {
 
 async function loadConversationData(id, { resolveForkOrigin = true } = {}) {
   // Older targeted replies omit the ID. unpackConversation has already rejected a different returned ID.
-  const nativeList = id === undefined ? await listAllNativeConversations() : [{ ...await getNativeConversation(id), id }];
+  const targeted = id === undefined ? null : await getNativeConversation(id);
+  const nativeList = id === undefined ? await listAllNativeConversations() : [{ ...targeted, id }];
   const dbStats = loadDbStatsMap(id);
   const projectMap = loadProjectMap();
   const { store, warnings } = readMetaForDisplay();
@@ -652,7 +654,7 @@ async function loadConversationData(id, { resolveForkOrigin = true } = {}) {
       }
     }
   }
-  return { items, warnings, savedTags: getSavedTags(store) };
+  return { items, warnings, savedTags: getSavedTags(store), verifiedTarget: targeted && completeNativeIdentity(targeted, id) };
 }
 
 // A client passes its snapshot token between pages. Legacy unpaged calls always load fresh data.
@@ -949,7 +951,7 @@ function activityWorkspaceRoot(projectId) {
 }
 
 async function loadConversationPreview(conversationId, { includeActivity = true, resolveForkOrigin = includeActivity } = {}) {
-  const { items: [conv], warnings } = await loadConversationData(conversationId, { resolveForkOrigin });
+  const { items: [conv], warnings, verifiedTarget } = await loadConversationData(conversationId, { resolveForkOrigin });
   const { source, messages, forkable, forkCompactSteps } = loadTranscript(conversationId, warnings,
     includeActivity, includeActivity ? activityWorkspaceRoot(conv.projectId) : null);
   if (source === 'transcript') warnings.push(t('transcriptCompact'));
@@ -959,6 +961,7 @@ async function loadConversationPreview(conversationId, { includeActivity = true,
     source,
     warnings,
     messageCount: messages.length,
+    verifiedTarget,
     messages,
     forkable: Boolean(forkable && !conv.isSubagent && conv.trashedAt == null),
     ...(forkCompactSteps?.length ? { forkCompactSteps } : {}),
@@ -1349,10 +1352,20 @@ registerApi('/api/preview', async (data) => {
   if (!isSafeConversationId(id)) throw new Error(t('missingConversationId'));
   const preview = await loadConversationPreview(id);
   const { store, warnings } = readMetaForDisplay();
-  if (!warnings.length && !preview.isSubagent && !store.conversations[id]?.trash && hasTranscript(preview)) {
+  const entry = store.conversations[id];
+  const eligible = preview.verifiedTarget && !warnings.length && !preview.isSubagent && !entry?.trash;
+  delete preview.verifiedTarget;
+  preview.bookmarks = eligible ? displayBookmarks(preview, entry) : [];
+  if (eligible && hasTranscript(preview)) {
     const index = indexMessages(preview.messages);
+    const matches = new Map();
+    for (const record of preview.bookmarks) {
+      const i = index.resolve(record);
+      if (i >= 0) matches.set(i, matches.has(i) ? null : record);
+    }
     for (const [i, message] of preview.messages.entries()) {
       if (index.locators[i]) message.locator = index.locators[i];
+      message.bookmark = matches.get(i) ?? null;
     }
   }
   return preview;
@@ -1385,6 +1398,45 @@ registerApi('/api/search-hits', async data => {
   if (!hasTranscript(preview)) return { hits: [], hasMore: false };
   return matchingMessages(preview.messages, indexMessages(preview.messages), query, data.searchMode, scope);
 });
+
+function displayBookmarks(item, entry) {
+  return bookmarkList(entry).map(record => ({ ...record, conversationId: item.id, title: item.title }));
+}
+
+registerApi('/api/bookmarks', async ({ conversationId }) => {
+  if (conversationId !== undefined && !isSafeConversationId(conversationId)) throw new Error(t('invalidDetailConversation'));
+  const { items, verifiedTarget } = await loadConversationData(conversationId, { resolveForkOrigin: false });
+  // Catalog reads only current host metadata. In particular, never scan one log per bookmark.
+  const store = readMetaStore({ writable: false });
+  const bookmarks = [];
+  for (const item of items) {
+    const entry = store.conversations[item.id];
+    if (!isSafeConversationId(item.id) || !item.runState || item.isSubagent || entry?.trash ||
+        (conversationId !== undefined && !verifiedTarget)) continue;
+    bookmarks.push(...displayBookmarks(item, entry));
+  }
+  bookmarks.sort((a, b) => b.createdAt - a.createdAt || compareId(a.id, b.id));
+  return { bookmarks };
+});
+
+for (const operation of ['add', 'update', 'delete']) {
+  registerApi('/api/bookmarks/' + operation, serializeMutation(async data => {
+    const id = data.conversationId;
+    const { item, store } = await checkedMessageSession(id);
+    let index;
+    if (operation === 'add') {
+      const preview = loadTranscript(id, [], false);
+      if (!hasTranscript(preview)) throw new Error(t('bookmarkUnavailable'));
+      index = indexMessages(preview.messages);
+    }
+    const records = store.conversations[id]?.bookmarks;
+    const result = bookmarkMutation(records === undefined ? [] : records, operation, data, index, t);
+    if (result.records !== records) writeMetaStore(replaceBookmarks(store, id, result.records, t));
+    if (!result.bookmark) return { ok: true };
+    const [bookmark] = displayBookmarks(item, { bookmarks: [result.bookmark] });
+    return { bookmark };
+  }));
+}
 
 registerApi('/api/conversation-detail-stats', async ({ conversationId }) => {
   if (!isSafeConversationId(conversationId)) throw new Error(t('invalidDetailConversation'));
