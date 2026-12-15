@@ -772,7 +772,14 @@ function combineActivity(previous, next) {
   return previous;
 }
 
-function readTranscript(logsDir, source, warnings, includeActivity, workspaceRoot) {
+function emptyExplicitInput(step) {
+  if (!Number.isSafeInteger(step.step_index) || step.step_index < 0) return false;
+  if (typeof step.content === 'string' &&
+      (!step.content.trim() || /<USER_REQUEST>\s*<\/USER_REQUEST>/i.test(step.content))) return true;
+  return [step.attachments, step.images, step.files].some(files => Array.isArray(files) && files.length > 0);
+}
+
+function readTranscript(logsDir, source, warnings, includeActivity, workspaceRoot, emptyInputs) {
   const filename = `${source}.jsonl`;
   let raw;
   try {
@@ -808,10 +815,18 @@ function readTranscript(logsDir, source, warnings, includeActivity, workspaceRoo
       const user = step.type === 'USER_INPUT' && step.source === 'USER_EXPLICIT';
       if (!user && step.type !== 'PLANNER_RESPONSE') continue;
       if (!user && includeActivity) pendingActivity = combineActivity(pendingActivity, summarizeStepTools(step.tool_calls, workspaceRoot));
-      if (step.content == null) continue;
-      if (typeof step.content !== 'string') throw new Error(t('transcriptInvalidText'));
+      if (step.content != null && typeof step.content !== 'string') throw new Error(t('transcriptInvalidText'));
       const visibleMessage = getVisibleTranscriptMessage(step);
-      if (!visibleMessage) continue;
+      if (!visibleMessage) {
+        if (emptyInputs && user && emptyExplicitInput(step)) {
+          emptyInputs.push({
+            before: messages.length,
+            prompt: { role: 'user', stepIndex: index, content: '', emptyPrompt: true,
+              timestamp: typeof step.created_at === 'string' ? step.created_at : '' },
+          });
+        }
+        continue;
+      }
       if (!Number.isSafeInteger(index) || index < 0 || (messages.length && index <= messages.at(-1).stepIndex)) {
         indexable = false;
       }
@@ -914,28 +929,54 @@ function hasUnmatchedCompactMessages(full, compact) {
   return false;
 }
 
-function loadTranscript(conversationId, warnings, includeActivity, workspaceRoot) {
+// Empty prompts are decorative preview rows. They must not certify that two
+// transcripts align, displace real compact text, or change handoff boundaries.
+function withEmptyInputs(log, inputs) {
+  if (!inputs?.length) return log;
+  const messages = [];
+  let next = 0;
+  for (let i = 0; i <= log.messages.length; i++) {
+    while (inputs[next]?.before === i) messages.push(inputs[next++].prompt);
+    if (i < log.messages.length) messages.push(log.messages[i]);
+  }
+  return { ...log, messages, forkable: log.forkable && log.messages.length > 0 };
+}
+
+function loadTranscript(conversationId, warnings, includeActivity, workspaceRoot, showEmptyInputs = false) {
   const logsDir = join(BRAIN_DIR, conversationId, '.system_generated', 'logs');
-  const full = readTranscript(logsDir, 'transcript_full', warnings, includeActivity, workspaceRoot);
-  const compact = readTranscript(logsDir, 'transcript', warnings, includeActivity, workspaceRoot);
+  const fullInputs = showEmptyInputs ? [] : null;
+  const compactInputs = showEmptyInputs ? [] : null;
+  const full = readTranscript(logsDir, 'transcript_full', warnings, includeActivity, workspaceRoot, fullInputs);
+  const compact = readTranscript(logsDir, 'transcript', warnings, includeActivity, workspaceRoot, compactInputs);
   if (full?.messages.length && compact?.messages.length) {
     const merged = mergeTranscripts(full, compact);
-    if (merged && merged.length > full.messages.length) {
-      warnings.push(t('transcriptMerged'));
-      const fullSteps = new Set(full.messages.map(message => message.stepIndex));
-      return {
+    if (merged) {
+      const supplemented = merged.length > full.messages.length;
+      const fullSteps = supplemented && new Set(full.messages.map(message => message.stepIndex));
+      const result = supplemented ? {
         source: 'transcript_full+transcript', messages: merged, indexable: true,
         forkable: full.forkable && compact.forkable,
         forkCompactSteps: merged.filter(message => !fullSteps.has(message.stepIndex)).map(message => message.stepIndex),
-      };
+      } : { ...full, messages: merged };
+      if (supplemented) warnings.push(t('transcriptMerged'));
+      if (fullInputs?.length || compactInputs?.length) {
+        const known = new Set(merged.map(message => message.stepIndex));
+        for (const { prompt } of [...fullInputs, ...compactInputs]) {
+          if (!known.has(prompt.stepIndex)) result.messages.push(prompt);
+          known.add(prompt.stepIndex);
+        }
+        result.messages.sort((a, b) => a.stepIndex - b.stepIndex);
+      }
+      return result;
     }
-    if (merged) return { ...full, messages: merged };
-    if (!merged && hasUnmatchedCompactMessages(full, compact)) {
+    if (hasUnmatchedCompactMessages(full, compact)) {
       warnings.push(t('transcriptConflict'));
     }
   }
-  if (full?.messages.length) return full;
-  if (compact?.messages.length) return compact;
+  if (full?.messages.length) return withEmptyInputs(full, fullInputs);
+  if (compact?.messages.length) return withEmptyInputs(compact, compactInputs);
+  if (fullInputs?.length) return withEmptyInputs(full, fullInputs);
+  if (compactInputs?.length) return withEmptyInputs(compact, compactInputs);
   return loadFtsPreview(conversationId, warnings);
 }
 
@@ -950,10 +991,12 @@ function activityWorkspaceRoot(projectId) {
   }
 }
 
-async function loadConversationPreview(conversationId, { includeActivity = true, resolveForkOrigin = includeActivity } = {}) {
+async function loadConversationPreview(conversationId, {
+  includeActivity = true, resolveForkOrigin = includeActivity, showEmptyInputs = false,
+} = {}) {
   const { items: [conv], warnings, verifiedTarget } = await loadConversationData(conversationId, { resolveForkOrigin });
   const { source, messages, forkable, forkCompactSteps } = loadTranscript(conversationId, warnings,
-    includeActivity, includeActivity ? activityWorkspaceRoot(conv.projectId) : null);
+    includeActivity, includeActivity ? activityWorkspaceRoot(conv.projectId) : null, showEmptyInputs);
   if (source === 'transcript') warnings.push(t('transcriptCompact'));
 
   return {
@@ -1350,7 +1393,7 @@ function hasTranscript(preview) {
 registerApi('/api/preview', async (data) => {
   const id = String(data.conversationId || '').trim();
   if (!isSafeConversationId(id)) throw new Error(t('missingConversationId'));
-  const preview = await loadConversationPreview(id);
+  const preview = await loadConversationPreview(id, { showEmptyInputs: true });
   const { store, warnings } = readMetaForDisplay();
   const entry = store.conversations[id];
   const navigable = preview.verifiedTarget && !warnings.length && !preview.isSubagent &&

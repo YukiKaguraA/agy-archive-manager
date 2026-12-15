@@ -24,7 +24,7 @@ function addUnique(map, key, position) {
 export function indexMessages(messages) {
   const exact = new Map(), byContent = new Map();
   const keys = messages.map((message, position) => {
-    if (message[SYNTHETIC_STEP]) return null;
+    if (message[SYNTHETIC_STEP] || message.emptyPrompt) return null;
     const { stepIndex, role, timestamp, content } = message;
     const contentHash = createHash('sha256').update(content).digest('hex');
     const locator = { stepIndex, role, timestamp, contentHash };

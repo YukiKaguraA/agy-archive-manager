@@ -2458,3 +2458,47 @@ test('bookmark list and writes exclude pending, hidden and unverified conversati
   assert.equal((await call('bookmarks',{conversationId})).bookmarks.length, 0);
   assert.equal(JSON.parse(readFileSync(metaFile)).conversations[conversationId],undefined);
 });
+
+test('empty explicit prompts appear only in preview, never as synthetic steps, bookmarks or merge evidence', async () => {
+  const conversationId = 'empty-questions';
+  addConversation(conversationId);
+  const original = [user(0,'first'), reply(6,'last')];
+  writeTranscript(conversationId, 'transcript_full.jsonl', original);
+  const before = await call('export', { conversationId });
+  writeTranscript(conversationId, 'transcript_full.jsonl', [
+    user(0,'first'), user(1,'  '), user(2,'<USER_REQUEST> </USER_REQUEST><ADDITIONAL_METADATA>private</ADDITIONAL_METADATA>'),
+    { ...user(3,undefined), attachments: [{ path:'do-not-leak' }] }, user(4,undefined),
+    user(5,'<USER_SETTINGS_CHANGE>hidden</USER_SETTINGS_CHANGE>'), user(undefined,''),
+    { ...user(5,''), source:'SYSTEM' }, reply(6,'last'),
+  ]);
+  const preview = await call('preview',{ conversationId });
+  assert.deepEqual(preview.messages.map(m=>m.stepIndex), [0,1,2,3,6]);
+  assert.equal(preview.messageCount, 5);
+  assert.equal(preview.forkable, true);
+  for (const prompt of preview.messages.slice(1,4)) {
+    assert.equal(prompt.content, '');
+    assert.equal(prompt.role, 'user');
+    assert.equal(prompt.emptyPrompt, true);
+    assert.equal(prompt.locator, undefined);
+  }
+  assert.doesNotMatch(JSON.stringify(preview), /private|do-not-leak|hidden/);
+  const after = await call('export',{ conversationId });
+  assert.equal(after.markdown, before.markdown);
+  writeTranscript(conversationId,'transcript.jsonl',[user(0,'first'), user(1,'text available in compact'), reply(5,'extra')]);
+  const merged = await call('preview',{ conversationId });
+  assert.equal(merged.source, 'transcript_full+transcript');
+  assert.deepEqual(merged.messages.map(m=>m.content),['first','text available in compact','','','extra','last']);
+  assert.deepEqual(merged.forkCompactSteps,[1,5]);
+});
+
+test('an attachment-only transcript has a visible question even without assistant messages', async () => {
+  const conversationId = 'only-attachment';
+  addConversation(conversationId);
+  writeTranscript(conversationId, 'transcript.jsonl', [{...user(8,''), created_at:'2026-01-01T18:35:00Z'}]);
+  const preview = await call('preview', {conversationId});
+  assert.equal(preview.source,'transcript');
+  assert.equal(preview.messages.length,1);
+  assert.equal(preview.messages[0].stepIndex, 8);
+  assert.equal(preview.messages[0].timestamp,'2026-01-01T18:35:00Z');
+  assert.equal(preview.forkable, false);
+});
