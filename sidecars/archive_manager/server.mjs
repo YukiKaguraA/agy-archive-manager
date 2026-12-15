@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { SidecarApp } from 'sidecar_sdk';
 import { createTranslator, DEFAULT_LANGUAGE, getRequestLanguage, isSupportedLanguage, runWithLocale, t, UNASSIGNED_PROJECT, withRequestLocale } from './server-locale.mjs';
+import { indexMessages, matchingMessages, SYNTHETIC_STEP } from './message-locator.mjs';
 import { filterSearch, beginSearch } from './search.mjs';
 import { createConversationStats, isSafeConversationId, measureConversationSizeBytes } from './conversation-stats.mjs';
 import { createSessionDetailStats } from './session-detail-stats.mjs';
@@ -814,6 +815,7 @@ function readTranscript(logsDir, source, warnings, includeActivity, workspaceRoo
       }
       const { role, timestamp, content } = visibleMessage;
       const message = { role, stepIndex: index ?? messages.length, timestamp, content };
+      if (index == null) message[SYNTHETIC_STEP] = true;
       if (!user) {
         if (pendingActivity) message.activity = pendingActivity;
         lastAssistant = message;
@@ -1338,10 +1340,50 @@ registerApi('/api/conversations', async (data) => {
   };
 });
 
+function hasTranscript(preview) {
+  return ['transcript', 'transcript_full', 'transcript_full+transcript'].includes(preview.source);
+}
+
 registerApi('/api/preview', async (data) => {
   const id = String(data.conversationId || '').trim();
-  if (!id) throw new Error(t('missingConversationId'));
-  return loadConversationPreview(id);
+  if (!isSafeConversationId(id)) throw new Error(t('missingConversationId'));
+  const preview = await loadConversationPreview(id);
+  const { store, warnings } = readMetaForDisplay();
+  if (!warnings.length && !preview.isSubagent && !store.conversations[id]?.trash && hasTranscript(preview)) {
+    const index = indexMessages(preview.messages);
+    for (const [i, message] of preview.messages.entries()) {
+      if (index.locators[i]) message.locator = index.locators[i];
+    }
+  }
+  return preview;
+});
+
+async function checkedMessageSession(id, allowTrash = false) {
+  if (!isSafeConversationId(id)) throw new Error(t('invalidDetailConversation'));
+  const native = await getNativeConversation(id);
+  if (!completeNativeIdentity(native, id)) throw new Error(t('unknownConversation'));
+  const store = readMetaStore();
+  const stats = loadDbStatsMap(id).get(id) || {};
+  const item = conversationItem(native, loadProjectMap(), stats, store.conversations[id] || {},
+    Date.now(), getTrashRetentionMs(), createTranslator());
+  const trash = store.conversations[id]?.trash;
+  if (item.isSubagent || trash?.phase || Boolean(trash) !== allowTrash || (allowTrash && !item.archived)) {
+    throw new Error(t('detailNotAvailable'));
+  }
+  return { item, store };
+}
+
+registerApi('/api/search-hits', async data => {
+  const id = data.conversationId;
+  const scope = checkedSearchScope(data.searchScope);
+  const query = String(data.query || '').trim().toLowerCase();
+  if (!query || scope === 'metadata') return { hits: [], hasMore: false };
+  const { item } = await checkedMessageSession(id, data.tab === 'trash');
+  if ((data.tab === 'active' && item.archived) || (data.tab === 'archived' && !item.archived) ||
+      (data.tab === 'starred' && !item.starred)) throw new Error(t('detailNotAvailable'));
+  const preview = loadTranscript(id, [], false);
+  if (!hasTranscript(preview)) return { hits: [], hasMore: false };
+  return matchingMessages(preview.messages, indexMessages(preview.messages), query, data.searchMode, scope);
 });
 
 registerApi('/api/conversation-detail-stats', async ({ conversationId }) => {

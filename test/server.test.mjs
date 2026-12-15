@@ -2351,3 +2351,29 @@ test('custom local dates include the entire last day and validate leap days and 
   }
   await assert.rejects(search('2024-03-01', '2024-02-29'));
 });
+
+test('expanded matches check session eligibility, preserve same-step edits and avoid FTS-only pointers', async () => {
+  const conversationId = 'steps-preview';
+  addConversation(conversationId);
+  writeTranscript(conversationId, 'transcript_full.jsonl', [
+    user(590, 'PR'), user(590, 'Pre-release'), reply(597, 'Pre-release details'),
+    user(604, 'Next pre-release'), reply(606, 'Pre-release done'),
+  ]);
+  const view = await call('preview', { conversationId });
+  assert.equal(view.forkable, false);
+  const body = { conversationId, query: 'PRE-release', tab: 'active' };
+  const result = await call('search-hits', body);
+  assert.deepEqual(result.hits.map(x => x.role), ['user', 'assistant', 'user']);
+  assert.equal(result.hasMore, true);
+  assert.deepEqual(result.hits[0].locator, view.messages[1].locator);
+  assert.notDeepEqual(view.messages[0].locator, view.messages[1].locator);
+  assert.equal((await call('search-hits', { ...body, searchScope: 'assistant' })).hits.length, 2);
+  assert.equal((await call('search-hits', { ...body, searchScope: 'metadata' })).hits.length, 0);
+  addConversation('child-preview', { parentConversationId: conversationId });
+  await assert.rejects(call('search-hits', { ...body, conversationId:'child-preview' }));
+  await assert.rejects(call('search-hits', { ...body, conversationId:'../bad' }));
+  await call('trash', { conversationIds:[conversationId] });
+  await assert.rejects(call('search-hits', body));
+  assert.equal((await call('search-hits', { ...body, tab:'trash' })).hits.length, 3);
+  assert.ok(!(await call('preview', { conversationId })).messages[0].locator);
+});
