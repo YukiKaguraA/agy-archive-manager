@@ -2145,6 +2145,8 @@ test('bookmark updates work independently of stars, hiding controls for trash', 
   assert.equal(run('msg.bookmark.id'), 'b1');
   assert.equal(run('state.previewData.starred'), false);
   assert.equal(run('state.previewData.bookmarks.length'), 1);
+  assert.match(run('markRow(msg.bookmark)'), /hello/);
+  assert.equal(JSON.stringify(calls).includes('hello'), false);
   run('state.previewData.trashedAt = 1234');
   assert.equal(run('canBookmark(msg)'), false);
 });
@@ -2191,4 +2193,36 @@ test('FTS snippets and preview navigation highlight matching tokens only and pre
     '侧car scar <mark>car</mark> <mark>分叉</mark>分析');
   assert.equal(run("highlightText('sidecar', 'car', false)"), 'side<mark>car</mark>');
   assert.equal(run("highlightText('A &amp; B', '&', true)"), 'A <mark>&amp;</mark> B');
+});
+
+test('an open preview follows the latest index search and keeps F3 available after a jump', async () => {
+  const { run, element } = createPanel(() => ({ items: [{ id: 'x', matchFts: true }] }), 'en', { renderMessages: true });
+  run(`state.query = 'car'; state.previewData = { id:'x', title:'x', tags:[], source:'transcript_full',
+    messages:[{ role:'user', stepIndex:1, content:'sidecar car' }] }; renderPreview()`);
+  await element('searchModeSelect').handlers.change({ target: { value: 'keywords' } });
+  assert.match(element('pvMessages').children[0].innerHTML, /sidecar <mark>car<\/mark>/);
+  const pane = element('pvMessages');
+  const mark = { classList: { add() {}, remove() {} }, closest() { return null; } };
+  pane.querySelectorAll = selector => selector === 'mark' ? [mark] : [];
+  run('renderPreview(false)');
+  assert.equal(element('pvMatchNav').hidden, false);
+  assert.equal(pane.scrolled, undefined);
+});
+
+test('returning from bookmarks restarts a pending search even when an invalidated list is in flight', async () => {
+  const old = deferred();
+  let count = 0;
+  const { run, element } = createPanel(path => {
+    if (path === '/api/bookmarks') return { bookmarks: [] };
+    return ++count === 1 ? old.promise : { items: [] };
+  }, 'en');
+  const loading = run("state.tab = 'starred'; loadList()");
+  element('searchInput').handlers.input({ target: { value: 'query' } });
+  await element('showMarks').handlers.click();
+  await element('showStars').handlers.click();
+  old.resolve({ items: [{ id: 'old' }] });
+  await loading;
+  assert.equal(count, 2);
+  assert.equal(run('state.listReady'), true);
+  assert.equal(run('state.items.length'), 0);
 });

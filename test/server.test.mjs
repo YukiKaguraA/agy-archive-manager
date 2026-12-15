@@ -2574,3 +2574,26 @@ test('unsubscribing via preferences revokes a manual preview download before the
     globalThis.fetch = previousFetch;
   }
 });
+
+test('custom dates end at the next local midnight across 23- and 25-hour days', async () => {
+  const previous = process.env.TZ;
+  try {
+    process.env.TZ = 'America/Los_Angeles';
+    for (const [day, hours] of [['2026-03-08', 23], ['2026-11-01', 25]]) {
+      const start = new Date(day + 'T00:00:00').getTime();
+      const next = start + hours * 3600_000;
+      for (const [label, ms] of [['first', start], ['last', next - 1], ['later', next]]) {
+        const id = label + hours;
+        addConversation(id);
+        conversations.get(id).state.updateTime = new Date(ms).toISOString();
+      }
+      const { items } = await call('conversations', {
+        tab: 'all', timePreset: 'custom', dateFrom: day, dateTo: day, pageSize: 50,
+      });
+      assert.deepEqual(items.map(item => item.id).sort(), ['first' + hours, 'last' + hours]);
+    }
+  } finally {
+    if (previous === undefined) delete process.env.TZ;
+    else process.env.TZ = previous;
+  }
+});

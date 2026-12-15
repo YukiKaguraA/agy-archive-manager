@@ -5066,6 +5066,8 @@
     }
 
     function invalidateList() {
+      // Superseded requests cannot clear this flag in their finally block.
+      listLoading = false;
       state.listReady = false;
       statsSurfaceId++;
       cardStats.clear();
@@ -5442,6 +5444,14 @@
             return loadGroup(group.key, page, { retrySnapshot, quiet: keepGroups, revision });
           }));
           if (loaded.includes('resynced')) return state.listReady;
+        }
+        if (requestId === listRequestId && state.previewData && state.searchMode === 'keywords' &&
+            state.query && !showingBookmarks()) {
+          const current = state.items.find(item => item.id === state.previewData.id);
+          if (current && Boolean(current.matchFts) !== Boolean(state.previewData.matchFts)) {
+            state.previewData.matchFts = current.matchFts;
+            renderPreview();
+          }
         }
         return requestId === listRequestId;
       } catch (err) {
@@ -6258,6 +6268,9 @@
         setPreviewControlsReady(true);
         if (state.previewData.tagConflict) setMetaEditorExpanded(true);
         const currentMessages = state.previewData.messages;
+        for (const b of state.previewData.bookmarks || []) temporaryNames.delete(b.id);
+        for (const msg of currentMessages || []) rememberBookmarkName(msg);
+        if (showingBookmarks() && bookmarkId) renderBookmarkList();
         const unchangedMessages = keepMessagesWhileLoading && query === state.query && searchMode === state.searchMode &&
           currentMessages?.length === previous.messages.length &&
           currentMessages.every((message, index) =>
@@ -6452,6 +6465,16 @@
     let bookmarkRequest = 0;
     let editingMark = null;
     const savingMarks = new Set();
+    // Unnamed bookmarks borrow a short label only from messages already opened in this panel.
+    const temporaryNames = new Map();
+    function rememberBookmarkName(msg) {
+      const b = msg.bookmark;
+      if (!b) return;
+      temporaryNames.delete(b.id);
+      if (b.label || !msg.content) return;
+      temporaryNames.set(b.id, readerText(msg));
+      if (temporaryNames.size > 512) temporaryNames.delete(temporaryNames.keys().next().value);
+    }
 
     function showingBookmarks() {
       return state.tab === 'starred' && state.savedView === 'marks';
@@ -6470,7 +6493,7 @@
 
     function markRow(b, msg, inPreview = false) {
       const role = getMessageRoleLabel(b.role);
-      const name = b.label || (msg ? readerText(msg) : role + ' · #' + b.stepIndex);
+      const name = b.label || (msg ? readerText(msg) : !inPreview && temporaryNames.get(b.id)) || role + ' · #' + b.stepIndex;
       const meta = inPreview && !msg ? t('markStale') : [role, formatTimestamp(b.timestamp)].filter(Boolean).join(' · ');
       return `<div class="bookmark-row" data-mark-id="${escapeHtml(b.id)}">
         <button class="mark-jump" type="button" data-mark-action="jump" title="${escapeHtml(t('markJump'))}">
@@ -6504,6 +6527,8 @@
         const result = await apiPost('/api/bookmarks');
         if (request !== bookmarkRequest || !showingBookmarks()) return;
         state.bookmarks = result.bookmarks;
+        const visibleIds = new Set(state.bookmarks.map(b => b.id));
+        for (const id of temporaryNames.keys()) if (!visibleIds.has(id)) temporaryNames.delete(id);
         if (state.previewData && !state.bookmarks.some(b => b.conversationId === state.previewData.id)) clearPreview();
         renderBookmarkList();
       } catch (err) {
@@ -6561,6 +6586,7 @@
     async function mutateMark(action, payload) {
       const {conversationId} = payload;
       const result = await apiPost('/api/bookmarks/' + action, payload);
+      if (action === 'delete') temporaryNames.delete(payload.id);
       const d = state.previewData;
       if (d?.id === conversationId && d.trashedAt == null && state.tab !== 'trash') {
         const id = payload.id || result.bookmark.id;
@@ -6572,6 +6598,7 @@
         if (index >= 0) {
           const msg = d.messages[index];
           msg.bookmark = result.bookmark || null;
+          rememberBookmarkName(msg);
           const control = $('pvMessages').querySelector('[data-msg-index="' + index + '"] .msg-mark');
           if (control) {
             control.title = t(msg.bookmark ? 'markEdit' : 'markAdd');
@@ -6901,7 +6928,7 @@
       if (!box.children.length) box.innerHTML = '<div class="empty-state">' + escapeHtml(t('readerEmpty')) + '</div>';
       box.scrollTop = 0;
       syncCollapseAllBtn();
-      if (autoJump) stepPreviewMatch(1);
+      stepPreviewMatch(1, autoJump);
       syncOutline();
     }
 
@@ -8382,8 +8409,8 @@
     for (const [id, key] of [['groupSelect', 'groupKey'], ['searchModeSelect', 'searchMode'], ['searchScopeSelect', 'searchScope'],
       ['tagSelect', 'tag'], ['timePresetSelect', 'timePreset'], ['sortSelect', 'sort'], ['staleDaysSelect', 'staleDays']]) {
       $(id).addEventListener('change', e => {
-        clearTimeout(searchTimer);
         if (key === 'timePreset' && e.target.value === 'custom') return editDates();
+        clearTimeout(searchTimer);
         state[key] = key === 'staleDays' ? Number(e.target.value) || 7 : e.target.value;
         resetFilters();
         const req = loadList();
