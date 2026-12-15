@@ -289,7 +289,7 @@ function readPreferences() {
       (store.themeAccent !== undefined && !VALID_THEME_ACCENTS.has(store.themeAccent)) ||
       (store.fontScale !== undefined && !VALID_FONT_SCALES.has(store.fontScale)) ||
       (store.pluginUpdateMode !== undefined && !VALID_UPDATE_MODES.has(store.pluginUpdateMode)) ||
-      [...EXPORT_BOOLEAN_FIELDS, ...AI_HISTORY_BOOLEAN_FIELDS, HANDOFF_FORK_FIELD].some(field => Object.hasOwn(store, field) && typeof store[field] !== 'boolean') ||
+      [...EXPORT_BOOLEAN_FIELDS, ...AI_HISTORY_BOOLEAN_FIELDS, HANDOFF_FORK_FIELD, 'subscribePrerelease'].some(field => Object.hasOwn(store, field) && typeof store[field] !== 'boolean') ||
       contextPreferenceError(store) ||
       ROLE_NAME_FIELDS.some(field => normalizeRoleDisplayName(store[field]) === null)) {
     throw new Error(t('preferencesInvalid'));
@@ -1032,6 +1032,7 @@ function preferenceResponse(store) {
     themeAccent: store.themeAccent ?? 'host',
     fontScale: store.fontScale ?? 'md',
     pluginUpdateMode: store.pluginUpdateMode ?? 'manual',
+    subscribePrerelease: store.subscribePrerelease === true,
     userDisplayName: normalizeRoleDisplayName(store.userDisplayName),
     assistantDisplayName: normalizeRoleDisplayName(store.assistantDisplayName),
     defaultNewSessionModel: store.defaultNewSessionModel ?? CURRENT_MODEL,
@@ -1048,6 +1049,7 @@ registerApi('/api/preferences', serializeMutation(async data => {
   const writesAccent = Object.hasOwn(data, 'themeAccent');
   const writesFont = Object.hasOwn(data, 'fontScale');
   const writesUpdateMode = Object.hasOwn(data, 'pluginUpdateMode');
+  const writesSubscription = Object.hasOwn(data, 'subscribePrerelease');
   const writesHandoffFork = Object.hasOwn(data, HANDOFF_FORK_FIELD);
   const rolePatch = ROLE_NAME_FIELDS.filter(field => Object.hasOwn(data, field))
     .map(field => [field, normalizeRoleDisplayName(data[field])]);
@@ -1056,7 +1058,7 @@ registerApi('/api/preferences', serializeMutation(async data => {
   const exportPatch = EXPORT_BOOLEAN_FIELDS.filter(field => Object.hasOwn(data, field)).map(field => [field, data[field]]);
   const historyPatch = AI_HISTORY_BOOLEAN_FIELDS.filter(field => Object.hasOwn(data, field)).map(field => [field, data[field]]);
   if (!writesLanguage && !writesExport && !writesRetention && !writesAccent && !writesFont && !writesUpdateMode &&
-      !writesHandoffFork && !rolePatch.length && !contextPatch.length && !exportPatch.length && !historyPatch.length) {
+      !writesSubscription && !writesHandoffFork && !rolePatch.length && !contextPatch.length && !exportPatch.length && !historyPatch.length) {
     return preferenceResponse(readPreferences());
   }
 
@@ -1065,6 +1067,7 @@ registerApi('/api/preferences', serializeMutation(async data => {
   if (writesRetention && !validRetention(trashRetentionDays)) throw new Error(t('invalidTrashRetention'));
   if (writesAccent && !VALID_THEME_ACCENTS.has(themeAccent)) throw new Error(t('invalidThemeAccent'));
   if (writesFont && !VALID_FONT_SCALES.has(fontScale)) throw new Error(t('invalidFontScale'));
+  if (writesSubscription && typeof data.subscribePrerelease !== 'boolean') throw new Error(t('invalidUpdateMode'));
   if (writesUpdateMode && !VALID_UPDATE_MODES.has(pluginUpdateMode)) throw new Error(t('invalidUpdateMode'));
   if (rolePatch.some(([, value]) => value === null)) throw new Error(t('invalidRoleDisplayName'));
   if (exportPatch.some(([, value]) => typeof value !== 'boolean')) throw new Error(t('invalidExportOptions'));
@@ -1081,6 +1084,7 @@ registerApi('/api/preferences', serializeMutation(async data => {
   if (writesRetention) next.trashRetentionDays = trashRetentionDays;
   if (writesAccent) next.themeAccent = themeAccent;
   if (writesFont) next.fontScale = fontScale;
+  if (writesSubscription) next.subscribePrerelease = data.subscribePrerelease;
   if (writesUpdateMode) next.pluginUpdateMode = pluginUpdateMode;
   if (writesHandoffFork) next.handoffForkEnabled = data.handoffForkEnabled;
   for (const [field, value] of rolePatch) {
@@ -1103,6 +1107,7 @@ registerApi('/api/preferences', serializeMutation(async data => {
   try {
     writeSidecarJson(PREFERENCES_FILE, next);
     preferencesCache = cacheWrittenJson(PREFERENCES_FILE, next);
+    if (writesUpdateMode || writesSubscription) pluginUpdater.syncPolicy();
   }
   catch (err) { throw new Error(t('preferencesWrite'), { cause: err }); }
 
@@ -2464,6 +2469,7 @@ const pluginUpdater = createPluginUpdater({
   pluginRoot: PLUGIN_ROOT,
   dataDir: DATA_DIR,
   getUpdateMode: () => readPreferencesOrDefault().pluginUpdateMode ?? 'manual',
+  getSubscribePrerelease: () => readPreferencesOrDefault().subscribePrerelease === true,
   t,
   onRestart: () => {
     setTimeout(async () => {
@@ -2479,7 +2485,8 @@ registerApi('/api/update-status', async (data) => {
 });
 
 registerApi('/api/check-update', async () => pluginUpdater.checkForUpdate({ force: true }));
-registerApi('/api/apply-update', serializeMutation(async () => pluginUpdater.applyUpdate({ isAuto: false })));
+registerApi('/api/apply-update', serializeMutation(async ({ channel, version, confirmed }) =>
+  pluginUpdater.applyUpdate({ isAuto: false, channel, version, confirmed })));
 
 app.run();
 

@@ -69,6 +69,10 @@ export function compareSemver(a, b) {
     const lb = pb.pre[i];
     if (la === undefined) return -1;
     if (lb === undefined) return 1;
+    if (/^rc\d+$/.test(la) && /^rc\d+$/.test(lb)) {
+      const left = BigInt(la.slice(2)), right = BigInt(lb.slice(2));
+      if (left !== right) return left < right ? -1 : 1;
+    }
     const na = /^\d+$/.test(la) ? Number(la) : null;
     const nb = /^\d+$/.test(lb) ? Number(lb) : null;
     if (na !== null && nb !== null) {
@@ -196,6 +200,7 @@ export function createPluginUpdater({
   pluginRoot,
   dataDir,
   getUpdateMode = () => 'manual',
+  getSubscribePrerelease = () => false,
   fetchImpl = (...args) => globalThis.fetch(...args),
   runExecFile = defaultRunExecFile,
   onRestart = () => {},
@@ -234,7 +239,23 @@ export function createPluginUpdater({
     return String(pluginRoot || '').replace(/\\/g, '/').toLowerCase().includes('/.gemini/config/plugins/');
   }
 
+  // Each preference transition revokes old candidates, including unresolved checks.
+  let policy;
+  function syncPolicy() {
+    const mode = getUpdateMode(), subscribed = getSubscribePrerelease() === true;
+    if (policy?.mode !== mode || policy.subscribed !== subscribed) {
+      policy = { mode, subscribed };
+      Object.assign(state, {
+        latestVersion: '', releaseUrl: '', downloadUrls: [], checkedAtMs: 0,
+        lastAttemptMs: 0, lastAutoAttemptVersion: '', lastError: null,
+        prerelease: null, prereleaseError: null, inFlightCheck: null, isChecking: false,
+      });
+    }
+    return policy;
+  }
+
   function getStatus() {
+    const { subscribed, mode } = syncPolicy();
     const currentVersion = readInstalledVersion();
     const latestVersion = state.latestVersion || '';
     const updateAvailable = Boolean(
@@ -245,7 +266,12 @@ export function createPluginUpdater({
       latestVersion,
       updateAvailable,
       installMode: getInstallMode(),
-      updateMode: getUpdateMode(),
+      updateMode: mode,
+      subscribePrerelease: subscribed,
+      prereleaseVersion: state.prerelease?.latestVersion ?? '',
+      prereleaseUrl: state.prerelease?.releaseUrl ?? '',
+      prereleaseAvailable: Boolean(state.prerelease && compareSemver(state.prerelease.latestVersion, currentVersion) > 0),
+      prereleaseError: state.prereleaseError,
       releaseUrl: state.releaseUrl || RELEASES_PAGE_URL,
       checkedAtMs: state.checkedAtMs,
       isChecking: state.isChecking,
@@ -255,34 +281,50 @@ export function createPluginUpdater({
     };
   }
 
+  function releaseInfo(release, preview) {
+    const tag = String(release?.tag_name || '').trim();
+    if (release?.draft || !isValidSemver(tag) || Boolean(parseSemverParts(tag).pre.length) !== preview ||
+        (preview ? release.prerelease !== true : Boolean(release.prerelease))) return null;
+    const latestVersion = tag.replace(/^v/i, '');
+    const downloadUrls = selectReleaseDownloadUrls(release);
+    if (!downloadUrls.length) {
+      downloadUrls.push('https://github.com/' + OFFICIAL_GITHUB_REPO + '/archive/refs/tags/' + tag + '.tar.gz');
+    }
+    const releaseUrl = isTrustedHttpsUrl(release.html_url) ? release.html_url : RELEASES_PAGE_URL + '/tag/' + tag;
+    return { latestVersion, releaseUrl, downloadUrls };
+  }
+
+  async function githubJson(url, currentVersion) {
+    const res = await fetchImpl(url, {
+      method: 'GET',
+      headers: {
+        Accept: 'application/vnd.github+json',
+        'User-Agent': 'agy-archive-manager/' + currentVersion,
+        'Cache-Control': 'no-cache',
+      },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    return res.json();
+  }
+
+  async function fetchPrerelease(currentVersion) {
+    const list = await githubJson(GITHUB_RELEASE_API_URL.replace(/\/latest$/, '?per_page=100'), currentVersion);
+    if (!Array.isArray(list)) throw new Error(t('updatePackageInvalid'));
+    let best = null;
+    for (const release of list) {
+      const info = releaseInfo(release, true);
+      if (info && (!best || compareSemver(info.latestVersion, best.latestVersion) > 0)) best = info;
+    }
+    return best;
+  }
+
   async function fetchRemoteReleaseInfo(currentVersion) {
-    const headers = {
-      Accept: 'application/vnd.github+json',
-      'User-Agent': `agy-archive-manager/${currentVersion}`,
-      'Cache-Control': 'no-cache',
-    };
     let lastErr;
     try {
-      const res = await fetchImpl(GITHUB_RELEASE_API_URL, {
-        method: 'GET',
-        headers,
-        signal: AbortSignal.timeout(8000),
-      });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const release = await res.json();
-      const rawTag = String(release?.tag_name || '').trim();
-      if (!isValidSemver(rawTag)) throw new Error('Invalid GitHub release version');
-      const latestVersion = rawTag.replace(/^v/i, '');
-      const downloadUrls = selectReleaseDownloadUrls(release);
-      if (!downloadUrls.length) {
-        downloadUrls.push(
-          `https://github.com/${OFFICIAL_GITHUB_REPO}/archive/refs/tags/v${latestVersion}.tar.gz`
-        );
-      }
-      const releaseUrl = isTrustedHttpsUrl(release?.html_url)
-        ? release.html_url
-        : `${RELEASES_PAGE_URL}/tag/v${latestVersion}`;
-      return { latestVersion, releaseUrl, downloadUrls };
+      const release = releaseInfo(await githubJson(GITHUB_RELEASE_API_URL, currentVersion), false);
+      if (!release) throw new Error('Invalid GitHub release version');
+      return release;
     } catch (err) {
       lastErr = err;
     }
@@ -296,7 +338,7 @@ export function createPluginUpdater({
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const manifest = await res.json();
       const rawVer = String(manifest?.version || '').trim();
-      if (!isValidSemver(rawVer)) throw new Error('Invalid remote manifest version');
+      if (!isValidSemver(rawVer) || parseSemverParts(rawVer).pre.length) throw new Error('Invalid remote manifest version');
       const latestVersion = rawVer.replace(/^v/i, '');
       return {
         latestVersion,
@@ -405,6 +447,8 @@ export function createPluginUpdater({
   }
 
   async function checkForUpdate({ force = false } = {}) {
+    const owner = syncPolicy();
+    if (owner.mode === 'off' && !force) return getStatus();
     if (state.inFlightCheck) return state.inFlightCheck;
     const currentMs = now();
     if (!force) {
@@ -421,12 +465,20 @@ export function createPluginUpdater({
       state.lastAttemptMs = now();
       const currentVersion = readInstalledVersion();
       try {
-        const remote = await fetchRemoteReleaseInfo(currentVersion);
-        state.latestVersion = remote.latestVersion;
-        state.releaseUrl = remote.releaseUrl;
-        state.downloadUrls = remote.downloadUrls;
-        state.checkedAtMs = now();
-        state.lastError = null;
+        const [stable, preview] = await Promise.allSettled([
+          fetchRemoteReleaseInfo(currentVersion),
+          owner.subscribed && owner.mode !== 'off' ? fetchPrerelease(currentVersion) : null,
+        ]);
+        if (syncPolicy() !== owner) return getStatus();
+        const remote = stable.value;
+        state.latestVersion = remote?.latestVersion ?? '';
+        state.releaseUrl = remote?.releaseUrl ?? '';
+        state.downloadUrls = remote?.downloadUrls ?? [];
+        state.lastError = stable.status === 'rejected' ? t('updateCheckFailed', stable.reason?.message || 'network') : null;
+        state.prerelease = preview.value ?? null;
+        state.prereleaseError = preview.status === 'rejected' ? t('updateCheckFailed', preview.reason?.message || 'network') : null;
+        state.checkedAtMs = state.lastError || state.prereleaseError ? 0 : now();
+        state.isChecking = false;
 
         const statusAfter = getStatus();
         if (
@@ -440,18 +492,20 @@ export function createPluginUpdater({
         }
         return statusAfter;
       } catch (err) {
-        state.lastError = t('updateCheckFailed', err?.message || 'network');
+        if (syncPolicy() === owner) state.lastError = t('updateCheckFailed', err?.message || 'network');
         return getStatus();
       } finally {
-        state.isChecking = false;
-        state.inFlightCheck = null;
+        if (policy === owner) {
+          state.isChecking = false;
+          state.inFlightCheck = null;
+        }
       }
     })();
 
     return state.inFlightCheck;
   }
 
-  async function applyGitUpdate(previousVersion, isAuto) {
+  async function applyGitUpdate(previousVersion, isAuto, owner, version) {
     if (isAuto && !isInstalledPluginDir()) {
       return {
         ok: false,
@@ -513,6 +567,9 @@ export function createPluginUpdater({
       remoteVersion = '';
     }
 
+    if (remoteVersion && (parseSemverParts(remoteVersion).pre.length || (version && remoteVersion !== version))) {
+      throw new Error(t('updatePackageInvalid'));
+    }
     if (!remoteVersion || compareSemver(remoteVersion, previousVersion) <= 0) {
       return {
         ok: false,
@@ -545,7 +602,8 @@ export function createPluginUpdater({
       };
     }
 
-    await runExecFile('git', ['-C', pluginRoot, 'pull', '--ff-only', 'origin', branch]);
+    if (syncPolicy() !== owner || previousVersion !== readInstalledVersion()) throw new Error(t('updatePackageInvalid'));
+    await runExecFile('git', ['-C', pluginRoot, 'merge', '--ff-only', remoteRef]);
     await verifyCoreJsSyntax(pluginRoot);
     const currentVersion = readInstalledVersion();
     const result = {
@@ -561,7 +619,7 @@ export function createPluginUpdater({
     return result;
   }
 
-  async function applyArchiveUpdate(previousVersion, isAuto) {
+  async function applyArchiveUpdate(previousVersion, isAuto, owner, preview, version) {
     if (isAuto && !isInstalledPluginDir()) {
       return {
         ok: false,
@@ -575,10 +633,19 @@ export function createPluginUpdater({
       };
     }
 
-    if (!state.latestVersion || compareSemver(state.latestVersion, previousVersion) <= 0) {
+    if (!preview && (!state.latestVersion || compareSemver(state.latestVersion, previousVersion) <= 0)) {
       await checkForUpdate({ force: true });
     }
-    const targetVersion = state.latestVersion || '';
+    const candidate = preview ? state.prerelease : state;
+    const targetVersion = candidate?.latestVersion || '';
+    function assertCurrent() {
+      const current = preview ? state.prerelease : state;
+      if (syncPolicy() !== owner || current?.latestVersion !== targetVersion ||
+          (version && targetVersion !== version) || previousVersion !== readInstalledVersion()) {
+        throw new Error(t('updatePackageInvalid'));
+      }
+    }
+    assertCurrent();
     if (!isValidSemver(targetVersion) || compareSemver(targetVersion, previousVersion) <= 0) {
       return {
         ok: false,
@@ -594,11 +661,12 @@ export function createPluginUpdater({
       };
     }
 
-    const candidates = state.downloadUrls.filter(isTrustedHttpsUrl);
+    const candidates = candidate.downloadUrls.filter(isTrustedHttpsUrl);
     if (!candidates.length) throw new Error(t('updateDownloadFailed', 'no trusted download URL'));
 
     let lastErr;
     for (const url of candidates) {
+      assertCurrent();
       const stagingDir = join(dataDir, `.update-staging-${now()}`);
       const extractDir = join(stagingDir, 'extracted');
       const backupDir = join(stagingDir, 'backup');
@@ -642,10 +710,12 @@ export function createPluginUpdater({
           throw new Error(t('updateDowngradeBlocked', extractedVer || '?', previousVersion));
         }
 
+        if (extractedVer !== targetVersion) throw new Error(t('updatePackageInvalid'));
         validatePackagedHooks(extractedRoot, extractedVer);
         validatePackagedMcp(extractedRoot, extractedVer);
         await verifyCoreJsSyntax(extractedRoot);
 
+        assertCurrent();
         mkdirSync(backupDir, { recursive: true });
         cpSync(pluginRoot, backupDir, { recursive: true, force: true, filter: isProtectedCopyEntry });
         try {
@@ -680,7 +750,15 @@ export function createPluginUpdater({
     throw lastErr || new Error(t('updateDownloadFailed', 'unknown'));
   }
 
-  async function applyUpdate({ isAuto = false } = {}) {
+  async function applyUpdate({ isAuto = false, channel = 'stable', version, confirmed = false } = {}) {
+    const owner = syncPolicy();
+    const preview = channel === 'prerelease';
+    if ((!preview && channel !== 'stable') || (preview && (isAuto || confirmed !== true ||
+        getInstallMode() === 'git' || !owner.subscribed || owner.mode === 'off' ||
+        !state.prerelease || !version || version !== state.prerelease.latestVersion ||
+        compareSemver(version, readInstalledVersion()) <= 0))) {
+      return { ok: false, skipped: true, reason: 'invalid_candidate', message: t('updateCandidateExpired') };
+    }
     if (state.inFlightUpdate) {
       if (isAuto || !state.inFlightUpdateIsAuto) return state.inFlightUpdate;
       await state.inFlightUpdate.catch(() => {});
@@ -695,8 +773,8 @@ export function createPluginUpdater({
       const hasGit = existsSync(join(pluginRoot, '.git'));
       try {
         const result = hasGit
-          ? await applyGitUpdate(previousVersion, isAuto)
-          : await applyArchiveUpdate(previousVersion, isAuto);
+          ? await applyGitUpdate(previousVersion, isAuto, owner, version ?? (state.latestVersion || undefined))
+          : await applyArchiveUpdate(previousVersion, isAuto, owner, preview, version);
         state.lastUpdateResult = result;
         return result;
       } catch (err) {
@@ -724,6 +802,7 @@ export function createPluginUpdater({
 
   return {
     readInstalledVersion,
+    syncPolicy,
     getInstallMode,
     getStatus,
     checkForUpdate,

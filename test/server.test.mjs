@@ -2297,3 +2297,11 @@ test('direct tag update rejects unresolved tagConflict and failed rename preserv
     rmSync(metaFile, { recursive: true, force: true });
   }
 });
+
+test('preview release preferences default off and survive mode changes', async () => {
+  assert.equal((await call('preferences', {})).subscribePrerelease, false);
+  assert.equal((await call('preferences', { subscribePrerelease: true })).subscribePrerelease, true);
+  await assert.rejects(call('preferences', { subscribePrerelease: 1 }));
+  assert.equal((await call('preferences', { pluginUpdateMode: 'off' })).subscribePrerelease, true);
+  assert.equal((await call('update-status', {})).subscribePrerelease, true);
+});

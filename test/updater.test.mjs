@@ -88,7 +88,7 @@ test('checkForUpdate falls back to raw manifest when releases API fails', async 
   assert.equal(status.updateAvailable, true);
 });
 
-test('git update channel enforces dev-repo isolation, clean tree, main branch, and ff-only pull', async () => {
+test('git update channel enforces dev-repo isolation, clean tree, main branch, and ff-only merge of the checked ref', async () => {
   const devBox = makeSandbox('2.3.4', { withGit: true, underInstalledDir: false });
   const devUpdater = createPluginUpdater({
     pluginRoot: devBox.pluginRoot,
@@ -113,7 +113,8 @@ test('git update channel enforces dev-repo isolation, clean tree, main branch, a
       if (args.includes('fetch')) return { stdout: '', stderr: '' };
       if (args.includes('show')) return { stdout: JSON.stringify({ version: '2.5.0' }), stderr: '' };
       if (args.includes('merge-base')) return { stdout: '', stderr: '' };
-      if (args.includes('pull')) {
+      if (args.includes('merge')) {
+        assert.ok(args.includes('--ff-only'));
         writeFileSync(join(instBox.pluginRoot, 'plugin.json'), JSON.stringify({ name: 'archive-manager', version: '2.5.0' }));
         return { stdout: 'Fast-forward', stderr: '' };
       }
@@ -191,7 +192,7 @@ function makeArchiveUpdater({
     },
   });
 
-  return { pluginRoot, updater, hookManifest, restartCount: () => restarted };
+  return { pluginRoot, updater, dataDir, tarBuf, hookManifest, restartCount: () => restarted };
 }
 
 test('archive update channel installs hooks, prunes obsolete files, and triggers restart', async () => {
@@ -260,4 +261,95 @@ test('MCP assets are required only from 2.4.4-rc1 onward and omissions preserve 
     assert.equal(result.ok, true, result.message);
     assert.equal(result.currentVersion, version);
   }
+});
+
+test('RC serial numbers sort numerically without changing ordinary prerelease identifiers', () => {
+  const versions = ['2.5.1','2.6.0-rc1','2.6.0-rc2','2.6.0-rc9','2.6.0-rc10','2.6.0','2.6.1'];
+  assert.deepEqual([...versions].reverse().sort(compareSemver), versions);
+  assert.ok(compareSemver('1.0.0-beta2','1.0.0-beta10') > 0);
+});
+
+const previewRelease = version => ({ tag_name: 'v' + version, prerelease: true, draft: false });
+const confirmPreview = version => ({ channel: 'prerelease', version, confirmed: true });
+
+test('release channels reject RC leakage and isolate list failures, disabled checks and late replies', async () => {
+  let enabled = false, mode = 'manual', failPreview = false, stable = '2.5.1', calls = 0, resume;
+  const updater = createPluginUpdater({
+    ...makeSandbox('2.6.0-rc1'), getSubscribePrerelease: () => enabled, getUpdateMode: () => mode,
+    fetchImpl: async url => {
+      calls++;
+      if (url.endsWith('/latest')) return Response.json({ tag_name: 'v' + stable });
+      if (url.endsWith('plugin.json')) return Response.json({ version: '2.7.0-rc1' });
+      if (failPreview) return new Response('', { status: 500 });
+      if (resume === true) await new Promise(resolve => { resume = resolve; });
+      return Response.json([previewRelease('2.6.0-rc2'), { ...previewRelease('9.0.0-rc1'), draft: true },
+        previewRelease('2.6.0-rc10'), { tag_name: 'v2.6.1', prerelease: false }]);
+    },
+  });
+  assert.equal((await updater.checkForUpdate()).prereleaseAvailable, false);
+  assert.equal(calls, 1);
+  enabled = true;
+  let status = await updater.checkForUpdate();
+  assert.equal(status.prereleaseVersion, '2.6.0-rc10');
+  assert.equal(status.latestVersion, stable);
+  assert.equal(status.updateAvailable, false);
+  failPreview = true;
+  status = await updater.checkForUpdate({ force: true });
+  assert.ok(status.prereleaseError);
+  assert.equal(status.prereleaseAvailable, false);
+  assert.equal(status.latestVersion, stable);
+  stable = '2.7.0-rc1';
+  enabled = false;
+  assert.equal((await updater.checkForUpdate()).latestVersion, '');
+  failPreview = false;
+  stable = '2.5.1';
+  enabled = true;
+  resume = true;
+  const pending = updater.checkForUpdate();
+  await new Promise(resolve => setImmediate(resolve));
+  enabled = false;
+  assert.equal(updater.getStatus().prereleaseVersion, '');
+  resume();
+  await pending;
+  assert.equal(updater.getStatus().prereleaseAvailable, false);
+  const before = calls;
+  mode = 'off';
+  await updater.checkForUpdate();
+  assert.equal(calls, before);
+});
+
+test('RC install is explicit, version-locked, archive-only, and never automatic', async () => {
+  const version = '2.6.0-rc2';
+  const box = makeArchiveUpdater({ version });
+  let subscribed = true, downloads = 0, remote = version;
+  const options = {
+    ...box, getSubscribePrerelease: () => subscribed, getUpdateMode: () => 'auto',
+    fetchImpl: async url => {
+      if (url.endsWith('/latest')) return Response.json({ tag_name: 'v2.3.4' });
+      if (url.includes('api.github.com')) return Response.json([previewRelease(remote)]);
+      assert.ok(url.includes('/tags/v' + remote));
+      downloads++;
+      return new Response(box.tarBuf);
+    },
+  };
+  const gitUpdater = createPluginUpdater({ ...options, ...makeSandbox('2.5.1', { withGit: true }) });
+  await gitUpdater.checkForUpdate();
+  assert.equal((await gitUpdater.applyUpdate(confirmPreview(version))).ok, false);
+  const updater = createPluginUpdater(options);
+  assert.equal((await updater.checkForUpdate()).prereleaseAvailable, true);
+  for (const patch of [{ confirmed: false }, { version: '2.6.0-rc1' }, { isAuto: true }]) {
+    assert.equal((await updater.applyUpdate({ ...confirmPreview(version), ...patch })).ok, false);
+  }
+  subscribed = false;
+  assert.equal((await updater.applyUpdate(confirmPreview(version))).ok, false);
+  assert.equal(downloads, 0);
+  subscribed = true;
+  remote = '2.6.0-rc3';
+  await updater.checkForUpdate({ force: true });
+  assert.equal((await updater.applyUpdate(confirmPreview(remote))).ok, false);
+  assert.equal(updater.readInstalledVersion(), '2.3.4');
+  remote = version;
+  await updater.checkForUpdate({ force: true });
+  assert.equal((await updater.applyUpdate(confirmPreview(version))).ok, true);
+  assert.equal(updater.readInstalledVersion(), version);
 });
