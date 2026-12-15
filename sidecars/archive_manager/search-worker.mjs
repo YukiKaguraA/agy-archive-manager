@@ -1,7 +1,8 @@
 import { DatabaseSync } from 'node:sqlite';
 import { parentPort, workerData } from 'node:worker_threads';
 
-const { pending, words, mode, dbPath } = workerData;
+const { pending, words, mode, dbPath, scope } = workerData;
+const fieldRoles = { user_body: 'user', agent_body: 'assistant', title: 'metadata' };
 const makeCandidates = () => new Map(pending.map(([id, terms]) => [id, new Set(terms)]));
 let candidates = makeCandidates();
 const snippets = new Map();
@@ -37,7 +38,7 @@ function scanFields(db, columns) {
       for (const term of missing) {
         if (lower.includes(term)) {
           missing.delete(term);
-          if (!snippets.get(id)) snippets.set(id, excerpt(text, term));
+          if (!snippets.has(id)) snippets.set(id, { matchSource: fieldRoles[col], matchSnippet: excerpt(text, term) });
         }
       }
     }
@@ -46,8 +47,12 @@ function scanFields(db, columns) {
 }
 
 function searchIndex(db, columns, ftsWords) {
-  const sql = 'SELECT conversation_id, snippet(conversations_fts,-1,' +
-    "'','','…',12) AS excerpt FROM conversations_fts WHERE conversations_fts MATCH ? AND " + candidateSql;
+  // Ask FTS5 to mark the matching column(s) explicitly, including when titles and bodies share terms.
+  const fieldOrder = db.prepare('PRAGMA table_info(conversations_fts)').all().map(col => col.name);
+  const excerpts = columns.map(col =>
+    "snippet(conversations_fts," + fieldOrder.indexOf(col) + ",char(1),char(2),'…',12) AS " + col);
+  const sql = 'SELECT conversation_id, ' + excerpts.join(', ') +
+    ' FROM conversations_fts WHERE conversations_fts MATCH ? AND ' + candidateSql;
   const find = db.prepare(sql);
   for (const word of ftsWords) {
     const need = [...candidates].filter(([, missing]) => missing.has(word)).map(([id]) => id);
@@ -56,7 +61,12 @@ function searchIndex(db, columns, ftsWords) {
     const phrase = '{' + columns.join(' ') + '} : "' + word.replaceAll('"', '""') + '"';
     for (const row of find.iterate(phrase, JSON.stringify(need))) {
       candidates.get(row.conversation_id).delete(word);
-      if (!snippets.get(row.conversation_id) && row.excerpt) snippets.set(row.conversation_id, row.excerpt);
+      if (!snippets.has(row.conversation_id)) {
+        const col = columns.find(key => row[key]?.includes('\x01'));
+        if (col) snippets.set(row.conversation_id, {
+          matchSource: fieldRoles[col], matchSnippet: row[col].replace(/[\x01\x02]/g, ''),
+        });
+      }
     }
     // An ID lacking this term cannot satisfy the remaining AND conditions, even across separate chunks.
     for (const id of need) if (candidates.get(id).has(word)) candidates.delete(id);
@@ -70,7 +80,7 @@ function run() {
     db = new DatabaseSync(dbPath, { readOnly: true });
     const schema = db.prepare("SELECT sql FROM sqlite_schema WHERE name = 'conversations_fts'").get();
     const names = new Set(db.prepare('PRAGMA table_info(conversations_fts)').all().map(col => col.name));
-    const columns = ['user_body', 'agent_body', 'title'].filter(name => names.has(name));
+    const columns = Object.keys(fieldRoles).filter(name => names.has(name) && (scope === 'all' || fieldRoles[name] === scope));
     if (!names.has('conversation_id') || !columns.length) return { hits: [], warning: 'ftsUnreadable' };
     const hasFts5 = /\bUSING\s+fts5\s*\(/i.test(schema?.sql || '');
     let ftsFailed = false;
@@ -92,7 +102,7 @@ function run() {
     } else {
       scanFields(db, columns);
     }
-    const hits = [...candidates].filter(([, missing]) => !missing.size).map(([id]) => [id, snippets.get(id) || '']);
+    const hits = [...candidates].filter(([, missing]) => !missing.size).map(([id]) => [id, snippets.get(id) || { matchSource: 'body', matchSnippet: '' }]);
     return { hits, warning: mode === 'keywords' && (!hasFts5 || ftsFailed) ? 'keywordFallback' : undefined };
   } catch {
     return { hits: [], warning: 'ftsUnreadable' };

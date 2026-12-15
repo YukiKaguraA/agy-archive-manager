@@ -1208,6 +1208,28 @@ function timePresetBounds(preset, now) {
   }
 }
 
+function customDateBounds({ dateFrom = '', dateTo = '' }) {
+  function midnight(value, end) {
+    if (value === '') return end ? Infinity : -Infinity;
+    if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) throw new Error(t('invalidSearchDate'));
+    const [y, m, d] = value.split('-').map(Number);
+    const date = new Date(y, m - 1, d);
+    if (date.getFullYear() !== y || date.getMonth() !== m - 1 || date.getDate() !== d) {
+      throw new Error(t('invalidSearchDate'));
+    }
+    // Local calendar arithmetic handles 23/25-hour days without clipping the selected date.
+    return end ? new Date(y, m - 1, d + 1).getTime() : date.getTime();
+  }
+  const start = midnight(dateFrom, false), end = midnight(dateTo, true);
+  if (start >= end) throw new Error(t('invalidSearchDate'));
+  return dateFrom || dateTo ? [start, end] : null;
+}
+
+function checkedSearchScope(scope = 'all') {
+  if (!['all', 'metadata', 'user', 'assistant'].includes(scope)) throw new Error(t('invalidSearchRange'));
+  return scope;
+}
+
 function matchesTimePreset(timestamp, bounds) {
   return !bounds || (Number.isFinite(timestamp) && timestamp > 0 && timestamp >= bounds[0] && timestamp < bounds[1]);
 }
@@ -1225,6 +1247,8 @@ registerApi('/api/conversations', async (data) => {
   const sort = String(data.sort || 'updated');
   const forkOnly = data.forkOnly === true;
   const staleDays = Math.max(1, Number(data.staleDays) || 7);
+  const searchScope = checkedSearchScope(data.searchScope);
+  const customBounds = data.timePreset === 'custom' ? customDateBounds(data) : null;
   const requestedPreset = typeof data.timePreset === 'string' ? data.timePreset.trim() : '';
   const timePreset = VALID_TIME_PRESETS.has(requestedPreset) ? requestedPreset : '';
   const now = new Date();
@@ -1237,7 +1261,7 @@ registerApi('/api/conversations', async (data) => {
   if (signal?.aborted) return cancelled;
   const snapshot = await loadSnapshot(data, paged);
   if (signal?.aborted) return cancelled;
-  const filters = [tab, query, searchMode, filterProjectKey, groupKey, project, tag, sort, staleDays, grouped, forkOnly];
+  const filters = [tab, query, searchMode, searchScope, customBounds, filterProjectKey, groupKey, project, tag, sort, staleDays, grouped, forkOnly];
   if (timePreset) filters.push(timePreset, dayBucket);
   const key = JSON.stringify(filters);
   let result = snapshot.results.get(key);
@@ -1257,7 +1281,7 @@ registerApi('/api/conversations', async (data) => {
     }
     for (const c of scope) for (const value of c.tags) tags.add(value);
     if (tab !== 'trash') for (const value of snapshot.savedTags) tags.add(value);
-    const bounds = timePreset ? timePresetBounds(timePreset, now) : null;
+    const bounds = timePreset ? timePresetBounds(timePreset, now) : customBounds;
     let filtered = (tab === 'stale' ? stale : scope).filter(c =>
       (tab !== 'archived' || c.archived) && (tab !== 'active' || !c.archived) && (tab !== 'starred' || c.starred) &&
       (!filterProjectKey || c.projectKey === filterProjectKey) && (filterProjectKey || !project || c.project === project) &&
@@ -1266,7 +1290,7 @@ registerApi('/api/conversations', async (data) => {
       matchesTimePreset(c.lastModifiedMs, bounds));
     const warnings = [...snapshot.warnings];
     if (query) {
-      const search = await filterSearch(filtered, query, searchMode, SUMMARIES_DB, signal);
+      const search = await filterSearch(filtered, query, searchMode, SUMMARIES_DB, signal, searchScope);
       if (signal?.aborted) return cancelled;
       filtered = search.items;
       if (search.warning) warnings.push(t(search.warning));

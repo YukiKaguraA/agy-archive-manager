@@ -2305,3 +2305,49 @@ test('preview release preferences default off and survive mode changes', async (
   assert.equal((await call('preferences', { pluginUpdateMode: 'off' })).subscribePrerelease, true);
   assert.equal((await call('update-status', {})).subscribePrerelease, true);
 });
+
+test('speaker, metadata and global searches keep the same workspace snapshot but independent scope', async () => {
+  addConversation('scoped');
+  conversations.get('scoped').annotations.title = 'label';
+  conversations.get('scoped').annotations.tags = ['tagged'];
+  conversations.get('scoped').annotations.groupId = 'private';
+  mkdirSync(agyDir, { recursive: true });
+  const db = new DatabaseSync(dbFile);
+  db.exec('CREATE VIRTUAL TABLE conversations_fts USING fts5(conversation_id UNINDEXED, title, user_body, agent_body)');
+  db.prepare('INSERT INTO conversations_fts VALUES(?,?,?,?)').run('scoped', 'label', 'apple 预发布', 'orange 路径');
+  db.close();
+  const { snapshotId } = await call('conversations', { tab:'all', pageSize: 50 });
+  const search = async (query, searchScope, searchMode = 'keywords') =>
+    (await call('conversations', { tab: 'all', pageSize: 50, snapshotId, query, searchScope, searchMode })).items;
+  assert.equal((await search('apple orange', 'all')).length, 1);
+  assert.equal((await search('apple orange', 'user')).length, 0);
+  assert.equal((await search('apple label', 'user')).length, 0);
+  assert.equal((await search('预发布', 'user', 'literal'))[0].matchSource, 'user');
+  assert.equal((await search('orange', 'assistant'))[0].matchSource, 'assistant');
+  assert.equal((await search('orange', 'user')).length, 0);
+  assert.equal((await search('apple', 'metadata')).length, 0);
+  assert.equal((await search('tagged label', 'metadata'))[0].matchSource, 'metadata');
+  assert.equal((await search('private', 'metadata')).length, 0);
+  await assert.rejects(search('apple', 'all OR 1'));
+});
+
+test('custom local dates include the entire last day and validate leap days and reversed bounds', async () => {
+  for (const [id, date] of [['start', new Date(2024,1,29)], ['end', new Date(2024,1,29,23,59,59,999)],
+      ['next', new Date(2024,2,1)], ['previous', new Date(2023,11,31,23,59,59)]]) {
+    addConversation(id);
+    conversations.get(id).state.updateTime = date.toISOString();
+  }
+  const {snapshotId} = await call('conversations', { tab: 'all', pageSize: 50 });
+  const search = async (dateFrom, dateTo) => (await call('conversations', {
+    tab: 'all', timePreset: 'custom', dateFrom, dateTo, pageSize: 50, snapshotId,
+  })).items.map(x => x.id).sort();
+  assert.deepEqual(await search('2024-02-29','2024-02-29'), ['end','start']);
+  assert.deepEqual(await search('2024-03-01',''), ['next']);
+  assert.deepEqual(await search('', '2023-12-31'), ['previous']);
+  assert.deepEqual(await search('2023-12-31','2024-02-29'), ['end','previous','start']);
+  assert.equal((await search('', '')).length, 4);
+  for (const day of ['2023-02-29','2024-09-31','2024-2-8','0099-01-01',3,null]) {
+    await assert.rejects(search(day, ''));
+  }
+  await assert.rejects(search('2024-03-01', '2024-02-29'));
+});
