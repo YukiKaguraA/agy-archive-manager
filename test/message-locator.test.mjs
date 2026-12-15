@@ -33,3 +33,16 @@ test('message hits limit results, retain visible identity, and never search acti
   assert.equal(matchingMessages(messages, index, 'apple pear', 'keywords', 'all').hits[2].role, 'assistant');
   assert.equal(matchingMessages(messages, index, 'pear', 'literal', 'metadata').hits.length, 0);
 });
+
+test('keyword matches use unicode61 token boundaries and locate the matching occurrence', () => {
+  const messages = ['sidecar','scar','cart','汉car','car','carpet ' + '.'.repeat(150) + ' CAR!', 'CÁR'].map(prompt);
+  const index = indexMessages(messages);
+  const result = matchingMessages(messages, index, 'car', 'keywords', 'user', { matchSource:'user', matchSnippet:'car' });
+  assert.deepEqual(result.hits.map(hit => hit.locator.stepIndex), [4,5,6]);
+  assert.match(result.hits[1].snippet, / CAR!$/);
+  assert.equal(result.hasMore, false);
+  assert.deepEqual(matchingMessages(messages, index, 'car', 'keywords', 'user', { matchFts:false })
+    .hits.map(hit => hit.locator.stepIndex), [0,1,2]);
+  assert.deepEqual(matchingMessages(messages, index, 'car', 'literal', 'user')
+    .hits.map(hit => hit.locator.stepIndex), [0,1,2]);
+});

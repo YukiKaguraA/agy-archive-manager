@@ -564,12 +564,15 @@ export function createPluginUpdater({
       };
     }
 
-    const remoteRef = `origin/${branch}`;
     await runExecFile('git', ['-C', pluginRoot, 'fetch', 'origin', branch, '--tags']);
+    // A background fetch can move the remote ref during validation. Pin one immutable commit.
+    const fetched = await runExecFile('git', ['-C', pluginRoot, 'rev-parse', '--verify', 'FETCH_HEAD^{commit}']);
+    const remoteSha = fetched.stdout?.trim();
+    if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i.test(remoteSha)) throw new Error(t('updatePackageInvalid'));
 
     let remoteVersion = '';
     try {
-      const showRes = await runExecFile('git', ['-C', pluginRoot, 'show', `${remoteRef}:plugin.json`]);
+      const showRes = await runExecFile('git', ['-C', pluginRoot, 'show', `${remoteSha}:plugin.json`]);
       const parsed = JSON.parse(showRes.stdout || '{}');
       const raw = typeof parsed?.version === 'string' ? parsed.version.trim() : '';
       if (isValidSemver(raw)) remoteVersion = raw.replace(/^v/i, '');
@@ -596,7 +599,7 @@ export function createPluginUpdater({
     }
 
     try {
-      await runExecFile('git', ['-C', pluginRoot, 'merge-base', '--is-ancestor', 'HEAD', remoteRef]);
+      await runExecFile('git', ['-C', pluginRoot, 'merge-base', '--is-ancestor', 'HEAD', remoteSha]);
     } catch {
       const msg = t('updateDiverged');
       if (!isAuto) state.lastError = msg;
@@ -613,7 +616,7 @@ export function createPluginUpdater({
     }
 
     if (syncPolicy() !== owner || previousVersion !== readInstalledVersion()) throw new Error(t('updatePackageInvalid'));
-    await runExecFile('git', ['-C', pluginRoot, 'merge', '--ff-only', remoteRef]);
+    await runExecFile('git', ['-C', pluginRoot, 'merge', '--ff-only', remoteSha]);
     await verifyCoreJsSyntax(pluginRoot);
     const currentVersion = readInstalledVersion();
     const result = {

@@ -20,6 +20,9 @@ const metaFile = join(dataDir, 'meta.json');
 const preferencesFile = join(dataDir, 'preferences.json');
 const dbFile = join(agyDir, 'conversation_summaries.db');
 const routes = new Map();
+const updateRoot = join(home, 'test-plugin');
+mkdirSync(updateRoot);
+writeFileSync(join(updateRoot, 'plugin.json'), JSON.stringify({ name:'archive-manager', version:'2.6.0-rc1' }));
 let archivedCount;
 let onProjectOrder;
 const explorerCalls = [];
@@ -54,6 +57,14 @@ const hooks = registerHooks({
           fixture.explorerCalls.push({ file, args, options });
           done(null, { stdout: fixture.commandOutput(), stderr: '' });
         }`)}`, shortCircuit: true };
+    }
+    if (specifier === './plugin-updater.mjs' && context.parentURL?.endsWith('/server.mjs')) {
+      // Exercise the real update routes without targeting the checkout or restarting the test host.
+      return { url: `data:text/javascript,${encodeURIComponent(`
+        import { createPluginUpdater as create } from ${JSON.stringify(new URL(specifier, context.parentURL).href)};
+        export const createPluginUpdater = options => create({
+          ...options, pluginRoot: ${JSON.stringify(updateRoot)}, onRestart() {}
+        });`)}`, shortCircuit: true };
     }
     if (specifier === 'sidecar_sdk') {
       return { url: `data:text/javascript,${encodeURIComponent(`
@@ -2145,6 +2156,7 @@ test('keyword search falls back to streamed chunks when the FTS5 index lacks col
   const result = await call('conversations',{tab:'all',query:'apple orange',searchMode:'keywords',locale:'en'});
   assert.deepEqual(result.items.map(item=>item.id),['reduced-index']);
   assert.ok(result.warnings.some(warning=>warning.includes('Keyword indexing')));
+  assert.equal(result.items[0].matchFts, false);
 });
 
 test('a malformed edit cannot silently clear native tags', async () => {
@@ -2501,4 +2513,64 @@ test('an attachment-only transcript has a visible question even without assistan
   assert.equal(preview.messages[0].stepIndex, 8);
   assert.equal(preview.messages[0].timestamp,'2026-01-01T18:35:00Z');
   assert.equal(preview.forkable, false);
+});
+
+test('expanded keyword results skip substring matches before the actual indexed car token', async () => {
+  const conversationId = 'whole-word';
+  addConversation(conversationId);
+  const words = ['sidecar', 'scar', 'cart', 'car'];
+  writeTranscript(conversationId, 'transcript_full.jsonl', words.map((word, i) => user(i + 1, word)));
+  mkdirSync(agyDir, { recursive: true });
+  const db = new DatabaseSync(dbFile);
+  db.exec('CREATE VIRTUAL TABLE conversations_fts USING fts5(conversation_id UNINDEXED, title, user_body, agent_body)');
+  const add = db.prepare('INSERT INTO conversations_fts VALUES(?,?,?,?)');
+  for (const word of words) add.run(conversationId, '', word, '');
+  db.close();
+  const body = { query:'car', tab:'active', searchScope:'user', searchMode:'keywords' };
+  const [card] = (await call('conversations', body)).items;
+  assert.equal(card.matchSnippet, 'car');
+  assert.equal(card.matchFts, true);
+  const hits = await call('search-hits', { ...body, conversationId, matchSource:card.matchSource,
+    matchSnippet:card.matchSnippet, matchFts:card.matchFts });
+  assert.deepEqual(hits.hits.map(hit => hit.locator.stepIndex), [4]);
+  assert.deepEqual(hits.primary, hits.hits[0].locator);
+  assert.equal(hits.hasMore, false);
+  const literal = await call('search-hits', { ...body, conversationId, searchMode:'literal' });
+  assert.deepEqual(literal.hits.map(hit => hit.locator.stepIndex), [1,2,3]);
+});
+
+test('unsubscribing via preferences revokes a manual preview download before the updater writes it', async () => {
+  const previousFetch = globalThis.fetch;
+  const started = Promise.withResolvers(), release = Promise.withResolvers();
+  const version = '9.9.9-rc1';
+  let bodyReads = 0, pending;
+  globalThis.fetch = async (url, options) => {
+    if (url.endsWith('/releases/latest')) return Response.json({ tag_name:'v9.9.8' });
+    if (url.includes('releases?per_page=')) return Response.json([{ tag_name:'v' + version, prerelease:true }]);
+    if (!url.endsWith('/v' + version + '.tar.gz')) return previousFetch(url, options);
+    started.resolve();
+    await release.promise;
+    return { ok:true, url, arrayBuffer() { bodyReads++; return new ArrayBuffer(100); } };
+  };
+  try {
+    await call('preferences', { subscribePrerelease:true });
+    assert.equal((await call('check-update', {})).prereleaseVersion, version);
+    pending = call('apply-update', { channel:'prerelease', version, confirmed:true });
+    await Promise.race([started.promise, pending.then(() => assert.fail('download did not start'))]);
+    const settings = await Promise.race([
+      call('preferences', { subscribePrerelease:false }),
+      delay(1000, null, { ref:false }),
+    ]);
+    assert.equal(settings?.subscribePrerelease, false, 'preferences blocked on download');
+    release.resolve();
+    assert.equal((await pending).ok, false);
+    assert.equal(bodyReads, 0);
+    assert.deepEqual(readdirSync(updateRoot), ['plugin.json']);
+    assert.equal(JSON.parse(readFileSync(join(updateRoot, 'plugin.json'))).version, '2.6.0-rc1');
+    assert.equal(readdirSync(dataDir).some(name => name.startsWith('.update-staging-')), false);
+  } finally {
+    release.resolve();
+    await pending;
+    globalThis.fetch = previousFetch;
+  }
 });

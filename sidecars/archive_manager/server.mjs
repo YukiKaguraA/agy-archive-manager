@@ -2648,8 +2648,9 @@ registerApi('/api/update-status', async (data) => {
 });
 
 registerApi('/api/check-update', async () => pluginUpdater.checkForUpdate({ force: true }));
-registerApi('/api/apply-update', serializeMutation(async ({ channel, version, confirmed }) =>
-  pluginUpdater.applyUpdate({ isAuto: false, channel, version, confirmed })));
+// The updater serializes installs itself. Preferences must be able to revoke a pending download.
+registerApi('/api/apply-update', async ({ channel, version, confirmed }) =>
+  pluginUpdater.applyUpdate({ isAuto: false, channel, version, confirmed }));
 
 app.run();
 

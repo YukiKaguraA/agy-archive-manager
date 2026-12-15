@@ -102,6 +102,8 @@ test('git update channel enforces dev-repo isolation, clean tree, main branch, a
   let dirty = ' M plugin.json\n';
   let branch = 'feat/test';
   let restarted = 0;
+  let fetchedSha = 'not-a-commit';
+  const gitSteps = [];
   const gitUpdater = createPluginUpdater({
     pluginRoot: instBox.pluginRoot,
     dataDir: instBox.dataDir,
@@ -110,7 +112,9 @@ test('git update channel enforces dev-repo isolation, clean tree, main branch, a
       if (cmd !== 'git') return { stdout: '', stderr: '' };
       if (args.includes('status')) return { stdout: dirty, stderr: '' };
       if (args.includes('--abbrev-ref')) return { stdout: `${branch}\n`, stderr: '' };
+      gitSteps.push(args.slice(2));
       if (args.includes('fetch')) return { stdout: '', stderr: '' };
+      if (args.includes('rev-parse')) return { stdout: fetchedSha + '\n', stderr: '' };
       if (args.includes('show')) return { stdout: JSON.stringify({ version: '2.5.0' }), stderr: '' };
       if (args.includes('merge-base')) return { stdout: '', stderr: '' };
       if (args.includes('merge')) {
@@ -126,7 +130,18 @@ test('git update channel enforces dev-repo isolation, clean tree, main branch, a
   dirty = '';
   assert.equal((await gitUpdater.applyUpdate()).reason, 'not_on_main_branch');
   branch = 'main';
+  assert.equal((await gitUpdater.applyUpdate()).ok, false);
+  assert.equal(gitSteps.some(args => args.includes('merge')), false);
+  gitSteps.length = 0;
+  fetchedSha = 'c'.repeat(40);
   const updated = await gitUpdater.applyUpdate();
+  assert.deepEqual(gitSteps, [
+    ['fetch', 'origin', 'main', '--tags'],
+    ['rev-parse', '--verify', 'FETCH_HEAD^{commit}'],
+    ['show', fetchedSha + ':plugin.json'],
+    ['merge-base', '--is-ancestor', 'HEAD', fetchedSha],
+    ['merge', '--ff-only', fetchedSha],
+  ]);
   assert.equal(updated.ok, true);
   assert.equal(updated.currentVersion, '2.5.0');
   assert.equal(restarted, 1);

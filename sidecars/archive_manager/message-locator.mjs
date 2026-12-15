@@ -56,8 +56,29 @@ function normalized(text) {
   return text.replace(/\s+/gu, ' ').trim().toLowerCase();
 }
 
+function findOccurrence(content, tokens, substrings) {
+  // Mirror the index's unicode61 boundaries and Latin accent folding for
+  // ASCII keywords. Mixed CJK/symbol terms and fallback scans use substrings.
+  if (tokens.size) {
+    for (const match of content.matchAll(/[\p{L}\p{N}\p{Co}][\p{L}\p{N}\p{Co}\p{M}]*/gu)) {
+      const token = match[0].toLowerCase().normalize('NFD').replace(/\p{M}/gu, '');
+      if (tokens.has(token)) return { offset:match.index, length:match[0].length };
+    }
+  }
+  if (substrings.length) {
+    const lower = content.toLowerCase();
+    for (const term of substrings) {
+      const offset = lower.indexOf(term);
+      if (offset >= 0) return { offset, length:term.length };
+    }
+  }
+}
+
 export function matchingMessages(messages, index, query, mode, scope, hint = {}) {
   const words = mode === 'keywords' ? [...new Set(query.split(/\s+/u))] : [query];
+  const tokens = new Set(mode === 'keywords' && hint.matchFts !== false
+    ? words.filter(word => /^[a-z0-9]+$/i.test(word)) : []);
+  const substrings = words.filter(word => !tokens.has(word));
   const hits = [];
   if (!query || scope === 'metadata') return { hits, hasMore: false };
   // The index can choose a different column or chunk from the first chronological
@@ -71,9 +92,8 @@ export function matchingMessages(messages, index, query, mode, scope, hint = {})
     const { role, content, timestamp } = message;
     const locator = index.locators[i];
     if (scope !== 'all' && scope !== role) continue;
-    const lower = content.toLowerCase();
-    const word = words.find(term => lower.includes(term));
-    if (!word) continue;
+    const occurrence = findOccurrence(content, tokens, substrings);
+    if (!occurrence) continue;
     if (snippet && (!hint.matchSource || hint.matchSource === 'body' || hint.matchSource === role) &&
         normalized(content).includes(snippet)) {
       primary = locator;
@@ -85,7 +105,7 @@ export function matchingMessages(messages, index, query, mode, scope, hint = {})
       if (!snippet || matches > 1) break;
       continue;
     }
-    hits.push({ role, timestamp, snippet: excerpt(content, lower.indexOf(word), word.length), locator });
+    hits.push({ role, timestamp, snippet: excerpt(content, occurrence.offset, occurrence.length), locator });
   }
   return { hits, hasMore, primary: matches === 1 ? primary : null };
 }

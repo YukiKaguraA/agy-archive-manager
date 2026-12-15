@@ -102,7 +102,10 @@ function run() {
     } else {
       scanFields(db, columns);
     }
-    const hits = [...candidates].filter(([, missing]) => !missing.size).map(([id]) => [id, snippets.get(id) || { matchSource: 'body', matchSnippet: '' }]);
+    const matchFts = mode === 'keywords' && hasFts5 && !ftsFailed && words.some(isFtsToken);
+    const hits = [...candidates].filter(([, missing]) => !missing.size).map(([id]) => [id, {
+      ...(snippets.get(id) || { matchSource: 'body', matchSnippet: '' }), matchFts,
+    }]);
     return { hits, warning: mode === 'keywords' && (!hasFts5 || ftsFailed) ? 'keywordFallback' : undefined };
   } catch {
     return { hits: [], warning: 'ftsUnreadable' };
