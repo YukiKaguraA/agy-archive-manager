@@ -1,5 +1,7 @@
 import { execFile } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
+import { validateSelection, resolveSelection } from './selection-export.mjs';
+import { buildSelectionMarkdown, saveSelectionMarkdown } from './markdown-export.mjs';
 import { accessSync, closeSync, constants, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, parse, relative, resolve, sep } from 'node:path';
@@ -2489,6 +2491,54 @@ function exportOptions(data) {
     includeActivity: data.includeActivity ?? (preferences.exportIncludeActivity === true),
   };
 }
+
+async function exportSelection(data, save) {
+  validateSelection(data, EXPORT_BATCH_LIMIT, t);
+  const options = { ...exportOptions(data), includeNotes:data.includeNotes === true };
+  const unavailable = group => ({
+    skipped: group.locators?.length ?? new Set(group.bookmarkIds).size, reason:t('exportBatchUnavailable'),
+  });
+  const results = await mapConcurrent(data.groups, NATIVE_BATCH_CONCURRENCY, async group => {
+    const id = group.conversationId;
+    try {
+      const {item,store} = await checkedMessageSession(id);
+      const preview = loadTranscript(id, [], options.includeActivity,
+        options.includeActivity ? activityWorkspaceRoot(item.projectId) : null, true);
+      if (!hasTranscript(preview)) return unavailable(group);
+      const records = bookmarkList(store.conversations[id]);
+      const selected = resolveSelection(preview.messages,records,group,data.wholeTurns);
+      const {title,projectLabel,archived} = item;
+      return { ...selected, id, title, projectLabel, archived, reason:t('excerptMissing'),
+        records:group.bookmarkIds ? JSON.stringify(records) : null };
+    } catch { return unavailable(group); }
+  });
+  // A different conversation may have entered Trash while we awaited the native service.
+  const latest = readMetaStore({writable:false});
+  const entries = [], failed = [];
+  for (const [i,group] of data.groups.entries()) {
+    const meta = latest.conversations[group.conversationId];
+    let result = results[i];
+    if (meta?.trash || (result.records && JSON.stringify(bookmarkList(meta)) !== result.records)) result = unavailable(group);
+    const {records,reason,skipped,...entry} = result;
+    if (skipped) failed.push({group:i, count:skipped, reason});
+    if (entry.messages?.length) entries.push(entry);
+  }
+  const {exportDir,userDisplayName,assistantDisplayName} = options.preferences;
+  const token = createHash('sha256').update(JSON.stringify([data.title,data.groups,entries,failed,
+    options.redactSecrets,options.includeFrontmatter,options.includeActivity,options.includeNotes,
+    Boolean(data.wholeTurns),exportDir,userDisplayName,assistantDisplayName,getRequestLanguage()])).digest('hex');
+  const review = {token, failed, skipped:failed.reduce((sum,x)=>sum+x.count,0),conversationCount:entries.length,
+    messageCount:entries.reduce((sum,x)=>sum+x.messages.length,0),
+    bookmarkCount:entries.reduce((sum,x)=>sum+x.bookmarkCount,0),exportDir:exportDir || DEFAULT_EXPORT_DIR};
+  if (!save) return review;
+  if (!entries.length || data.token !== token) return { ...review, changed:true, message:t('selectionChanged') };
+  const markdown = buildSelectionMarkdown(entries,data.title,options);
+  try {
+    return { ok:true, ...saveSelectionMarkdown(review.exportDir,data.title,markdown,options.redactSecrets) };
+  } catch (err) { throw new Error(t('exportBatchWriteFailed'),{cause:err}); }
+}
+registerApi('/api/export-selection/preview', data => exportSelection(data,false));
+registerApi('/api/export-selection', data => exportSelection(data,true));
 
 registerApi('/api/export', async (data) => {
   const id = String(data.conversationId || '').trim();

@@ -2641,3 +2641,65 @@ test('reading progress stays hidden through Trash, returns on restore and disapp
   await call('purge-trash',ids);
   assert.equal((await call('preferences',{})).readingPositionCount,0);
 });
+
+test('selection export merges only requested bookmarks and checks the approved snapshot before writing',async()=>{
+  const exportDir=join(home,'excerpt-dir');
+  await call('preferences',{exportDir,exportFrontmatter:true,exportRedactSecrets:true});
+  const groups=[];
+  for (const id of ['snippet-2','snippet-1']) {
+    addConversation(id,{archived:id==='snippet-1'});
+    writeTranscript(id,'transcript_full.jsonl',[user(590,'excluded '+id),user(590,'question '+id),reply(591,'answer '+id)]);
+    const {messages}=await call('preview',{conversationId:id});
+    const {bookmark}=await call('bookmarks/add',{conversationId:id,locator:messages[2].locator,label:'secret label',note:'api_key=synthetic-private-test-secret'});
+    groups.push({conversationId:id,bookmarkIds:[bookmark.id]});
+  }
+  const data={groups,title:'Collection',locale:'en'};
+  const review=await call('export-selection/preview',data);
+  assert.equal(review.messageCount,2);
+  assert.equal(review.conversationCount,2);
+  assert.doesNotMatch(JSON.stringify(review),/excluded|secret label|answer snippet/);
+  assert.deepEqual(readdirSync(exportDir),[]);
+  const approved={...data,token:review.token};
+  const one=await call('export-selection',approved);
+  const md=readFileSync(one.savedPath,'utf8');
+  assert.ok(md.indexOf('answer snippet-2')<md.indexOf('answer snippet-1'));
+  assert.match(md,/answer snippet-2/);
+  assert.doesNotMatch(md,/secret label|excluded|question snippet|synthetic-private/);
+  assert.equal(md.match(/^exported_at:/gm).length,1);
+  const two=await call('export-selection',approved);
+  assert.notEqual(one.savedPath,two.savedPath);
+  const turns={...data,wholeTurns:true,includeNotes:true};
+  const full=await call('export-selection/preview',turns);
+  assert.equal(full.messageCount,4);
+  const file=await call('export-selection',{...turns,token:full.token});
+  const expanded=readFileSync(file.savedPath,'utf8');
+  assert.match(expanded,/question snippet-1/);
+  assert.match(expanded,/secret label/);
+  assert.doesNotMatch(expanded,/excluded|synthetic-private-test/);
+  await call('trash',{conversationIds:['snippet-2']});
+  const changed=await call('export-selection',approved);
+  assert.equal(changed.changed,true);
+  assert.equal(changed.skipped,1);
+  assert.equal(readdirSync(exportDir).length,3);
+  const partial=await call('export-selection',{...data,token:changed.token});
+  assert.doesNotMatch(readFileSync(partial.savedPath,'utf8'),/snippet-2/);
+});
+test('selection export rejects a changed or incomplete message, unsafe paths and oversized batches',async()=>{
+  const conversationId='partial';
+  const exportDir=join(home,'partial-output');
+  await call('preferences',{exportDir});
+  addConversation(conversationId);
+  writeTranscript(conversationId,'transcript_full.jsonl',[user(1,'visible'),reply(2,'omitted')]);
+  const {messages}=await call('preview',{conversationId});
+  const data={groups:[{conversationId,locators:[messages[0].locator]}],title:'A'};
+  const preview=await call('export-selection/preview',data);
+  assert.equal(preview.messageCount,1);
+  for(const title of ['../bad','C:\\unsafe','CON','']) await assert.rejects(call('export-selection/preview',{...data,title}));
+  await assert.rejects(call('export-selection/preview',{...data,groups:Array.from({length:101},(_,i)=>({conversationId:'s'+i,bookmarkIds:['b']}))}));
+  await assert.rejects(call('export-selection/preview',{...data,groups:[{conversationId,locators:[{content:'forged'}]}]}));
+  writeTranscript(conversationId,'transcript_full.jsonl',[user(1,'changed')]);
+  const outcome=await call('export-selection',{...data,token:preview.token});
+  assert.equal(outcome.changed,true);
+  assert.equal(outcome.messageCount,0);
+  assert.deepEqual(readdirSync(exportDir),[]);
+});

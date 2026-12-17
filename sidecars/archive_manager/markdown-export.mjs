@@ -328,3 +328,52 @@ export function saveBatchMarkdownExport({
     files: files.map(({ id, title, filename, savedPath }) => ({ id, title, filename, savedPath })),
   };
 }
+
+export function buildSelectionMarkdown(entries, title, {
+  redactSecrets, includeFrontmatter, includeActivity, includeNotes, preferences, t, exportedAt = new Date().toISOString(),
+}) {
+  const display = value => exportText(String(value ?? ''),redactSecrets);
+  const text = value => inlineMarkdown(display(value));
+  const count = entries.reduce((sum,e) => sum+e.messages.length,0);
+  const marks = entries.reduce((sum,e) => sum+e.bookmarkCount,0);
+  const lines = [];
+  if (includeFrontmatter) lines.push('---','title: ' + formatYamlScalar(display(title)),
+    'type: conversation-excerpts','exported_at: ' + formatYamlScalar(exportedAt),
+    'conversation_count: ' + entries.length,'message_count: ' + count,'---','');
+  lines.push('# ' + text(title),'','- ' + t('excerptTime') + ': ' + exportedAt,
+    '- ' + t('excerptSessions') + ': ' + entries.length,
+    ...(marks ? ['- ' + t('excerptMarks') + ': ' + marks] : []),
+    '- ' + t('excerptCount') + ': ' + count,'','---','');
+  const roles = {
+    user: exportRoleName(preferences.userDisplayName,t('exportUser'),redactSecrets),
+    assistant: exportRoleName(preferences.assistantDisplayName,t('exportAssistant'),redactSecrets),
+  };
+  for (const [i,entry] of entries.entries()) {
+    lines.push('## ' + (i+1) + '. ' + text(entry.title),'',
+      '- ' + t('exportProject') + ': ' + text(entry.projectLabel),
+      '- ' + t('exportConversationId') + ': ' + text(entry.id),
+      '- ' + t('exportArchiveStatus') + ': ' + t(entry.archived ? 'exportArchived':'exportUnarchived'),'');
+    for (const [j,msg] of entry.messages.entries()) {
+      const annotations = includeNotes ? msg.annotations || [] : [];
+      const labels = annotations.map(a => a.label).filter(Boolean).map(text);
+      lines.push('### ' + (i+1) + '.' + (j+1) + (labels.length ? ' ' + labels.join(' · ') : ''),'');
+      for (const a of annotations) if (a.note) lines.push('> ' + t('excerptNote') + ': ' + text(a.note),'');
+      lines.push('**' + roles[msg.role] + (msg.timestamp ? ' · ' + text(msg.timestamp) : '') + '**','',display(msg.content));
+      if (includeActivity && msg.role === 'assistant') lines.push(...exportActivity(msg.activity,{redactSecrets,t}));
+      lines.push('','---','');
+    }
+  }
+  return lines.join('\n');
+}
+
+export function saveSelectionMarkdown(exportDir, title, markdown, redactSecrets) {
+  const directories = createExportRoot(exportDir);
+  const stem = sanitizeFilename(exportText(title,redactSecrets)).replace(/[. ]+$/u,'') || 'excerpts';
+  for (let attempt=1; ; attempt++) {
+    const filename = fitFilename(stem,'', (attempt > 1 ? '-' + attempt : '') + '.md');
+    const savedPath = join(exportDir,filename);
+    try { writeExclusive(directories,savedPath,markdown); }
+    catch (err) { if (err.code === 'EEXIST') continue; throw err; }
+    return {filename,savedPath};
+  }
+}
