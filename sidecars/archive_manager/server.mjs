@@ -1402,6 +1402,12 @@ function hasTranscript(preview) {
 
 // Cache only locator indices issued by verified previews, never the transcript bodies.
 const readingIndices = new Map();
+function cacheReadingIndex(id, index) {
+  readingIndices.delete(id);
+  readingIndices.set(id, index);
+  if (readingIndices.size > 12) readingIndices.delete(readingIndices.keys().next().value);
+  return index;
+}
 registerApi('/api/preview', async (data) => {
   const id = String(data.conversationId || '').trim();
   if (!isSafeConversationId(id)) throw new Error(t('missingConversationId'));
@@ -1420,11 +1426,7 @@ registerApi('/api/preview', async (data) => {
   }
   if (navigable && hasTranscript(preview)) {
     const index = indexMessages(preview.messages);
-    if (eligible) {
-      readingIndices.delete(id);
-      readingIndices.set(id,index);
-      if (readingIndices.size > 12) readingIndices.delete(readingIndices.keys().next().value);
-    }
+    if (eligible) cacheReadingIndex(id, index);
     const matches = new Map();
     for (const record of preview.bookmarks) {
       const i = index.resolve(record);
@@ -1466,8 +1468,14 @@ registerApi('/api/reading-position', async ({conversationId}) => {
 });
 registerApi('/api/reading-position/save', serializeMutation(async data => {
   await checkReading(data.conversationId);
-  const index = readingIndices.get(data.conversationId);
-  const locator = index?.locators[index.resolve(data.locator)];
+  let index = readingIndices.get(data.conversationId);
+  if (!index) {
+    // An older window can outlive the preview cache. Revalidate only its own transcript.
+    const preview = loadTranscript(data.conversationId, [], false, undefined, true);
+    if (!hasTranscript(preview)) throw new Error(t('readingInvalid'));
+    index = cacheReadingIndex(data.conversationId, indexMessages(preview.messages));
+  }
+  const locator = index.locators[index.resolve(data.locator)];
   if (!locator) throw new Error(t('readingInvalid'));
   try { return positions.save(data.conversationId, { ...data, locator }); } catch { throw new Error(t('readingFailed')); }
 }));

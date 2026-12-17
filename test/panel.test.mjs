@@ -2273,9 +2273,9 @@ test('excerpt selection ranges respect the visible role and keep hidden selectio
   }));
   state.previewData={id:'x',title:'x',tags:[],source:'transcript_full',messages:messagesForSelection};
   renderPreview(); startPieces('turn',0); state.readRole='user'; renderPreview(); togglePiece(0,true,false); togglePiece(2,true,true)`);
-  assert.deepEqual([...run('selectedMessages().map(m=>m.locator.stepIndex)')],[0,1,2]);
+  assert.deepEqual([...run('[...pieceSelection.values()].map(loc=>loc.stepIndex)')],[0,1,2]);
   run("bulkPieces('invert')");
-  assert.deepEqual([...run('selectedMessages().map(m=>m.locator.stepIndex)')],[1]);
+  assert.deepEqual([...run('[...pieceSelection.values()].map(loc=>loc.stepIndex)')],[1]);
   run("bulkPieces('all')");
   assert.equal(run('pieceCount().hidden'),1);
   run('clearPreview()');
@@ -2310,4 +2310,44 @@ test('late excerpt reviews cannot replace newer counts and a changed selection n
   assert.equal(run('excerptReview.token'),'latest');
   assert.equal(element('excerptDialog').open,true);
   assert.equal(element('excerptSubmit').disabled,false);
+});
+
+test('leaving a narrow preview or switching to Trash flushes before the view becomes hidden', async () => {
+  for (const leave of ["$('backBtn').handlers.click()", "switchTab('trash',{reload:false})"]) {
+    const calls = [];
+    const {run} = createPanel((path,body) => { calls.push([path,body]); return {revision:'new'}; },'en');
+    run(`const d={id:'leaving',reading:{revision:'before'},messages:[{locator:{stepIndex:42}}]};
+      state.previewData=d;
+      const block=document.createElement('div');
+      block.dataset.msgIndex='0';
+      $('pvMessages').appendChild(block);
+      readingIntent=true; trackReading();`);
+    run(leave);
+    await run("writes.get('leaving')");
+    assert.equal(calls.length,1,leave);
+    assert.equal(calls[0][1].locator.stepIndex,42);
+    run("$('pvMessages').getBoundingClientRect=()=>({top:0,height:0})");
+    assert.equal(run('visibleAnchor()'),null);
+  }
+});
+
+test('bulk selection counts unavailable messages locally without submitting placeholders', async () => {
+  const calls=[];
+  const {run,element}=createPanel((path,body)=>{
+    calls.push(body);
+    return {conversationCount:1,messageCount:1,skipped:0,token:'checked'};
+  },'en',{renderMessages:true});
+  await run(`state.previewData={id:'x',title:'x',tags:[],source:'transcript',messages:[
+    {role:'user',emptyPrompt:true,content:'attachment only'},
+    {role:'assistant',content:'valid',locator:{stepIndex:1,role:'assistant',timestamp:'',contentHash:'h'}},
+    {role:'assistant',content:'unverified'}
+  ]};
+  renderPreview(); startPieces('tail',0)`);
+  assert.match(element('excerptStats').textContent,/Skipped 2/);
+  assert.match(element('excerptErrors').textContent,/attachment/i);
+  assert.equal(calls[0].groups[0].locators.length,1);
+  assert.doesNotMatch(JSON.stringify(calls[0]),/attachment only|unverified/);
+  await run("$('excerptDialog').close(); bulkPieces('clear'); togglePiece(1,true,false); exportPieces()");
+  assert.doesNotMatch(element('excerptStats').textContent,/Skipped/);
+  assert.equal(element('excerptErrors').textContent,'');
 });

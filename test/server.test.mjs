@@ -2703,3 +2703,19 @@ test('selection export rejects a changed or incomplete message, unsafe paths and
   assert.equal(outcome.messageCount,0);
   assert.deepEqual(readdirSync(exportDir),[]);
 });
+
+test('an older preview can save after locator cache eviction and still rejects stale messages', async () => {
+  const conversationId='reading-older';
+  addConversation(conversationId);
+  writeTranscript(conversationId,'transcript_full.jsonl',[user(1,'older question')]);
+  const {reading,messages}=await call('preview',{conversationId});
+  for (let i=0;i<12;i++) {
+    const id='reading-cache-'+i;
+    addConversation(id);
+    writeTranscript(id,'transcript_full.jsonl',[user(1,'question '+i)]);
+    await call('preview',{conversationId:id});
+  }
+  const input={conversationId,revision:reading.revision,locator:messages[0].locator,offsetRatio:0.5};
+  await assert.rejects(call('reading-position/save',{...input,locator:{...input.locator,contentHash:'b'.repeat(64)}}));
+  assert.equal((await call('reading-position/save',input)).position.offsetRatio,0.5);
+});

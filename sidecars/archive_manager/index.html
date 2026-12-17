@@ -1636,6 +1636,13 @@
     #excerptMarksList { max-height:25vh; overflow:auto; border-block:1px solid var(--am-border); }
     #excerptMarksList label { padding:5px; overflow-wrap:anywhere; }
     #drawerExport { margin:5px; flex:none; }
+    @container (max-width: 520px) {
+      .msg-head:has(.piece-input) { display:grid; grid-template-columns:auto 1fr auto; gap:4px 6px; }
+      .msg-head .turn-pick { grid-column:2; grid-row:2; max-width:100%; text-align:start; padding:0; }
+      .msg-head:has(.piece-input) .msg-role { grid-column:2; grid-row:1; }
+      .msg-head:has(.piece-input) .msg-mark { grid-column:3; grid-row:1; }
+      .msg-head:has(.piece-input) .msg-ts { grid-row:3; grid-column:2 / -1; font-size:11px; }
+    }
   </style>
 </head>
 <body>
@@ -2687,6 +2694,7 @@
         piecePartial: "仅导出有效内容",
         pieceChats: "会话",
         pieceMessages: "消息",
+        pieceOmitted: "纯附件、空白或无法定位的消息",
         pieceUnavailable: "仅支持可确认来源的正文消息",
         pieceEdit: "调整选择",
         readerFile: "附件或空白提问",
@@ -3074,6 +3082,7 @@
         piecePartial: "Export valid items only",
         pieceChats: "Chats",
         pieceMessages: "Messages",
+        pieceOmitted: "Attachment-only, empty or unverified messages",
         pieceUnavailable: "Only verified transcript messages can be selected",
         pieceEdit: "Edit selection",
         readerFile: "Attachment or empty question",
@@ -3461,6 +3470,7 @@
         piecePartial: "僅匯出有效內容",
         pieceChats: "對話",
         pieceMessages: "訊息",
+        pieceOmitted: "僅有附件、空白或無法定位的訊息",
         pieceUnavailable: "僅支援可確認來源的正文訊息",
         pieceEdit: "調整選取",
         readerFile: "附件或空白提問",
@@ -3848,6 +3858,7 @@
         piecePartial: "有効な項目のみ出力",
         pieceChats: "会話",
         pieceMessages: "メッセージ",
+        pieceOmitted: "添付のみ、空欄、または特定できないメッセージ",
         pieceUnavailable: "確認できた会話本文のみ選択できます",
         pieceEdit: "選択内容を変更",
         readerFile: "添付ファイルまたは空の質問",
@@ -4236,6 +4247,7 @@
         piecePartial: "유효한 항목만 내보내기",
         pieceChats: "대화",
         pieceMessages: "메시지",
+        pieceOmitted: "첨부 파일만 있거나 비어 있거나 확인할 수 없는 메시지",
         pieceUnavailable: "확인된 대화 원문만 선택할 수 있습니다",
         pieceEdit: "선택 수정",
         readerFile: "첨부 파일 또는 빈 질문",
@@ -5093,6 +5105,16 @@
       refreshPreviewMessageLocale();
       if (state.previewData) { updateMetaSummary(state.previewData); renderTagSuggestions(); }
       if (state.previewData) rebuildTimeline();
+      if (state.previewData && picking) {
+        syncPieces();
+        for (const button of $('pvMessages').querySelectorAll('[data-pick-turn]')) {
+          button.textContent = button.title = t('pieceTurn');
+        }
+        for (const input of $('pvMessages').querySelectorAll('[data-piece-index]')) {
+          input.title = t(input.disabled ? 'pieceUnavailable':'pieceOne');
+          input.setAttribute('aria-label',input.title);
+        }
+      }
       if (showingBookmarks()) renderBookmarkList();
       if (state.tagInventory) renderTagsInventory();
       if (state.previewTab === 'stats') renderDetailStats();
@@ -6592,7 +6614,7 @@
             ['role', 'stepIndex', 'timestamp', 'content', 'emptyPrompt'].every(key => message[key] === previous.messages[index][key]) &&
             JSON.stringify(message.locator) === JSON.stringify(previous.messages[index].locator) &&
             JSON.stringify(message.bookmark) === JSON.stringify(previous.messages[index].bookmark) &&
-                    JSON.stringify(message.activity) === JSON.stringify(previous.messages[index].activity));
+            JSON.stringify(message.activity) === JSON.stringify(previous.messages[index].activity));
         if (unchangedMessages) {
           updatePreviewHeaderState();
           refreshPreviewMessageLocale();
@@ -6983,7 +7005,9 @@
 
     function visibleAnchor() {
       const pane = $('pvMessages');
-      const edge = pane.getBoundingClientRect().top + 15;
+      const bounds = pane.getBoundingClientRect();
+      if (!bounds.height) return null;
+      const edge = bounds.top + 15;
       let lo = 0, hi = pane.children.length;
       while (lo < hi) {
         const mid = (lo + hi) >> 1;
@@ -7010,6 +7034,7 @@
     function restoreAnchor(anchor) {
       if (!anchor || !state.previewData || state.previewTab === 'stats') return;
       const pane = $('pvMessages');
+      if (!pane.getBoundingClientRect().height) return;
       const block = pane.querySelector('[data-msg-index="' + anchor.index + '"]');
       if (!block) return;
       stopTracking();
@@ -7238,6 +7263,7 @@
     }
     $('timelineToggle').addEventListener('click', () => {
       const anchor = visibleAnchor();
+      flushProgress();
       timelineOverride = $('turnRail').hidden;
       layoutTimeline();
       restoreAnchor(anchor);
@@ -7322,8 +7348,11 @@
     }
 
     function toggleReader(view) {
+      const anchor = visibleAnchor();
+      flushProgress();
       state.reader = state.reader === view ? '' : view;
       renderReader();
+      restoreAnchor(anchor);
       if (state.reader) $('readerEntries').querySelector('button')?.focus?.({ preventScroll: true });
     }
 
@@ -7422,8 +7451,7 @@
 
     function closeReader() {
       const trigger = state.reader === 'outline' ? 'outlineBtn' : 'readerMarks';
-      state.reader = '';
-      renderReader();
+      toggleReader(state.reader);
       $(trigger).focus();
     }
     $('readerBack').addEventListener('click', () => {
@@ -7665,29 +7693,36 @@
     }
 
     let picking = false, lastPiece = null, catalogPicking = false;
-    const pieceSelection = new Map(), catalogChoice = new Map();
+    const pieceSelection = new Map(), skippedPieces = new Set(), catalogChoice = new Map();
     const messageKey = m => JSON.stringify([m.locator.stepIndex,m.locator.role,m.locator.timestamp,m.locator.contentHash]);
     const bookmarkKey = b => b.conversationId + '/' + b.id;
     function mayPick(d = state.previewData) {
       return d && !d.isSubagent && d.trashedAt == null && state.tab !== 'trash' && d.source !== 'fts';
     }
     function pickable(msg) { return Boolean(msg?.locator && !msg.emptyPrompt && msg.content?.trim()); }
-    function visiblePiece(m) { return pickable(m) && (state.readRole === 'all' || state.readRole === m.role); }
-    function selectedMessages() {
-      return (state.previewData?.messages || []).filter(m => pickable(m) && pieceSelection.has(messageKey(m)));
+    function inReadRole(m) { return state.readRole === 'all' || state.readRole === m.role; }
+    function clearPieces() {
+      pieceSelection.clear();
+      skippedPieces.clear();
+      lastPiece = null;
     }
     function pieceCount() {
       const turns = new Set();
       let hidden = pieceSelection.size;
       for (const [i,m] of (state.previewData?.messages || []).entries()) {
         if (!pickable(m) || !pieceSelection.has(messageKey(m))) continue;
-        if (visiblePiece(m)) hidden--;
+        if (inReadRole(m)) hidden--;
         if (turnIndex.byMessage[i] >= 0) turns.add(turnIndex.byMessage[i]);
       }
       return {hidden,turns:turns.size};
     }
     function setPiece(msg, checked) {
-      if (!pickable(msg)) return;
+      if (!msg) return;
+      if (!pickable(msg)) {
+        if (checked) skippedPieces.add(msg);
+        else skippedPieces.delete(msg);
+        return;
+      }
       const key = messageKey(msg);
       if (checked) pieceSelection.set(key,msg.locator);
       else pieceSelection.delete(key);
@@ -7696,15 +7731,17 @@
       const messages = state.previewData.messages;
       if (shift && lastPiece != null) {
         const a = Math.min(index,lastPiece), b = Math.max(index,lastPiece);
-        for (let i=a; i<=b; i++) if (visiblePiece(messages[i])) setPiece(messages[i],checked);
+        for (let i=a; i<=b; i++) if (inReadRole(messages[i])) setPiece(messages[i],checked);
       } else setPiece(messages[index],checked);
       lastPiece = index;
       syncPieces();
     }
     function bulkPieces(mode) {
-      if (mode === 'clear') pieceSelection.clear();
+      if (mode === 'clear') clearPieces();
       else for (const m of state.previewData.messages) {
-        if (visiblePiece(m)) setPiece(m,mode === 'all' || !pieceSelection.has(messageKey(m)));
+        if (!inReadRole(m)) continue;
+        const selected = pickable(m) ? pieceSelection.has(messageKey(m)) : skippedPieces.has(m);
+        setPiece(m,mode === 'all' || !selected);
       }
       lastPiece = null;
       syncPieces();
@@ -7732,9 +7769,9 @@
     }
     function changePickMode(active, repaint = true) {
       const anchor = repaint && visibleAnchor();
+      if (repaint) flushProgress();
       picking = active;
-      pieceSelection.clear();
-      lastPiece = null;
+      clearPieces();
       if (repaint) { renderPreview(false); restoreAnchor(anchor); }
       syncPieces();
     }
@@ -7746,7 +7783,7 @@
       if (mode === 'one') setPiece(list[index],true);
       if (mode === 'turn') for (const m of collectConversationTurn(list,index).items) setPiece(m,true);
       if (['tail','user','assistant'].includes(mode)) {
-        pieceSelection.clear();
+        clearPieces();
         for (const m of mode === 'tail' ? list.slice(index) : list.filter(m=>m.role === mode)) setPiece(m,true);
         syncPieces();
         return exportPieces();
@@ -7892,7 +7929,9 @@
           escapeHtml(b.label || (msg ? readerText(msg) : getMessageRoleLabel(b.role)+' · #'+b.stepIndex)) + '</span></label>';
       }).join('');
       const name = groups.length === 1 && state.previewData?.id === groups[0].conversationId ? state.previewData.title : '';
-      $('excerptName').value = [new Date().toISOString().slice(0,10),name,t('excerpt')].filter(Boolean).join('_')
+      const now = new Date();
+      const day = new Date(now.getTime() - now.getTimezoneOffset()*60000).toISOString().slice(0,10);
+      $('excerptName').value = [day,name,t('excerpt')].filter(Boolean).join('_')
         .replace(/[<>:"/\\|?*\u0000-\u001f]/g,'_').slice(0,80).trim();
       const prefs = state.preferences;
       $('excerptWhole').checked = $('excerptNotes').checked = false;
@@ -7911,12 +7950,14 @@
     function renderReview(review) {
       excerptReview = review;
       $('excerptSubmit').disabled = !review?.messageCount || excerptBusy;
-      $('excerptSubmit').textContent = t(review?.skipped ? 'piecePartial' : 'pieceConfirm');
+      const unavailable = review && excerptGroups[0]?.locators ? skippedPieces.size : 0;
+      const skipped = (review?.skipped || 0) + unavailable;
+      $('excerptSubmit').textContent = t(skipped ? 'piecePartial' : 'pieceConfirm');
       $('excerptStats').textContent = review ? [t('pieceChats')+' '+number(review.conversationCount),
         review.bookmarkCount ? t('readerMarks')+' '+number(review.bookmarkCount) : '',
         t('pieceMessages')+' '+number(review.messageCount),
-        review.skipped ? t('pieceSkipped')+' '+number(review.skipped) : ''].filter(Boolean).join(' · ') : t('loading');
-      $('excerptErrors').textContent = [review?.message,...(review?.failed || []).map(f=>{
+        skipped ? t('pieceSkipped')+' '+number(skipped) : ''].filter(Boolean).join(' · ') : t('loading');
+      $('excerptErrors').textContent = [review?.message,unavailable ? t('pieceOmitted')+' × '+number(unavailable) : '',...(review?.failed || []).map(f=>{
         const id = excerptGroups[f.group]?.conversationId;
         const title = state.bookmarks.find(b=>b.conversationId === id)?.title || id;
         return title+' × '+number(f.count)+' · '+f.reason;
@@ -7948,7 +7989,7 @@
         if (!result.ok) throw new Error(result.message || t('pieceUnavailable'));
         dialog.close();
         if (!excerptGroups[0].bookmarkIds && picking) changePickMode(false);
-        if (catalogPicking && !localMarkChoices) toggleCatalogPick(false);
+        if (catalogPicking && excerptGroups[0].bookmarkIds && !localMarkChoices) toggleCatalogPick(false);
         showToast(() => t('exported',result.filename),'revealFile',async()=>{
           try { await apiPost('/api/reveal-file',{path:result.savedPath,isFile:true}); }
           catch (err) { showToast(()=>t('revealFailed',err.message)); }
@@ -9331,8 +9372,8 @@
     function switchTab(tab, { reload = true } = {}) {
       if (state.tab === tab) return;
       clearTimeout(searchTimer);
-      state.tab = tab;
       clearPreview();
+      state.tab = tab;
       setSavedView('stars');
       resetFilters();
       document.querySelectorAll('.tab-btn').forEach((b) => {
@@ -9491,6 +9532,7 @@
 
     // Preview toolbar events
     $('backBtn').addEventListener('click', () => {
+      flushProgress();
       $('mainSplit').classList.remove('show-preview');
       for (const [card, { id }] of observedCards) {
         if (id === state.selectedId) card.querySelector('.card-title-button').focus();
@@ -9518,6 +9560,7 @@
     $('pvRevealLogsBtn').addEventListener('click', () => revealConversationLogs(state.previewData?.id));
     $('pvRawBtn').addEventListener('click', () => {
       const anchor = visibleAnchor();
+      flushProgress();
       state.rawMode = !state.rawMode;
       renderPreview(false);
       restoreAnchor(anchor);
@@ -9938,6 +9981,7 @@
       const titles = new Map(batch.map(({ id, title }) => [id, title || id]));
       for (const id of titles.keys()) deletingIds.add(id);
       if (titles.has(state.selectedId)) {
+        flushProgress();
         ++previewRequestId;
         state.previewData = null;
         setPreviewControlsReady(false);
