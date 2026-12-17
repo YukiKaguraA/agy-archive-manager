@@ -2226,3 +2226,42 @@ test('returning from bookmarks restarts a pending search even when an invalidate
   assert.equal(run('state.listReady'), true);
   assert.equal(run('state.items.length'), 0);
 });
+
+test('reader turns preserve attachment boundaries, leading replies and every dense timeline slot', () => {
+  const { run } = createPanel(() => ({}), 'en');
+  run(`const chat=[{role:'assistant'}, {role:'user',emptyPrompt:true}, {role:'assistant',bookmark:{id:'b'}},
+    {role:'user',stepIndex:590},{role:'user',stepIndex:590}]; const turns = indexTurns(chat)`);
+  assert.deepEqual([...run('turns.byMessage')],[-1,0,0,1,2]);
+  assert.deepEqual([...run('turns.rows.map(r=>r.start)')],[1,3,4]);
+  assert.equal(run('turns.rows[0].marks[0]'),2);
+  for(const length of [2,20,40,100,500,1000]) {
+    const bins = run('timelineBins('+length+',560)');
+    assert.equal(bins.length, Math.min(length,40));
+    assert.deepEqual(bins.flatMap(({from,to})=>Array.from({length:to-from},(_,i)=>from+i)).join(','), Array.from({length},(_,i)=>i).join(','));
+  }
+});
+
+test('reading resume yields to explicit navigation and body search, with no FTS or Trash recording', () => {
+  const {run}=createPanel(()=>({}),'en');
+  run(`const loc={role:'user',timestamp:'T',stepIndex:590,contentHash:'id'};
+    const d={id:'x',source:'transcript_full',messages:[{locator:{...loc,contentHash:'other'}},{locator:loc}],
+    reading:{revision:'r',position:{locator:loc,offsetRatio:0.4}}}; state.previewData=d`);
+  assert.equal(run('resumeIndex(d,false,false)'),1);
+  assert.equal(run('resumeIndex(d,true,false)'),-1);
+  assert.equal(run('resumeIndex(d,false,true)'),-1);
+  assert.equal(run("state.searchScope='metadata'; resumeIndex(d,false,false)"),1);
+  assert.equal(run('state.preferences.rememberReadingPosition=false; resumeIndex(d,false,false)'),-1);
+  assert.equal(run("state.preferences.rememberReadingPosition=true; d.source='fts'; resumeIndex(d,false,false)"),-1);
+  assert.equal(run("d.source='transcript'; d.trashedAt=10; resumeIndex(d,false,false)"),-1);
+});
+
+test('reading writes are scoped to a conversation and never replay old progress after a conflict',async()=>{
+  const calls=[];
+  const {run}=createPanel((path,body)=>{calls.push([path,body]);return {conflict:true,revision:'other'}},'en');
+  run("const d={id:'one',source:'transcript',reading:{revision:'old'},messages:[]};state.previewData=d");
+  await run("persistReading(d,{locator:{contentHash:'id'},offsetRatio:0.2})");
+  await run("persistReading(d,{locator:{contentHash:'id'},offsetRatio:0.7})");
+  assert.equal(calls.length,1);
+  assert.equal(calls[0][1].conversationId,'one');
+  assert.equal(calls[0][1].revision,'old');
+});

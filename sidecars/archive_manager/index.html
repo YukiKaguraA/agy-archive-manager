@@ -1596,6 +1596,21 @@
     #pvContentView:not([hidden]) { flex:1 0 155px; }
     #readerBody { min-height:92px; }
     #markDialog .modal-actions button { white-space:normal; }
+    #turnRail { flex:0 0 22px; min-height:0; display:flex; flex-direction:column; align-self:stretch;
+      background:linear-gradient(var(--am-border),var(--am-border)) center/1px 100% no-repeat; }
+    .rail-node { display:grid; place-items:center; color:var(--am-muted); flex:1 1 0; min-height:0; border:0;
+      background:transparent; position:relative; padding:0; cursor:pointer; }
+    .rail-node span { width:7px; height:7px; border-radius:50%; border:1px solid currentColor; background:var(--am-card); }
+    .rail-node.marked span { border-radius:1px; transform:rotate(45deg); border:2px solid var(--am-accent); }
+    .rail-node.matched span { outline:1px solid var(--am-accent); outline-offset:2px; }
+    .rail-node.saved::before { content:""; position:absolute; width:5px; left:0; height:2px; background:var(--am-accent); }
+    .rail-node[aria-current] span,.rail-node:hover span { background:var(--am-accent); border-color:var(--am-accent); width:9px; height:9px; }
+    #turnPopup { position:fixed; z-index:80; width:min(295px,calc(100vw - 42px)); max-height:min(60vh,420px);
+      padding:6px; background:var(--am-card); border:1px solid var(--am-border); border-radius:9px; overflow:auto; box-shadow:0 6px 24px #0003; }
+    #turnPopup small { display:block; margin:3px 0; color:var(--am-muted); }
+    #turnPopup .turn-mark { padding-inline-start:16px; color:var(--am-accent); }
+    #turnRail[hidden],#turnPopup[hidden] { display:none; }
+    @container (max-width:559px) { #turnRail { flex-basis:17px; } }
   </style>
 </head>
 <body>
@@ -1841,6 +1856,19 @@
               <button type="button" class="seg-btn" data-font-scale="xl" aria-pressed="false" data-i18n="fontXl">特大</button>
             </div>
           </div>
+        </section>
+
+        <section class="settings-card" aria-labelledby="readingHeading">
+          <h2 id="readingHeading" class="settings-card-title" data-i18n="readingHeading"></h2>
+          <div class="session-options">
+            <label><input id="rememberReadingPosition" type="checkbox"> <span data-i18n="rememberReading"></span></label>
+            <label><input id="showConversationTimeline" type="checkbox"> <span data-i18n="timelinePref"></span></label>
+          </div>
+          <p class="modal-desc" data-i18n="rememberHint"></p>
+          <div class="settings-row"><span id="readingCount"></span>
+            <button id="clearProgress" class="btn btn-sm" data-i18n="clearProgress"></button>
+          </div>
+          <div id="readingStatus" class="settings-status" role="status" hidden></div>
         </section>
 
         <section id="handoffForkCard" class="settings-card" aria-labelledby="handoffForkHeading">
@@ -2163,6 +2191,7 @@
                 </select>
                 <button id="outlineBtn" class="btn btn-sm" type="button" aria-controls="readerDrawer"><span aria-hidden="true">☷ </span><span data-i18n="readerOutline"></span></button>
                 <button id="readerMarks" class="btn btn-sm" type="button" aria-controls="readerDrawer"><span aria-hidden="true">🔖 </span><span data-i18n="readerMarks"></span></button>
+                <button id="timelineToggle" type="button" class="btn btn-sm" aria-controls="turnRail" data-i18n="timelineLabel"></button>
                 <button id="readerBack" type="button" class="btn btn-sm" data-i18n="readerBack" hidden></button>
               </div>
               <div id="readerBody">
@@ -2172,7 +2201,8 @@
                   </div>
                   <div id="readerEntries"></div>
                 </aside>
-                <div id="pvMessages" class="messages-scroll"></div>
+                <div id="pvMessages" class="messages-scroll" tabindex="-1"></div>
+                <div id="turnRail" role="group" data-i18n-label="timelineLabel" hidden></div>
               </div>
           </div>
           <div id="pvStatsView" role="tabpanel" aria-labelledby="pvStatsTabBtn" hidden></div>
@@ -2275,6 +2305,14 @@
     </div>
   </div>
 
+  <div id="turnPopup" role="group" data-i18n-label="timelineLabel" hidden></div>
+  <dialog class="modal-box sweep-dialog" id="clearProgressDialog" aria-labelledby="clearProgressHeading">
+    <div class="modal-title" id="clearProgressHeading" data-i18n="clearProgressAsk"></div>
+    <div class="modal-actions">
+      <button class="btn" id="keepProgress" data-i18n="cancel"></button>
+      <button class="btn btn-danger" id="confirmProgress" data-i18n="clearProgress"></button>
+    </div>
+  </dialog>
   <dialog class="modal-box sweep-dialog local-dialog" id="markDialog" aria-labelledby="markHeading">
     <form id="markForm">
       <div class="modal-title" id="markHeading" data-i18n="markEdit"></div>
@@ -2540,6 +2578,46 @@
         readerRole: "阅读范围",
         readerAll: "全部消息",
         readerMissing: "仅有索引摘录，无法确定提问位置。",
+        readingHeading: "阅读与导航",
+        rememberReading: "记住上次阅读位置",
+        rememberHint: "重新打开会话时自动恢复。关闭后保留已有记录。",
+        progressCount: "已保存的会话位置",
+        clearProgress: "清除阅读记录",
+        clearProgressAsk: "清除全部阅读位置？会话、收藏和书签将保留。",
+        resumed: "已恢复上次阅读位置",
+        positionError: "无法保存阅读位置，请重新打开会话。",
+        timelineLabel: "时间轴",
+        timelinePref: "显示会话时间轴",
+        turnNumber: "轮次",
+        hitNumber: "命中",
+        lastRead: "上次阅读",
+        excerpt: "会话摘录",
+        piecePick: "选择消息导出",
+        pieceAll: "导出完整会话",
+        pieceMenu: "更多导出选项",
+        pieceMarks: "导出书签",
+        pieceUser: "仅导出我的发言",
+        pieceAssistant: "仅导出助手回复",
+        pieceOne: "选择此消息",
+        pieceTurn: "选择本轮对话",
+        pieceTail: "从此消息导出至结尾",
+        pieceVisible: "全选可见",
+        pieceInvert: "反选",
+        pieceClear: "清空",
+        pieceChosen: "已选",
+        pieceHidden: "隐藏",
+        pieceBatch: "批量选择",
+        pieceMerge: "合并导出 .md",
+        pieceFile: "文件名称",
+        pieceContext: "连同书签所在轮次的完整问答",
+        pieceNotes: "附带书签名称和备注",
+        pieceSkipped: "已跳过",
+        pieceConfirm: "确认导出",
+        piecePartial: "仅导出有效内容",
+        pieceChats: "会话",
+        pieceMessages: "消息",
+        pieceUnavailable: "仅支持可确认来源的正文消息",
+        pieceEdit: "调整选择",
         readerFile: "附件或空白提问",
         readerEmpty: "没有可显示的消息",
         readerClose: "关闭侧栏",
@@ -2887,6 +2965,46 @@
         readerRole: "Show messages",
         readerAll: "All messages",
         readerMissing: "Only indexed excerpts are available. Question positions are unknown.",
+        readingHeading: "Reading & navigation",
+        rememberReading: "Remember reading position",
+        rememberHint: "Resume when reopening a chat. Turning this off keeps saved positions.",
+        progressCount: "Saved positions",
+        clearProgress: "Clear reading history",
+        clearProgressAsk: "Clear all reading positions? Chats, stars and bookmarks will be kept.",
+        resumed: "Reading position restored",
+        positionError: "Could not save progress. Reopen the chat.",
+        timelineLabel: "Timeline",
+        timelinePref: "Show conversation timeline",
+        turnNumber: "Turn",
+        hitNumber: "Matches",
+        lastRead: "Last read",
+        excerpt: "Conversation excerpts",
+        piecePick: "Select messages",
+        pieceAll: "Export full chat",
+        pieceMenu: "More export options",
+        pieceMarks: "Export bookmarks",
+        pieceUser: "My messages only",
+        pieceAssistant: "Assistant replies only",
+        pieceOne: "Select message",
+        pieceTurn: "Select this turn",
+        pieceTail: "Export from here to end",
+        pieceVisible: "Select visible",
+        pieceInvert: "Invert",
+        pieceClear: "Clear",
+        pieceChosen: "Selected",
+        pieceHidden: "Hidden",
+        pieceBatch: "Select bookmarks",
+        pieceMerge: "Merge to .md",
+        pieceFile: "File name",
+        pieceContext: "Include entire bookmarked turns",
+        pieceNotes: "Include bookmark names and notes",
+        pieceSkipped: "Skipped",
+        pieceConfirm: "Export",
+        piecePartial: "Export valid items only",
+        pieceChats: "Chats",
+        pieceMessages: "Messages",
+        pieceUnavailable: "Only verified transcript messages can be selected",
+        pieceEdit: "Edit selection",
         readerFile: "Attachment or empty question",
         readerEmpty: "No messages to show",
         readerClose: "Close sidebar",
@@ -3234,6 +3352,46 @@
         readerRole: "閱讀範圍",
         readerAll: "全部訊息",
         readerMissing: "只有索引摘錄，無法確認提問位置。",
+        readingHeading: "閱讀與導覽",
+        rememberReading: "記住上次閱讀位置",
+        rememberHint: "重新開啟對話時自動恢復。關閉後保留已有記錄。",
+        progressCount: "已儲存的對話位置",
+        clearProgress: "清除閱讀記錄",
+        clearProgressAsk: "清除所有閱讀位置？對話、收藏和書籤將保留。",
+        resumed: "已恢復上次閱讀位置",
+        positionError: "無法儲存閱讀位置，請重新開啟對話。",
+        timelineLabel: "時間軸",
+        timelinePref: "顯示對話時間軸",
+        turnNumber: "輪次",
+        hitNumber: "符合項目",
+        lastRead: "上次閱讀",
+        excerpt: "對話摘錄",
+        piecePick: "選取訊息匯出",
+        pieceAll: "匯出完整對話",
+        pieceMenu: "更多匯出選項",
+        pieceMarks: "匯出書籤",
+        pieceUser: "僅匯出我的發言",
+        pieceAssistant: "僅匯出助手回覆",
+        pieceOne: "選取此訊息",
+        pieceTurn: "選取本輪對話",
+        pieceTail: "從此訊息匯出至結尾",
+        pieceVisible: "全選可見",
+        pieceInvert: "反選",
+        pieceClear: "清空",
+        pieceChosen: "已選",
+        pieceHidden: "隱藏",
+        pieceBatch: "批次選取",
+        pieceMerge: "合併匯出 .md",
+        pieceFile: "檔案名稱",
+        pieceContext: "包含書籤所在輪次的完整問答",
+        pieceNotes: "附加書籤名稱和備註",
+        pieceSkipped: "已略過",
+        pieceConfirm: "確認匯出",
+        piecePartial: "僅匯出有效內容",
+        pieceChats: "對話",
+        pieceMessages: "訊息",
+        pieceUnavailable: "僅支援可確認來源的正文訊息",
+        pieceEdit: "調整選取",
         readerFile: "附件或空白提問",
         readerEmpty: "沒有可顯示的訊息",
         readerClose: "關閉側欄",
@@ -3581,6 +3739,46 @@
         readerRole: "表示範囲",
         readerAll: "すべてのメッセージ",
         readerMissing: "索引の抜粋のみのため、質問の位置を特定できません。",
+        readingHeading: "閲覧とナビゲーション",
+        rememberReading: "前回の閲覧位置を記憶",
+        rememberHint: "会話を開くと前回の位置に戻ります。オフにしても記録は保持されます。",
+        progressCount: "保存された閲覧位置",
+        clearProgress: "閲覧履歴を消去",
+        clearProgressAsk: "すべての閲覧位置を消去しますか？会話、お気に入り、ブックマークは残ります。",
+        resumed: "前回の閲覧位置に戻りました",
+        positionError: "閲覧位置を保存できません。会話を開き直してください。",
+        timelineLabel: "タイムライン",
+        timelinePref: "会話のタイムラインを表示",
+        turnNumber: "ターン",
+        hitNumber: "一致",
+        lastRead: "前回の位置",
+        excerpt: "会話の抜粋",
+        piecePick: "メッセージを選択",
+        pieceAll: "会話全体を出力",
+        pieceMenu: "その他の出力方法",
+        pieceMarks: "ブックマークを出力",
+        pieceUser: "自分の発言のみ",
+        pieceAssistant: "アシスタントの返信のみ",
+        pieceOne: "このメッセージを選択",
+        pieceTurn: "このターンを選択",
+        pieceTail: "ここから最後まで出力",
+        pieceVisible: "表示中をすべて選択",
+        pieceInvert: "選択を反転",
+        pieceClear: "選択解除",
+        pieceChosen: "選択済み",
+        pieceHidden: "非表示",
+        pieceBatch: "一括選択",
+        pieceMerge: ".md にまとめる",
+        pieceFile: "ファイル名",
+        pieceContext: "ブックマークを含むターン全体を出力",
+        pieceNotes: "ブックマークの名前とメモを含める",
+        pieceSkipped: "スキップ",
+        pieceConfirm: "出力する",
+        piecePartial: "有効な項目のみ出力",
+        pieceChats: "会話",
+        pieceMessages: "メッセージ",
+        pieceUnavailable: "確認できた会話本文のみ選択できます",
+        pieceEdit: "選択内容を変更",
         readerFile: "添付ファイルまたは空の質問",
         readerEmpty: "表示するメッセージがありません",
         readerClose: "サイドバーを閉じる",
@@ -3929,6 +4127,46 @@
         readerRole: "표시 범위",
         readerAll: "모든 메시지",
         readerMissing: "색인 발췌문만 있어 질문 위치를 찾을 수 없습니다.",
+        readingHeading: "읽기 및 탐색",
+        rememberReading: "마지막 읽기 위치 기억",
+        rememberHint: "대화를 다시 열면 읽던 위치로 돌아갑니다. 꺼도 기존 기록은 유지됩니다.",
+        progressCount: "저장된 읽기 위치",
+        clearProgress: "읽기 기록 지우기",
+        clearProgressAsk: "모든 읽기 위치를 지울까요? 대화, 즐겨찾기와 북마크는 유지됩니다.",
+        resumed: "읽던 위치로 돌아왔습니다",
+        positionError: "읽기 위치를 저장할 수 없습니다. 대화를 다시 열어 주세요.",
+        timelineLabel: "타임라인",
+        timelinePref: "대화 타임라인 표시",
+        turnNumber: "대화 차례",
+        hitNumber: "일치",
+        lastRead: "마지막 읽기 위치",
+        excerpt: "대화 발췌",
+        piecePick: "메시지 선택",
+        pieceAll: "전체 대화 내보내기",
+        pieceMenu: "추가 내보내기 옵션",
+        pieceMarks: "북마크 내보내기",
+        pieceUser: "내 메시지만",
+        pieceAssistant: "어시스턴트 답변만",
+        pieceOne: "이 메시지 선택",
+        pieceTurn: "이 차례 선택",
+        pieceTail: "여기부터 끝까지 내보내기",
+        pieceVisible: "표시된 항목 모두 선택",
+        pieceInvert: "선택 반전",
+        pieceClear: "비우기",
+        pieceChosen: "선택됨",
+        pieceHidden: "숨김",
+        pieceBatch: "일괄 선택",
+        pieceMerge: ".md로 병합",
+        pieceFile: "파일 이름",
+        pieceContext: "북마크가 있는 전체 문답 포함",
+        pieceNotes: "북마크 이름 및 메모 포함",
+        pieceSkipped: "건너뜀",
+        pieceConfirm: "내보내기",
+        piecePartial: "유효한 항목만 내보내기",
+        pieceChats: "대화",
+        pieceMessages: "메시지",
+        pieceUnavailable: "확인된 대화 원문만 선택할 수 있습니다",
+        pieceEdit: "선택 수정",
         readerFile: "첨부 파일 또는 빈 질문",
         readerEmpty: "표시할 메시지가 없습니다",
         readerClose: "사이드바 닫기",
@@ -4783,6 +5021,7 @@
       closeMsgContextMenu();
       refreshPreviewMessageLocale();
       if (state.previewData) { updateMetaSummary(state.previewData); renderTagSuggestions(); }
+      if (state.previewData) rebuildTimeline();
       if (showingBookmarks()) renderBookmarkList();
       if (state.tagInventory) renderTagsInventory();
       if (state.previewTab === 'stats') renderDetailStats();
@@ -6222,6 +6461,8 @@
       if (deletingIds.has(convId)) return;
       closeMsgContextMenu();
       const previous = refreshLocale && state.previewData?.id === convId ? state.previewData : null;
+      const priorAnchor = previous ? visibleAnchor() : null;
+      if (previous) flushProgress();
       if (!previous) resetReader();
       if (locator || bookmarkId || showHits) state.previewTab = 'content';
       const keepMessagesWhileLoading = Boolean(previous?.messages?.length);
@@ -6252,6 +6493,7 @@
       for (const [card, { id }] of observedCards) card.classList.toggle('selected', id === convId);
 
       try {
+        if (writes.has(convId)) await writes.get(convId);
         const data = await apiPost('/api/preview', { conversationId: convId });
         if (requestId !== previewRequestId) return;
         if (bookmarkId && (data.isSubagent || data.trashedAt != null || !data.bookmarks?.some(b => b.id === bookmarkId))) {
@@ -6268,6 +6510,7 @@
         setPreviewControlsReady(true);
         if (state.previewData.tagConflict) setMetaEditorExpanded(true);
         const currentMessages = state.previewData.messages;
+        if (previous?.layoutAnchor) state.previewData.layoutAnchor = previous.layoutAnchor;
         for (const b of state.previewData.bookmarks || []) temporaryNames.delete(b.id);
         for (const msg of currentMessages || []) rememberBookmarkName(msg);
         if (showingBookmarks() && bookmarkId) renderBookmarkList();
@@ -6283,6 +6526,8 @@
           refreshPreviewMessageLocale();
         } else renderPreview(!locator && !bookmarkId);
         updatePreviewTabs();
+        if (previous && priorAnchor && !unchangedMessages) restoreAnchor(priorAnchor);
+        if (!previous) resumePreview(state.previewData, Boolean(locator || bookmarkId || showHits));
         if (locator || bookmarkId) {
           const index = bookmarkId ? currentMessages?.findIndex(msg => msg.bookmark?.id === bookmarkId)
             : locateMessage(currentMessages || [], locator);
@@ -6607,6 +6852,7 @@
           }
         }
         renderReader();
+        rebuildTimeline();
       }
       if (showingBookmarks()) await loadBookmarkList();
       showToast(action === 'delete' ? 'markRemoved' : 'markSaved');
@@ -6650,7 +6896,342 @@
     $('markDialog').addEventListener('cancel', event => { if ($('markSave').disabled) event.preventDefault(); });
     $('markDialog').addEventListener('close', () => { editingMark = null; });
 
+    // Visible message indices always refer to the unfiltered transcript.
+    function indexTurns(messages) {
+      const rows = [], byMessage = [];
+      for (const [i, msg] of messages.entries()) {
+        if (msg.role === 'user') rows.push({ start:i, marks:[], hits:0 });
+        byMessage.push(rows.length - 1);
+        if (msg.bookmark && rows.length) rows.at(-1).marks.push(i);
+      }
+      return { rows, byMessage };
+    }
+
+    function visibleAnchor() {
+      const pane = $('pvMessages');
+      const edge = pane.getBoundingClientRect().top + 15;
+      let lo = 0, hi = pane.children.length;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (pane.children[mid].getBoundingClientRect().top <= edge) lo = mid + 1;
+        else hi = mid;
+      }
+      const block = pane.children[Math.max(0, lo - 1)];
+      const index = Number(block?.dataset?.msgIndex);
+      if (!Number.isInteger(index)) return null;
+      const rect = block.getBoundingClientRect();
+      return { index, offsetRatio: Math.max(0, Math.min(1, (edge - 15 - rect.top) / Math.max(1,rect.height))) };
+    }
+
+    let saveIdle, saveMax, progressDirty = false, readingIntent = false, readingGeneration = 0;
+    const writes = new Map();
+    function canRemember(d) {
+      return Boolean(d?.reading && !d.isSubagent && d.trashedAt == null && d.source !== 'fts' &&
+        state.tab !== 'trash' && state.preferences.rememberReadingPosition !== false);
+    }
+    function resumeIndex(d, explicit, bodyMatch) {
+      if (explicit || bodyMatch || !canRemember(d)) return -1;
+      return locateMessage(d.messages, d.reading.position?.locator);
+    }
+    function restoreAnchor(anchor) {
+      if (!anchor || !state.previewData || state.previewTab === 'stats') return;
+      const pane = $('pvMessages');
+      const block = pane.querySelector('[data-msg-index="' + anchor.index + '"]');
+      if (!block) return;
+      stopTracking();
+      if (anchor.expand || anchor.offsetRatio > 0) {
+        block.classList.remove('is-folded','is-collapsed');
+        const button = block.querySelector('.msg-expand-btn');
+        if (button) button.textContent = t('foldMessage');
+        syncCollapseAllBtn();
+      }
+      const rect = block.getBoundingClientRect();
+      pane.scrollTop += rect.top - pane.getBoundingClientRect().top + rect.height * anchor.offsetRatio;
+      syncOutline();
+    }
+    function resumePreview(d, explicit) {
+      if (state.surface !== 'library') return;
+      const index = resumeIndex(d, explicit, state.query && $('pvMessages').querySelectorAll('mark').length);
+      if (index < 0) return;
+      const anchor = { index, offsetRatio:d.reading.position.offsetRatio, expand:true };
+      if (state.previewTab === 'stats') { d.deferredAnchor = anchor; return; }
+      restoreAnchor(anchor);
+      const turn = indexTurns(d.messages).byMessage[index] + 1;
+      showToast(() => t('resumed') + (turn ? ' · ' + t('turnNumber') + ' ' + number(turn) : ''), 'top',
+        () => { if (state.previewData === d) $('pvMessages').scrollTop = 0; });
+    }
+    function persistReading(d, anchor) {
+      if (!canRemember(d) || !anchor?.locator) return;
+      const generation = readingGeneration;
+      const task = (writes.get(d.id) || Promise.resolve()).then(async () => {
+        if (!d.reading || generation !== readingGeneration) return;
+        try {
+          const saved = await apiPost('/api/reading-position/save', {
+            conversationId:d.id, revision:d.reading.revision, ...anchor,
+          });
+          if (generation !== readingGeneration) return;
+          d.reading = saved.conflict ? null : saved;
+          if (saved.conflict && state.previewData === d) showToast('positionError');
+        } catch {
+          if (state.previewData === d) showToast('positionError');
+        }
+      }).finally(() => { if (writes.get(d.id) === task) writes.delete(d.id); });
+      writes.set(d.id,task);
+      return task;
+    }
+    function stopTracking() {
+      readingIntent = false;
+      clearTimeout(saveIdle);
+      clearTimeout(saveMax);
+      saveMax = null;
+      progressDirty = false;
+    }
+    function flushProgress() {
+      const d = state.previewData;
+      const pending = progressDirty && canRemember(d);
+      stopTracking();
+      if (!pending) return;
+      const anchor = visibleAnchor();
+      const locator = d.messages[anchor?.index]?.locator;
+      if (locator) return persistReading(d,{ locator, offsetRatio:Math.round(anchor.offsetRatio * 10000) / 10000 });
+    }
+    function trackReading() {
+      if (!readingIntent || !canRemember(state.previewData) || state.previewTab === 'stats') return;
+      progressDirty = true;
+      clearTimeout(saveIdle);
+      saveIdle = setTimeout(flushProgress,800);
+      saveMax ??= setTimeout(() => { flushProgress(); readingIntent = true; },5000);
+    }
+    for (const event of ['wheel','touchmove','pointerdown','keydown']) {
+      $('pvMessages').addEventListener(event, e => {
+        if (event === 'keydown' && !['ArrowUp','ArrowDown','PageUp','PageDown','Home','End',' '].includes(e.key)) return;
+        readingIntent = true;
+      }, { passive:true });
+    }
+    window.addEventListener('pagehide', flushProgress);
+    document.addEventListener?.('visibilitychange', () => { if (document.hidden) flushProgress(); });
+
+    function renderReadingSettings() {
+      for (const key of ['rememberReadingPosition','showConversationTimeline']) {
+        $(key).disabled = state.settingsBusy || state.updateBusy;
+        if (!state.settingsBusy) $(key).checked = state.preferences[key] !== false;
+      }
+      $('readingCount').textContent = t('progressCount') + ' · ' +
+        (state.preferences.readingPositionCount === null ? '—' : number(state.preferences.readingPositionCount || 0));
+    }
+    for (const key of ['rememberReadingPosition','showConversationTimeline']) {
+      $(key).addEventListener('change', async () => {
+        await savePreferenceToggle($(key),key,'readingStatus');
+        const d = state.previewData;
+        if (key === 'rememberReadingPosition') {
+          stopTracking();
+          readingGeneration++;
+          if (d) {
+            d.reading = null;
+            if (state.preferences[key] && d.trashedAt == null && !d.isSubagent && d.source !== 'fts') {
+              try { d.reading = await apiPost('/api/reading-position',{conversationId:d.id}); }
+              catch { showToast('positionError'); }
+            }
+          }
+        }
+        timelineOverride = null;
+        rebuildTimeline();
+      });
+    }
+    $('clearProgress').addEventListener('click', () => $('clearProgressDialog').showModal());
+    $('keepProgress').addEventListener('click', () => $('clearProgressDialog').close());
+    $('confirmProgress').addEventListener('click', async () => {
+      $('clearProgressDialog').close();
+      stopTracking();
+      readingGeneration++;
+      await runSettingsAction('readingStatus',async () => {
+        const result = await apiPost('/api/reading-position/clear',{all:true});
+        state.preferences.readingPositionCount = result.readingPositionCount;
+        const d = state.previewData;
+        if (d?.reading) d.reading = await apiPost('/api/reading-position',{conversationId:d.id});
+        rebuildTimeline();
+        showDataStatus('readingStatus',t('settingsSaved'));
+      });
+    });
+
+    let timelineOverride = null, turnIndex = { rows:[], byMessage:[] }, timelineGroups = [];
+    let hoverTimer, hideTimer, syncPending = false, railFocus = 0, lastBin = -1;
+    function timelineBins(length, height) {
+      const count = Math.min(length, Math.max(1, Math.floor(height / 14)));
+      return Array.from({length:count}, (_,i) => ({
+        from: Math.floor(i * length / count), to: Math.floor((i+1) * length / count),
+      }));
+    }
+    function closeTimeline() {
+      clearTimeout(hoverTimer);
+      clearTimeout(hideTimer);
+      $('turnPopup').hidden = true;
+      $('turnPopup').innerHTML = '';
+    }
+    function rebuildTimeline() {
+      closeTimeline();
+      const d = state.previewData;
+      turnIndex = indexTurns(d?.messages || []);
+      const pane = $('pvMessages');
+      for (const mark of pane.querySelectorAll('mark')) {
+        const index = Number(mark.closest?.('.msg-block')?.dataset?.msgIndex);
+        const row = turnIndex.rows[turnIndex.byMessage[index]];
+        if (row) row.hits++;
+      }
+      const previous = d?.reading?.position?.locator;
+      turnIndex.lastRead = previous ? turnIndex.byMessage[locateMessage(d.messages,previous)] : -1;
+      layoutTimeline();
+    }
+    function layoutTimeline() {
+      const d = state.previewData, rail = $('turnRail'), btn = $('timelineToggle');
+      const width = $('readerBody').clientWidth;
+      const available = d && d.source !== 'fts' && turnIndex.rows.length > 1;
+      btn.disabled = !available;
+      btn.hidden = !available && d?.source !== 'fts';
+      btn.title = t(d?.source === 'fts' ? 'readerMissing' : 'timelineLabel');
+      const visible = available && (timelineOverride ?? (width >= 360 && state.preferences.showConversationTimeline !== false))
+        && !(width < 560 && state.reader) && state.previewTab !== 'stats';
+      rail.hidden = !visible;
+      btn.setAttribute('aria-pressed',Boolean(visible));
+      closeTimeline();
+      lastBin = -1;
+      if (!visible) { rail.innerHTML = ''; timelineGroups = []; return; }
+      const rows = turnIndex.rows;
+      timelineGroups = timelineBins(rows.length,rail.clientHeight || 14);
+      railFocus = Math.min(railFocus,timelineGroups.length-1);
+      rail.innerHTML = timelineGroups.map(({from,to},i) => {
+        const group = rows.slice(from,to);
+        const marks = group.some(r=>r.marks.length), hits = group.some(r=>r.hits);
+        const last = turnIndex.lastRead >= from && turnIndex.lastRead < to;
+        const label = t('turnNumber') + ' ' + number(from+1) + (to > from+1 ? '–'+number(to) : '') +
+          (marks ? ' · '+t('readerMarks') : '') + (hits ? ' · '+t('hitNumber') : '') + (last ? ' · '+t('lastRead') : '');
+        return '<button type="button" class="rail-node' + (marks?' marked':'') + (hits?' matched':'') +
+          (last?' saved':'') + '" data-bin="' + i + '" tabindex="' + (railFocus===i?'0':'-1') +
+          '" aria-label="' + escapeHtml(label) + '"><span></span></button>';
+      }).join('');
+      syncOutline();
+    }
+    function syncRail(index) {
+      if (!timelineGroups.length) return;
+      const turn = turnIndex.byMessage[index] ?? -1;
+      const bin = turn < 0 ? -1 : Math.ceil((turn + 1) * timelineGroups.length / turnIndex.rows.length) - 1;
+      if (bin === lastBin) return;
+      const nodes = $('turnRail').children;
+      nodes[lastBin]?.removeAttribute('aria-current');
+      nodes[bin]?.setAttribute('aria-current','true');
+      lastBin = bin;
+    }
+    function displayTurns(node, focus = false) {
+      closeTimeline();
+      const group = timelineGroups[Number(node.dataset.bin)], d = state.previewData;
+      if (!group || !d) return;
+      const popup = $('turnPopup'), rows = turnIndex.rows;
+      let html = '';
+      for (let n = group.from; n < group.to; n++) {
+        const { start, marks, hits } = rows[n], msg = d.messages[start];
+        const title = t('turnNumber') + ' ' + number(n+1) + ' / ' + number(rows.length);
+        const meta = [formatTimestamp(msg.timestamp),marks.length ? t('readerMarks')+' '+number(marks.length) : '',
+          hits ? t('hitNumber')+' '+number(hits) : '', n === turnIndex.lastRead ? t('lastRead') : ''].filter(Boolean);
+        html += '<button class="reader-entry" data-turn="' + start + '"><strong>' + escapeHtml(title) +
+          '</strong><small>' + escapeHtml(meta.join(' · ')) + '</small><span>' + escapeHtml(readerText(msg,120)) + '</span></button>';
+        for (const i of marks) {
+          const m = d.messages[i];
+          html += '<button class="reader-entry turn-mark" data-turn="' + i + '">◆ ' +
+            escapeHtml(m.bookmark.label || readerText(m)) + '</button>';
+        }
+      }
+      popup.innerHTML = html;
+      popup.hidden = false;
+      const rect = node.getBoundingClientRect();
+      popup.style.left = Math.max(6,rect.left-popup.offsetWidth) + 'px';
+      popup.style.top = Math.max(6, Math.min(window.innerHeight-popup.offsetHeight-6, rect.top-popup.offsetHeight/2)) + 'px';
+      popup.scrollTop = 0;
+      if (focus) popup.querySelector('button')?.focus();
+    }
+    function focusBin(node) {
+      const rail = $('turnRail');
+      if (rail.children[railFocus]) rail.children[railFocus].tabIndex = -1;
+      railFocus = Number(node.dataset.bin);
+      node.tabIndex = 0;
+    }
+    function activateBin(node) {
+      focusBin(node);
+      const group = timelineGroups[railFocus];
+      if (!group) return;
+      if (group.to-group.from > 1) return displayTurns(node,true);
+      jumpToMessage(turnIndex.rows[group.from].start);
+      $('pvMessages').focus({preventScroll:true});
+    }
+    $('timelineToggle').addEventListener('click', () => {
+      const anchor = visibleAnchor();
+      timelineOverride = $('turnRail').hidden;
+      layoutTimeline();
+      restoreAnchor(anchor);
+    });
+    $('turnRail').addEventListener('pointerover', event => {
+      const node = event.target.closest('[data-bin]');
+      if (!node || node.contains(event.relatedTarget)) return;
+      clearTimeout(hoverTimer);
+      clearTimeout(hideTimer);
+      hoverTimer = setTimeout(() => { if (node.isConnected) displayTurns(node); },200);
+    });
+    $('turnRail').addEventListener('click', event => {
+      const node = event.target.closest('[data-bin]');
+      if (node) activateBin(node);
+    });
+    for (const id of ['turnRail','turnPopup']) {
+      const el = $(id);
+      el.addEventListener('pointerenter', () => clearTimeout(hideTimer));
+      el.addEventListener('pointerleave', () => {
+        clearTimeout(hoverTimer);
+        if (!$('turnPopup').contains(document.activeElement)) hideTimer = setTimeout(closeTimeline,180);
+      });
+      el.addEventListener('keydown', e => {
+        if (e.isComposing || e.ctrlKey || e.altKey || e.metaKey) return;
+        const key = e.key;
+        if (!['ArrowUp','ArrowDown','Home','End','Escape','Enter',' '].includes(key)) return;
+        e.stopPropagation();
+        if (key === 'Enter' || key === ' ') return;
+        e.preventDefault();
+        if (key === 'Escape') {
+          closeTimeline();
+          $('pvMessages').focus({preventScroll:true});
+          return;
+        }
+        const buttons = [...el.querySelectorAll('button')];
+        const next = key === 'Home' ? 0 : key === 'End' ? buttons.length-1 :
+          Math.max(0,Math.min(buttons.length-1,buttons.indexOf(e.target)+(key === 'ArrowUp' ? -1 : 1)));
+        const node = buttons[next];
+        if (!node) return;
+        if (id === 'turnRail') { focusBin(node); displayTurns(node); }
+        node.focus();
+      });
+    }
+    $('turnPopup').addEventListener('click', e => {
+      const btn = e.target.closest('[data-turn]');
+      if (btn) { jumpToMessage(Number(btn.dataset.turn)); $('pvMessages').focus({preventScroll:true}); }
+    });
+    document.addEventListener?.('pointerdown', e => {
+      if (!e.target.closest('#turnPopup,#turnRail')) closeTimeline();
+    });
+    if (typeof ResizeObserver !== 'undefined') {
+      const observer = new ResizeObserver(() => layoutTimeline());
+      observer.observe($('readerBody'));
+    }
+    function queueReaderSync() {
+      if (syncPending) return;
+      syncPending = true;
+      (window.requestAnimationFrame || (fn=>fn()))(() => { syncPending = false; syncOutline(); });
+    }
+
     function resetReader() {
+      flushProgress();
+      closeTimeline();
+      timelineOverride = null;
+      railFocus = 0;
+      $('turnRail').hidden = true;
+      turnIndex = { rows:[], byMessage:[] };
+      timelineGroups = [];
       state.reader = '';
       state.readRole = 'all';
       state.readerHistory = [];
@@ -6686,6 +7267,7 @@
       $('readRole').value = state.readRole;
       $('readerBack').hidden = !state.readerHistory.length;
       $('readerDrawer').hidden = !state.reader;
+      layoutTimeline();
       if (!state.reader) return;
       const outline = state.reader === 'outline';
       let count = 0, html = '';
@@ -6708,20 +7290,13 @@
     }
 
     function syncOutline() {
+      if (state.reader !== 'outline' && !timelineGroups.length) return;
+      const current = visibleAnchor()?.index;
+      syncRail(current);
       if (state.reader !== 'outline') return;
-      const pane = $('pvMessages');
-      const edge = pane.getBoundingClientRect().top + 15;
       const entries = $('readerEntries');
-      // Binary search the displayed blocks, including assistant replies following a question.
-      let lo = 0, hi = pane.children.length;
-      while (lo < hi) {
-        const mid = (lo + hi) >> 1;
-        if (pane.children[mid].getBoundingClientRect().top <= edge) lo = mid + 1;
-        else hi = mid;
-      }
-      const current = Number(pane.children[Math.max(0, lo - 1)]?.dataset.msgIndex);
       const links = entries.children;
-      lo = 0; hi = links.length;
+      let lo = 0, hi = links.length;
       while (lo < hi) {
         const mid = (lo + hi) >> 1;
         if (Number(links[mid].dataset.jump) <= current) lo = mid + 1;
@@ -6737,6 +7312,8 @@
 
     function jumpToMessage(index, highlight = false) {
       if (!state.previewData?.messages?.[index]) return showToast('hitLost');
+      flushProgress();
+      closeTimeline();
       const pane = $('pvMessages');
       state.readerHistory.push({ top: pane.scrollTop, role: state.readRole });
       if (state.readerHistory.length > 32) state.readerHistory.shift();
@@ -6773,6 +7350,7 @@
       $(trigger).focus();
     }
     $('readerBack').addEventListener('click', () => {
+      flushProgress();
       const last = state.readerHistory.pop();
       if (!last) return;
       if (state.readRole !== last.role) { state.readRole = last.role; renderPreview(false); }
@@ -6816,6 +7394,7 @@
         resetPreviewMatches();
         return false;
       }
+      if (scroll) flushProgress();
       const previous = state.previewMatchIndex;
       marks[previous]?.classList.remove('is-current-match');
       const index = previous < 0 ? 0 : (previous + direction + marks.length) % marks.length;
@@ -6855,8 +7434,10 @@
     }
 
     function renderPreview(autoJump = true) {
+      closeTimeline();
       const d = state.previewData;
       if (!d) return;
+      flushProgress();
       closeMsgContextMenu();
       updatePreviewHeaderState();
       resetPreviewMatches();
@@ -6927,6 +7508,7 @@
       }
       if (!box.children.length) box.innerHTML = '<div class="empty-state">' + escapeHtml(t('readerEmpty')) + '</div>';
       box.scrollTop = 0;
+      rebuildTimeline();
       syncCollapseAllBtn();
       stepPreviewMatch(1, autoJump);
       syncOutline();
@@ -7313,6 +7895,7 @@
     });
 
     function renderSettings() {
+      renderReadingSettings();
       const { exportDir, defaultExportDir, trashSummary } = state.preferences;
       $('exportDirEffective').textContent = defaultExportDir
         ? t('exportDirEffective', exportDir || defaultExportDir, defaultExportDir) : '';
@@ -7782,7 +8365,12 @@
     });
 
     function showSurface(surface) {
+      flushProgress();
+      closeTimeline();
       closeMsgContextMenu();
+      if (state.surface === 'library' && state.previewData && state.previewTab === 'content') {
+        state.previewData.layoutAnchor = visibleAnchor();
+      }
       state.surface = surface;
       const settings = surface === 'settings';
       const library = surface === 'library';
@@ -7806,7 +8394,10 @@
         if (showingBookmarks()) void loadBookmarkList();
         if (state.listReady) renderList();
         if (state.previewTab === 'stats' && state.previewData) loadDetailStats();
-        if (state.previewMatchIndex < 0) stepPreviewMatch(1);
+        if (state.previewData?.layoutAnchor) {
+          restoreAnchor(state.previewData.layoutAnchor);
+          delete state.previewData.layoutAnchor;
+        } else if (state.previewMatchIndex < 0) stepPreviewMatch(1);
         syncAllGliders();
       }
     }
@@ -7898,8 +8489,15 @@
 
     function selectPreviewTab(tab) {
       closeMsgContextMenu();
+      flushProgress();
       state.previewTab = tab;
       updatePreviewTabs();
+      layoutTimeline();
+      const d = state.previewData;
+      if (tab === 'content' && d?.deferredAnchor) {
+        restoreAnchor(d.deferredAnchor);
+        delete d.deferredAnchor;
+      }
       if (tab === 'stats') return loadDetailStats();
       if (state.previewMatchIndex < 0 && state.query) stepPreviewMatch(1);
     }
@@ -8508,8 +9106,10 @@
     }
     $('pvRevealLogsBtn').addEventListener('click', () => revealConversationLogs(state.previewData?.id));
     $('pvRawBtn').addEventListener('click', () => {
+      const anchor = visibleAnchor();
       state.rawMode = !state.rawMode;
-      renderPreview();
+      renderPreview(false);
+      restoreAnchor(anchor);
     });
     $('pvPrevMatchBtn').addEventListener('click', () => stepPreviewMatch(-1));
     $('pvNextMatchBtn').addEventListener('click', () => stepPreviewMatch(1));
@@ -8848,7 +9448,7 @@
       const rect = block.getBoundingClientRect?.();
       showMsgContextMenu(menu, context, event.clientX ?? rect?.left ?? 0, event.clientY ?? rect?.top ?? 0);
     });
-    $('pvMessages')?.addEventListener('scroll', () => { closeMsgContextMenu(); syncOutline(); });
+    $('pvMessages')?.addEventListener('scroll', () => { closeMsgContextMenu(); trackReading(); queueReaderSync(); });
     $('msgContextMenu')?.addEventListener('keydown', event => {
       const menu = $('msgContextMenu');
       if (event.key === 'Escape' || event.key === 'Tab') {

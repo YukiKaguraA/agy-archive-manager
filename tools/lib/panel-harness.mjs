@@ -48,7 +48,7 @@ export function loadPluginVersion() {
 }
 
 // Fictional demo data, shaped like the real /api responses.
-export function buildMockScript({ version }) {
+export function buildMockScript({ version, turns = 1 }) {
   const now = Date.now();
   const h = 3600_000;
   const item = (id, title, project, hoursAgo, steps, extra = {}) => ({
@@ -105,6 +105,10 @@ export function buildMockScript({ version }) {
       '- 原生标签写入后读回核对，个人备注在 Sidecar 数据目录原子保存。',
     ].join('\n') },
   ];
+  for (let i = 1; i < turns; i++) {
+    messages.push({ ...messages[0], stepIndex:i*4, content:'第 ' + (i+1) + ' 轮 · 项目讨论与记录' },
+      { role:'assistant', stepIndex:i*4+3, content:'这一轮梳理了当前的实现和验证结果。', timestamp:messages[1].timestamp });
+  }
   const stats = Object.fromEntries(items.map((it, i) => [it.id, {
     turnCount: 8 + i, turnStatus: 'complete', fileCount: 3 + i, sizeBytes: 230000 * (i + 1), storageStatus: 'complete',
   }]));
@@ -292,6 +296,9 @@ export function buildMockScript({ version }) {
         return { ok: true, succeeded, unchanged: [], skipped: [], failed: [], merged };
       };
       const bookmarks = [];
+      const positions = new Map();
+      let revision = 0;
+      const progress = id => positions.get(id) || { revision:'new', position:null };
       function previewMessages(id) {
         return (previews[id]?.messages || []).map((msg, i) => {
           const locator = { role: msg.role, stepIndex: msg.stepIndex ?? i, timestamp: msg.timestamp || '',
@@ -307,8 +314,15 @@ export function buildMockScript({ version }) {
           .map(m => ({ ...m, snippet: m.content.slice(0, 135) }));
       }
       const api = {
+        '/api/reading-position': ({ conversationId }) => progress(conversationId),
+        '/api/reading-position/save': ({conversationId,locator,offsetRatio}) => {
+          positions.set(conversationId, {revision:String(++revision), position:{locator,offsetRatio}});
+          return progress(conversationId);
+        },
+        '/api/reading-position/clear': () => { positions.clear(); return {readingPositionCount:0}; },
         '/api/preferences': ({ locale, ...patch }) => ({
           ...Object.assign(preferences, patch),
+          readingPositionCount: positions.size,
           contextGuardStatus: { effectiveState: preferences.contextGuardMode === 'off' ? 'disabled' : 'active', competitors: [] },
           aiHistoryStatus: {
             enabled: preferences.aiHistoryMcpEnabled,
@@ -396,7 +410,7 @@ export function buildMockScript({ version }) {
             allTags: tab === 'trash' ? [] : tagNames() };
         },
         '/api/preview': ({ conversationId }) => {
-          return { ...previews[conversationId], ...itemById(conversationId), messages: previewMessages(conversationId),
+          return { ...previews[conversationId], ...itemById(conversationId), reading:progress(conversationId), messages: previewMessages(conversationId),
           bookmarks: bookmarks.filter(b => b.conversationId === conversationId) };
         },
         '/api/search-hits': ({conversationId, query, searchScope, searchMode}) => {
@@ -546,10 +560,10 @@ export function buildMockScript({ version }) {
   </script>`;
 }
 
-export function buildHarnessHtml({ panelHtml, theme, version, disableTransitions = true, extraBodyScript = '' }) {
+export function buildHarnessHtml({ panelHtml, theme, version, turns = 1, disableTransitions = true, extraBodyScript = '' }) {
   const vars = Object.entries(THEMES[theme]).map(([k, v]) => `${k}: ${v};`).join(' ');
   const motionCss = disableTransitions ? ' *, *::before, *::after { transition: none !important; animation: none !important; }' : '';
-  const head = `<style>:root { ${vars} }${motionCss}</style>${buildMockScript({ version })}`;
+  const head = `<style>:root { ${vars} }${motionCss}</style>${buildMockScript({ version, turns })}`;
   return panelHtml
     .replace('<script src="/preload.js"></script>', head)
     .replace(/<\/body>/i, `${extraBodyScript}</body>`);
