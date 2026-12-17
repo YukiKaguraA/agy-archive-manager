@@ -6,6 +6,17 @@ All notable changes to **Session Manager (`archive-manager`)** are documented he
 
 ## [Unreleased]
 
+## [2.6.0-rc3] - 2026-12-16（预发布 / Pre-release）
+
+### 新增 / Added
+
+- 再次打开会话时，自动恢复到上次阅读的消息及段内位置。主动跳转和正文搜索优先。可在设置中关闭记忆或清除本地进度，阅读记录不保存正文。
+- 预览右侧新增按提问轮次排列的时间轴，标出当前位置、书签、搜索命中和上次阅读位置。长会话可展开聚合节点，窄窗口可手动显示时间轴。
+- 支持选取消息、整轮问答、指定发言人或从某条消息到结尾的内容导出 Markdown。可将多个会话的书签合并为一份笔记，默认仅导出标记的消息，可选完整轮次及书签备注。写入前会核对来源并提示跳过的内容。
+- Reopen a conversation at the last message and offset you read. Explicit jumps and transcript searches take priority. Turn off reading memory or clear progress in Settings. Progress records store no message text.
+- Navigate by question on a timeline showing the current turn, bookmarks, search hits and the last reading position. Expand grouped turns in long conversations or show the timeline manually in narrow windows.
+- Export selected messages, whole turns, one speaker or everything from a message onward to Markdown. Combine bookmarks from multiple conversations in a single note. Only bookmarked messages are included by default, with optional full turns and bookmark notes. Review skipped items before saving.
+
 ## [2.6.0-rc2] - 2026-12-15（预发布 / Pre-release）
 
 ### 新增 / Added
