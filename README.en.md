@@ -40,15 +40,16 @@ Workspace browsing · Full-text search · Preview without restoring · Handoff &
 ## ✨ Highlights
 
 - **Workspace browsing**: Library contains Active, Archived, Starred, All, Idle, and Trash. Active opens first and expands the most recently updated workspace, loading up to 50 sessions per page.
-- **Combined search field**: Switch between Exact text and Keywords from the dropdown on the right. Filter by last activity, host group, or tag, with highlighted matches.
-- **Read without restoring**: Preview past conversations directly, switch between formatted and raw views, and expand a collapsed activity summary beneath assistant replies to inspect tool calls, changed files, and redacted commands.
-- **New chats, handoff, and turn forking**: Start chats in any workspace or continue with an editable, redacted handoff brief. Open the Antigravity v2.39+ native fork controls from the message menu, and use the “Forked from” badge to navigate to the original chat.
+- **Combined search field**: Switch between Exact text and Keywords, scope results to All, Titles & notes, Your messages, or Assistant replies, and filter by activity presets or local calendar date ranges—with expandable body excerpts that jump straight to the matching message.
+- **Deep reading without restoring**: Preview past conversations directly with a responsive question timeline, question outline, return-to-position, speaker filter, and persistent reading progress; expand assistant replies to inspect tool calls, changed files, and redacted commands.
+- **Message bookmarks & excerpt export**: Save local per-message bookmarks with labels and notes searchable across chats in Favorites (stores no message text), and export selected messages, whole turns, one speaker, or combined cross-conversation bookmarks to Markdown with pre-save verification.
+- **New chats, handoff, and fork lineage**: Start chats in any workspace or continue with an editable, redacted handoff brief; open Antigravity v2.39+ native forks, jump bidirectionally across parent and child forks, filter by **Forks only**, or sort by **Largest size**.
 - **Read-only AI history search (MCP)**: Built-in zero-dependency local `history` stdio MCP server exposing four progressive tools (`list_tags`, `search`, `get_brief`, `read_excerpt`) with automatic redaction; disable it in one click from Settings to restore zero tool injection.
-- **Statistics and storage check**: Cards show turns, steps, files, and size; the Statistics tab shows tool calls, file changes, and token counts; Settings runs an on-demand read-only storage check with category usage, language-server memory, and a top-ten list.
+- **Statistics and storage check**: Cards show turns, steps, files, and size; the Statistics tab reads both AGY-Context and Usage Monitor ledgers read-only and copies Markdown summaries in one click; Settings runs an on-demand read-only storage check with file-manager reveal for top-ten entries.
 - **Trash and undo**: Moving a session to Trash archives it first and preserves its previous archive state on restore (7-day default retention, configurable 1–365 days). Batch archive/restore and idle cleanup support undo.
 - **Stay organized**: Pin 📌, star ★, keep notes, and rename inline. The Tags page supports creation, filtering, renaming, merging, removal, and per-tag batch export.
-- **Batch Markdown export & Obsidian support**: Export single chats, batch selections, or tags into a dedicated folder with `index.md`, with optional credential redaction and YAML frontmatter (both off by default).
-- **Appearance, optional reminders, and safety**: Five interface languages, accent/font/role-name customization, and context-limit reminders (off by default); running chats cannot be deleted, SQLite is opened read-only, and notes are saved atomically.
+- **Batch Markdown export & Obsidian support**: Export single chats, verified excerpts, batch selections, or tags into a dedicated folder with `index.md`, with optional credential redaction, YAML frontmatter, and assistant activity summaries (all off by default).
+- **Appearance, shortcuts, and safety**: Five interface languages, panel keyboard shortcuts, opt-in Pre-release updates, accent/font/role-name customization, and context-limit reminders (off by default); running chats cannot be deleted, SQLite is opened read-only, and local data is saved atomically.
 
 ---
 
@@ -92,8 +93,8 @@ Use the top navigation to switch between Library, Tags, and Settings, or click `
 
 | Task | Action | Where |
 | :--- | :--- | :--- |
-| Find an old conversation | Exact text or Keywords search, expandable workspaces, group / tag filters, and sorting | Top of the panel |
-| Filter by activity | Choose Today, This week, Last week, This month, Last month, This year, or Earlier. Weeks start on Monday | All time dropdown |
+| Find an old conversation | Exact text or Keywords search scoped to All, Titles & notes, Your messages, or Assistant replies; expand up to 3 body excerpts to jump directly to the matching message | Top of the panel, result cards |
+| Filter by activity or date | Choose Today, This week, Last week, This month, Last month, This year, Earlier, or a custom local calendar date range | All time dropdown |
 | Create or continue in a new chat | Start a chat in any workspace, or generate an editable redacted handoff in the same/another workspace with model and inheritance options | Top bar `+ New`, preview toolbar `↪ Transfer / Continue` |
 | Fork from a message | On Antigravity v2.39+, choose **Fork in Antigravity** to jump straight to the native Fork / Git Worktree controls. **Message handoff forks** stay enabled by default (matching v2.5.0, and can be toggled off in Settings) for cross-workspace or archived-chat handoff forks. | Messages context menu and Settings |
 | Browse fork lineage | Open the original chat or its derived forks. Use **Forks only** to filter the library or **Largest size** to sort by disk usage | Cards, preview header, filters |
@@ -102,12 +103,14 @@ Use the top navigation to switch between Library, Tags, and Settings, or click `
 | Work in bulk | Select chats to archive, restore, or batch-export Markdown; archived chats can also be moved to Trash | **Batch** button |
 | Restore or delete permanently | Select one or more conversations in Trash. Permanent deletion requires confirmation | Trash |
 | Clean up idle conversations | Archive conversations idle for 3 / 7 / 14 / 30 days | Idle view |
-| Read long conversations | Expand or collapse messages. Use `F3` and `Shift+F3` to move between search matches | Messages |
+| Read long conversations & timeline | Fold/expand messages, navigate via the responsive question timeline, question outline, return-to-position, and speaker filter, and automatically resume reading where you left off (toggleable/clearable in Settings); use `F3` / `Shift+F3` for search hits | Messages, right timeline, Settings |
+| Message bookmarks & Favorites | Save per-message local bookmarks with labels and notes (no message text stored) and jump across chats from Favorites; persists across archiving and hides in Trash | Message cards, Favorites |
 | Use panel shortcuts | `/` focuses search, `↑` / `↓` or `j` / `k` moves through chats, `1` / `2` switches between Messages and Statistics, and `Esc` dismisses the current panel action | Library |
 | Copy a message or turn | Right-click a card and choose **Copy message text** or **Copy full turn**. Collapsed messages are copied in full | Messages |
-| View or copy statistics | Inspect turns, tool calls, file changes, and available token counts, or copy a Markdown summary | Statistics |
+| View or copy statistics | Inspect turns, tool calls, file changes, and available token/cost counts, or copy a Markdown summary | Statistics |
 | Manage tags | Create, search, filter by, rename, merge, remove, or batch-export by tag. Add existing tags in the preview | Tags or preview |
-| Export / batch export | Save `.md` or export batches with an `index.md`. Enable credential redaction, YAML frontmatter, or assistant activity summaries in Settings. Activity summaries are off by default | Preview toolbar, Batch bar, Tags, Settings |
+| Export, excerpts & batch export | Save `.md`, export verified excerpts (selected messages, whole turns, one speaker, or cross-conversation bookmarks), or batch-export with `index.md`; enable redaction, frontmatter, or activity summaries in Settings | Preview toolbar, Favorites, Batch bar, Tags, Settings |
+| Subscribe to Pre-releases | Off by default (tracks stable releases only); opt in to check RCs separately—installing an RC always requires explicit confirmation of the target version | Settings → Plugin updates |
 | Let AI search history | Ask Antigravity directly to recall past chats via the local read-only `history` MCP server; toggle off anytime | Chat, Settings → AI history search |
 | Context-limit reminders | Off by default (`Do not remind`); switch to defer to competing guards or stay on, and tune thresholds/delivery | Settings → Context-limit reminders |
 | Check storage health | Scan disk and memory usage. Open logs or locate files for top-ten entries, including orphaned conversations with files still on disk | Settings → Conversation storage check |
@@ -120,7 +123,7 @@ The Tags page shows counts by conversation status. Bulk actions skip unresolved 
 
 ---
 
-## 🔗 Works with Usage Monitor
+## 🔗 Works with Usage Monitor & AGY-Context
 
 The **Statistics** tab can read local usage ledgers from [**Usage & Speed Monitor**](https://github.com/yuhuan-dev/antigravity-usage-monitor) or [**AGY-Context (antigravity-context-viewer)**](https://github.com/elviscjn-cjn/antigravity-context-viewer) with no setup. When both have records for a chat, it uses the ledger with more valid steps and prefers Usage Monitor on ties. With a valid AGY-Context index, it reads only the byte ranges for that chat.
 
@@ -223,11 +226,12 @@ This plugin has **zero third-party npm runtime dependencies** (no `package.json`
 
 ---
 
-## 🆕 What's New in v2.5.1
+## 🆕 What's New in v2.6.0
 
-- **Antigravity v2.39+ native fork integration**: Added **Fork in Antigravity** in the preview message menu and clickable **🌿 Forked from** origin badges on cards and previews; **Message handoff forks** remain enabled by default with a Settings toggle to turn them off. Standalone native `/fork` sessions stay visible across the library, storage health, and AI history search while `/btw` side questions and nested subagents remain excluded.
-- **Per-session estimated API cost (Usage Monitor read-only)**: The Statistics tab reads Usage Monitor's local ledger, pricing catalog, and FX cache to display estimated API cost, cache savings, reference currency conversions, and per-model costs while excluding failed attempts.
-- **Obsidian Prism synergy & redesigned sidebar**: Storage health now shows available system memory and read-only Obsidian Prism cold-archive status (with Windows root junction support), auto-defer detects an enabled Prism `Ch24` guard, and sidebar mounting adapts to the redesigned collapsible Plugins section and deduplicates pinned projects.
+- **Dual read-only ledger support (`AGY-Context` & `Usage Monitor`)**: The Statistics tab reads both local ledgers automatically, picks the source with more valid steps, labels the active source, surfaces transcript-only peak context and compactions when present, and adds one-click Copy Markdown Summary.
+- **Scoped search, two-way fork lineage & keyboard shortcuts**: Scope search to titles/notes/tags, your messages, or assistant replies, filter by local date ranges, and expand up to 3 jumpable body excerpts; navigate bidirectionally between parent and child forks, filter by **Forks only**, sort by **Largest size**, and navigate the library with `/`, `j`/`k`, `1`/`2`, and `Esc`.
+- **Responsive question timeline, reading memory & message bookmarks**: Navigate long chats with a right-side question timeline, question outline, return-to-position, speaker filter, and persistent reading anchors (stores no message text; toggleable and clearable in Settings); bookmark individual messages with labels and notes and jump across conversations from Favorites.
+- **Verified excerpt export, Storage Top-10 reveal & Pre-release channel**: Export selected messages, whole turns, one speaker, or combined cross-conversation bookmarks to Markdown with pre-save verification of skipped items, plus opt-in assistant activity summaries in regular exports; locate files for top-ten entries in Storage health; and opt into a separate Pre-release update channel in Settings (off by default, explicit confirmation required).
 
 [See the full changelog](./CHANGELOG.md)
 
@@ -338,12 +342,17 @@ agy-archive-manager/
 │       ├── server-locale.mjs           # Five-locale backend messages and export labels
 │       ├── search.mjs                  # Search orchestration and cancellation
 │       ├── search-worker.mjs           # FTS5 / streamed full-text worker
+│       ├── message-locator.mjs         # Unique message locators and FTS excerpt resolver
+│       ├── bookmarks.mjs               # Per-message local bookmark validation and storage
+│       ├── reading-positions.mjs       # Persistent reading anchors with revision checks
 │       ├── conversation-stats.mjs      # Card-level stats (turns, files, size)
-│       ├── session-detail-stats.mjs    # Detail statistics and read-only Usage Monitor reader
+│       ├── agy-context-ledger.mjs      # Read-only AGY-Context ledger and index reader
+│       ├── session-detail-stats.mjs    # Detail statistics and Usage Monitor / AGY-Context reader
 │       ├── session-handoff.mjs         # Redacted handoff brief and turn-fork builder
 │       ├── handoff-locale.mjs          # Five-locale handoff prompt templates
 │       ├── transcript-tail.mjs         # Bounded streamed transcript prefix/tail reader
-│       ├── markdown-export.mjs         # Markdown export, credential redaction, and frontmatter
+│       ├── markdown-export.mjs         # Markdown export, redaction, frontmatter, and activity summaries
+│       ├── selection-export.mjs        # Verified excerpt and cross-conversation bookmark export
 │       ├── models-service.mjs          # Live official model list and default resolution
 │       ├── context-guard.mjs           # Context-limit reminder and competing-guard deferral
 │       ├── history-query.mjs           # Strictly read-only progressive history query engine

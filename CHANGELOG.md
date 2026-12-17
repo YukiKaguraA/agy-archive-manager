@@ -6,44 +6,24 @@ All notable changes to **Session Manager (`archive-manager`)** are documented he
 
 ## [Unreleased]
 
-## [2.6.0-rc3] - 2026-12-16（预发布 / Pre-release）
+## [2.6.0] - 2026-12-17
 
 ### 新增 / Added
 
-- 再次打开会话时，自动恢复到上次阅读的消息及段内位置。主动跳转和正文搜索优先。可在设置中关闭记忆或清除本地进度，阅读记录不保存正文。
-- 预览右侧新增按提问轮次排列的时间轴，标出当前位置、书签、搜索命中和上次阅读位置。长会话可展开聚合节点，窄窗口可手动显示时间轴。
-- 支持选取消息、整轮问答、指定发言人或从某条消息到结尾的内容导出 Markdown。可将多个会话的书签合并为一份笔记，默认仅导出标记的消息，可选完整轮次及书签备注。写入前会核对来源并提示跳过的内容。
-- Reopen a conversation at the last message and offset you read. Explicit jumps and transcript searches take priority. Turn off reading memory or clear progress in Settings. Progress records store no message text.
-- Navigate by question on a timeline showing the current turn, bookmarks, search hits and the last reading position. Expand grouped turns in long conversations or show the timeline manually in narrow windows.
-- Export selected messages, whole turns, one speaker or everything from a message onward to Markdown. Combine bookmarks from multiple conversations in a single note. Only bookmarked messages are included by default, with optional full turns and bookmark notes. Review skipped items before saving.
-
-## [2.6.0-rc2] - 2026-12-15（预发布 / Pre-release）
-
-### 新增 / Added
-
-- 设置中可单独订阅预发布版，默认关闭。正式版与 RC 分开检查和展示，即使开启自动更新，安装 RC 也需确认目标版本。RC1 首次升级至 RC2 需手动安装。
-- 会话库可按标题与备注、我的发言或助手回复检索，并按本地日期范围筛选。正文结果默认显示一条摘要，可按需展开至三条，点击摘要跳到原文。
-- 预览新增提问目录、返回上次位置和按发言人阅读。只显示部分消息时，复制本轮、交接分叉和导出仍使用原始会话。
-- 可为单条消息添加本地书签、名称和备注，在「收藏」中跨会话查找。书签不保存消息正文，归档后仍可用，移入回收站后隐藏，恢复会话后重新显示。
-- Prerelease notifications are opt-in. Stable releases and RCs appear separately. Installing an RC always requires confirmation of the target version, even with automatic updates enabled. The first upgrade from RC1 to RC2 requires manual installation.
-- Search titles, notes and tags, or narrow results to your messages or assistant replies. Filter by local date range. Expand one excerpt to up to three matching messages and jump to the original text.
-- Navigate questions, return to a previous position and filter the preview by speaker. Copying a turn, forking and exporting still use the original conversation.
-- Save message bookmarks with optional names and notes, then search them across conversations in Favorites. Bookmarks store no message text. They remain available after archiving, disappear in Trash and return when the conversation is restored.
-
-## [2.6.0-rc1] - 2026-12-10（预发布 / Pre-release）
-
-### 新增 / Added
-
-- 详情统计只读兼容 AGY-Context 与 Usage Monitor，自动选用有效步骤较多的账本并标明来源。仅有会话日志时，也可显示已有记录的上下文峰值与压缩次数。
-- 会话卡片和预览支持双向分叉导航，会话库支持「仅分叉」筛选和「体积最大」排序。
-- 会话库新增键盘快捷键，可聚焦搜索、切换会话与预览页签，以及退出当前操作。
-- Markdown 单条与批量导出可附带助手活动摘要，默认关闭。详情统计支持一键复制 Markdown 摘要。
-- 存储体积体检支持在文件管理器中定位体积前十项的文件，包括仍有文件的孤儿会话。
-- Statistics reads AGY-Context and Usage Monitor ledgers, shows the selected source, and uses the ledger with more valid steps. Transcript-only statistics now show peak context and compactions when available.
-- Added two-way fork navigation on cards and previews, a Forks only filter, and sorting by disk usage.
-- Added keyboard shortcuts for search, chat selection, preview tabs, and dismissing panel actions.
-- Markdown exports can include assistant activity summaries, off by default. The Statistics panel can copy a Markdown summary.
-- Storage health can locate files for its ten largest entries, including orphaned chats with files on disk.
+- 详情统计只读兼容 AGY-Context 与 Usage Monitor，自动选用有效步骤较多的账本并标明来源；仅有会话日志时，也可显示已有记录的上下文峰值与压缩次数，并支持一键复制 Markdown 统计摘要。
+- 会话卡片与预览支持双向分叉导航，会话库新增「仅分叉」筛选、「体积最大」排序以及面板键盘快捷键（`/`、`j`/`k`、`↑`/`↓`、`1`/`2`、`Esc`）。
+- 会话库支持按标题与备注、我的发言或助手回复检索，并支持按本地日期范围筛选；正文命中默认展示一条摘要，可按需展开至三条并点击直跳原文。
+- 预览新增按提问轮次排列的响应式时间轴、提问目录、返回上次位置、按发言人过滤阅读，以及自动记忆并恢复上次阅读位置（可在设置中关闭或清除，不保存正文）。
+- 支持为单条消息添加本地书签、名称与备注并在「收藏」中跨会话查找（不保存正文，归档保留、回收站隐藏、恢复重现）。
+- 支持选取单条消息、整轮问答、指定发言人或跨会话书签合并导出为 Markdown（写入前预检并提示跳过项）；常规单条与批量导出可选附带助手活动摘要（默认关闭）。
+- 存储体积体检支持在文件管理器中定位体积前十项的文件（含仍有文件的孤儿会话）；设置页新增预发布版（Pre-release）独立订阅开关（默认关闭，安装 RC 强制显式确认目标版本）。
+- Statistics reads both AGY-Context and Usage Monitor ledgers read-only, labels the active source, selects the ledger with more valid steps, surfaces transcript-only peak context and compactions when recorded, and adds one-click Copy Markdown Summary.
+- Added two-way fork navigation on cards and previews, a Forks only filter, sorting by disk usage, and panel keyboard shortcuts (`/`, `j`/`k`, `↑`/`↓`, `1`/`2`, `Esc`).
+- Added scoped search (titles/notes/tags, your messages, or assistant replies), local calendar date range filters, and expandable body excerpts (up to 3 matches) that jump straight to the verified message.
+- Added a responsive question timeline, question outline, return-to-position, speaker filter, and persistent reading progress (reopens at the last message and offset; stores no message text; toggleable and clearable in Settings).
+- Added per-message local bookmarks with optional labels and notes searchable across conversations in Favorites (stores no message text; persists across archiving, hides in Trash, and returns on restore).
+- Added verified Markdown excerpt export for selected messages, whole turns, one speaker, or combined cross-conversation bookmarks (with pre-save review of skipped items), plus opt-in assistant activity summaries in regular exports (off by default).
+- Added file-manager reveal for the ten largest entries in Storage health (including orphaned chats with files on disk) and an opt-in Pre-release update channel in Settings (off by default; installing an RC always requires explicit confirmation of the target version).
 
 ## [2.5.1] - 2026-12-09
 
@@ -258,7 +238,8 @@ All notable changes to **Session Manager (`archive-manager`)** are documented he
 - 首个公开版本：五大视图浏览、全文检索、免恢复预览、原地归档与恢复、置顶 / 星标 / 重命名 / 删除、标签与备注、Markdown 导出，以及可选的左侧栏快捷入口。
 - First public release: five-tab browsing, full-text search, preview without restoring, in-place archive and restore, pin / star / rename / delete, tags and notes, Markdown export, and an optional left-sidebar quick entry.
 
-[Unreleased]: https://github.com/YukiKaguraA/agy-archive-manager/compare/v2.5.1...HEAD
+[Unreleased]: https://github.com/YukiKaguraA/agy-archive-manager/compare/v2.6.0...HEAD
+[2.6.0]: https://github.com/YukiKaguraA/agy-archive-manager/compare/v2.5.1...v2.6.0
 [2.5.1]: https://github.com/YukiKaguraA/agy-archive-manager/compare/v2.5.0...v2.5.1
 [2.5.0]: https://github.com/YukiKaguraA/agy-archive-manager/compare/v2.4.3...v2.5.0
 [2.4.3]: https://github.com/YukiKaguraA/agy-archive-manager/compare/v2.4.2...v2.4.3
