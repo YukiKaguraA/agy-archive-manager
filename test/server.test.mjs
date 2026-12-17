@@ -1347,6 +1347,8 @@ test('descendant lineage counts visible forks, redacts titles, and applies the f
   const visible = Array.from({ length: 23 }, (_, index) => 'rank-' + String(index + 1).padStart(2, '0'));
   const privateIds = ['moving-fork', 'trashed-fork', 'aux-fork', 'deleted-fork'];
   addConversation(origin);
+  // Keep the parent older than the dated children regardless of the day this test runs.
+  conversations.get(origin).state.updateTime = '2026-11-30T10:00:00Z';
   addConversation('unrelated');
   for (const id of [...visible, ...privateIds.slice(0, -1)]) {
     addConversation(id, { archived: id === 'rank-23' || id === 'trashed-fork' });
