@@ -2265,3 +2265,49 @@ test('reading writes are scoped to a conversation and never replay old progress 
   assert.equal(calls[0][1].conversationId,'one');
   assert.equal(calls[0][1].revision,'old');
 });
+
+test('excerpt selection ranges respect the visible role and keep hidden selections across changes', () => {
+  const {run} = createPanel(()=>({}),'en',{renderMessages:true});
+  run(`const messagesForSelection = ['user','assistant','user','assistant'].map((role,i)=>({
+    role,content:'text'+i,locator:{role,stepIndex:i,timestamp:'',contentHash:'hash'+i}
+  }));
+  state.previewData={id:'x',title:'x',tags:[],source:'transcript_full',messages:messagesForSelection};
+  renderPreview(); startPieces('turn',0); state.readRole='user'; renderPreview(); togglePiece(0,true,false); togglePiece(2,true,true)`);
+  assert.deepEqual([...run('selectedMessages().map(m=>m.locator.stepIndex)')],[0,1,2]);
+  run("bulkPieces('invert')");
+  assert.deepEqual([...run('selectedMessages().map(m=>m.locator.stepIndex)')],[1]);
+  run("bulkPieces('all')");
+  assert.equal(run('pieceCount().hidden'),1);
+  run('clearPreview()');
+  assert.equal(run('pieceSelection.size'),0);
+});
+
+test('bookmark selection groups follow catalog order, preserve a hidden choice and never submit text', () => {
+  const {run,element}=createPanel(()=>({}),'en');
+  run(`state.tab='starred';state.savedView='marks';
+  state.bookmarks=[{id:'c',conversationId:'B',title:'B',note:'SECRET',createdAt:3},
+    {id:'a',conversationId:'A',title:'A',note:'abc',createdAt:2},{id:'b',conversationId:'B',title:'B',createdAt:1}];
+  toggleCatalogPick(true); chooseVisibleMarks(true)`);
+  element('bookmarkSearch').value='abc';
+  run("renderBookmarkList();chooseVisibleMarks(false)");
+  assert.equal(run('catalogChoice.size'),2);
+  assert.equal(run('JSON.stringify(bookmarkGroups(catalogChoice.values()))'),'[{"conversationId":"B","bookmarkIds":["c","b"]}]');
+  assert.match(element('markPickCount').textContent,/Hidden.*2/i);
+});
+
+test('late excerpt reviews cannot replace newer counts and a changed selection needs another confirmation', async()=>{
+  const first=deferred(); let count=0;
+  const {run,element}=createPanel((path,body)=>{
+    if (path==='/api/export-selection') return {changed:true,token:'latest',messageCount:1,skipped:1,failed:[],conversationCount:1};
+    return ++count===1 ? first.promise : {token:'new',messageCount:2,skipped:0,conversationCount:1};
+  },'en');
+  const pending=run("openExcerpt([{conversationId:'x',bookmarkIds:['a','b']}])");
+  await run('reviewExcerpt()');
+  first.resolve({token:'old',messageCount:0,skipped:1});
+  await pending;
+  assert.equal(run('excerptReview.token'),'new');
+  await run('confirmExcerpt()');
+  assert.equal(run('excerptReview.token'),'latest');
+  assert.equal(element('excerptDialog').open,true);
+  assert.equal(element('excerptSubmit').disabled,false);
+});

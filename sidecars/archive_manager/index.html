@@ -1611,6 +1611,31 @@
     #turnPopup .turn-mark { padding-inline-start:16px; color:var(--am-accent); }
     #turnRail[hidden],#turnPopup[hidden] { display:none; }
     @container (max-width:559px) { #turnRail { flex-basis:17px; } }
+    .export-split { display:inline-flex; align-items:stretch; max-width:100%; }
+    #pvExportFileBtn { border-start-end-radius:0; border-end-end-radius:0; }
+    #pieceMenuBtn { border-start-start-radius:0; border-end-start-radius:0; border-inline-start:0; padding-inline:6px; }
+    #pieceMenu { position:fixed; z-index:82; width:max-content; max-width:calc(100vw - 18px); max-height:65vh;
+      overflow:auto; background:var(--am-card); padding:5px; border-radius:8px; border:1px solid var(--am-border); box-shadow:0 6px 20px #0003; }
+    #pieceMenu button:disabled { opacity:.55; cursor:default; }
+    .piece-tools { font-size:var(--am-fs-sm); max-height:23vh; overflow:auto; }
+    .piece-tools span { flex:1 1 125px; overflow-wrap:anywhere; }
+    .piece-tools button { white-space:normal; }
+    #pieceBar, #markPickBar { background:var(--am-subtle-bg); }
+    .piece-input { accent-color:var(--am-accent); flex-shrink:0; width:14px; height:14px; vertical-align:middle; margin:0 5px 0 0; }
+    .msg-block.is-picked { box-shadow:inset 3px 0 var(--am-accent); }
+    .msg-head .turn-pick { font:inherit; border:0; padding:1px 4px; color:var(--am-accent); background:transparent;
+      max-width:40%; white-space:nowrap; text-overflow:ellipsis; overflow:hidden; cursor:pointer; }
+    #excerptDialog { width:min(452px,calc(100vw - 20px)); max-height:90vh; overflow:auto; }
+    #excerptDialog .modal-title { color:var(--am-fg); }
+    #excerptDialog .modal-actions { flex-wrap:wrap; }
+    #excerptDialog label { display:flex; align-items:flex-start; gap:7px; line-height:1.45; font-size:var(--am-fs-sm); }
+    #excerptName { border:1px solid var(--am-border); background:var(--am-subtle-bg); color:inherit; padding:7px;
+      min-width:0; width:100%; border-radius:6px; font:inherit; }
+    #excerptStats { font-weight:600; color:var(--am-accent); }
+    #excerptErrors { max-height:18vh; overflow:auto; white-space:pre-line; color:var(--am-danger-fg); }
+    #excerptMarksList { max-height:25vh; overflow:auto; border-block:1px solid var(--am-border); }
+    #excerptMarksList label { padding:5px; overflow-wrap:anywhere; }
+    #drawerExport { margin:5px; flex:none; }
   </style>
 </head>
 <body>
@@ -1670,7 +1695,15 @@
         <div class="reader-tools" id="savedSwitch" hidden>
         <button class="btn btn-sm" type="button" id="showStars" data-i18n="savedSessions" aria-pressed="true"></button>
         <button class="btn btn-sm" type="button" id="showMarks" data-i18n="savedMarks" aria-pressed="false"></button>
+        <button id="markPickStart" class="btn btn-sm" data-i18n="pieceBatch" hidden></button>
         <input type="search" id="bookmarkSearch" class="bookmark-search" data-i18n-placeholder="markSearch" data-i18n-label="markSearch" hidden>
+      </div>
+      <div id="markPickBar" class="reader-tools piece-tools" hidden>
+        <span id="markPickCount" role="status"></span>
+        <button id="markPickAll" class="btn btn-sm" data-i18n="pieceVisible"></button>
+        <button id="markPickClear" class="btn btn-sm" data-i18n="pieceClear"></button>
+        <button id="markPickCancel" class="btn btn-sm" data-i18n="cancel"></button>
+        <button id="markPickExport" class="btn btn-sm btn-primary" data-i18n="pieceMerge"></button>
       </div>
       <div class="filters-bar" id="libraryFilters">
           <div class="search-box">
@@ -2140,7 +2173,10 @@
               <button id="pvOpenBtn" class="btn btn-sm btn-primary" data-i18n="openChat">↗ 打开对话</button>
               <button id="pvTransferBtn" class="btn btn-sm" type="button" data-i18n="transferSession" disabled hidden>↪ 转移 / 续聊</button>
               <button id="pvArchiveToggleBtn" class="btn btn-sm btn-restore">♻️ 恢复</button>
-              <button id="pvExportFileBtn" class="btn btn-sm" data-i18n="exportMarkdown">📥 导出 .md</button>
+              <span class="export-split">
+                <button id="pvExportFileBtn" class="btn btn-sm" data-i18n="exportMarkdown">📥 导出 .md</button>
+                <button id="pieceMenuBtn" type="button" class="btn btn-sm" aria-controls="pieceMenu" aria-expanded="false" data-i18n-label="pieceMenu" data-i18n-title="pieceMenu">▾</button>
+              </span>
               <button id="pvRevealLogsBtn" class="btn btn-sm" type="button" data-i18n="revealLogs" disabled>📄 日志目录</button>
               <button id="pvRawBtn" class="btn btn-sm" data-i18n-title="rawHelp">原文</button>
               <button id="pvCollapseAllBtn" class="btn btn-sm" disabled>⊞ 展开全部</button>
@@ -2194,12 +2230,21 @@
                 <button id="timelineToggle" type="button" class="btn btn-sm" aria-controls="turnRail" data-i18n="timelineLabel"></button>
                 <button id="readerBack" type="button" class="btn btn-sm" data-i18n="readerBack" hidden></button>
               </div>
+              <div id="pieceBar" class="reader-tools piece-tools" hidden>
+                <span id="pieceCount" role="status"></span>
+                <button id="pieceAll" class="btn btn-sm" data-i18n="pieceVisible"></button>
+                <button id="pieceInvert" class="btn btn-sm" data-i18n="pieceInvert"></button>
+                <button id="pieceClear" class="btn btn-sm" data-i18n="pieceClear"></button>
+                <button id="pieceCancel" class="btn btn-sm" data-i18n="cancel"></button>
+                <button id="pieceExport" class="btn btn-sm btn-primary" data-i18n="exportMarkdown"></button>
+              </div>
               <div id="readerBody">
                 <aside id="readerDrawer" hidden>
                   <div class="reader-heading"><strong id="readerHeading"></strong>
                     <button type="button" id="closeReader" class="btn btn-sm" data-i18n-label="readerClose">×</button>
                   </div>
                   <div id="readerEntries"></div>
+                  <button id="drawerExport" class="btn btn-sm" data-i18n="pieceMarks" hidden></button>
                 </aside>
                 <div id="pvMessages" class="messages-scroll" tabindex="-1"></div>
                 <div id="turnRail" role="group" data-i18n-label="timelineLabel" hidden></div>
@@ -2305,6 +2350,32 @@
     </div>
   </div>
 
+  <div id="pieceMenu" role="group" data-i18n-label="pieceMenu" hidden>
+    <button class="reader-entry" data-piece="full" data-i18n="pieceAll"></button>
+    <button class="reader-entry" data-piece="pick" data-i18n="piecePick"></button>
+    <button class="reader-entry" data-piece="marks" data-i18n="pieceMarks"></button>
+    <button class="reader-entry" data-piece="user" data-i18n="pieceUser"></button>
+    <button class="reader-entry" data-piece="assistant" data-i18n="pieceAssistant"></button>
+  </div>
+  <dialog class="modal-box sweep-dialog" id="excerptDialog" aria-labelledby="excerptHeading">
+    <div class="modal-title" id="excerptHeading" data-i18n="excerpt"></div>
+    <label for="excerptName" data-i18n="pieceFile"></label>
+    <input id="excerptName" maxlength="240" autocomplete="off">
+    <div id="excerptStats" role="status"></div>
+    <div id="excerptMarksList" hidden></div>
+    <label id="excerptWholeRow"><input type="checkbox" id="excerptWhole"><span data-i18n="pieceContext"></span></label>
+    <label id="excerptNotesRow"><input type="checkbox" id="excerptNotes"><span data-i18n="pieceNotes"></span></label>
+    <label><input type="checkbox" id="excerptRedact"><span data-i18n="exportRedactOption"></span></label>
+    <label><input type="checkbox" id="excerptYaml"><span data-i18n="exportFrontmatterOption"></span></label>
+    <label><input type="checkbox" id="excerptActivity"><span data-i18n="exportActivityOption"></span></label>
+    <div id="excerptDir" class="modal-desc"></div>
+    <div id="excerptErrors" class="modal-desc" role="alert"></div>
+    <div class="modal-actions">
+      <button id="excerptEdit" class="btn" data-i18n="pieceEdit"></button>
+      <button id="excerptCancel" class="btn" data-i18n="cancel"></button>
+      <button id="excerptSubmit" class="btn btn-primary" data-i18n="pieceConfirm" disabled></button>
+    </div>
+  </dialog>
   <div id="turnPopup" role="group" data-i18n-label="timelineLabel" hidden></div>
   <dialog class="modal-box sweep-dialog" id="clearProgressDialog" aria-labelledby="clearProgressHeading">
     <div class="modal-title" id="clearProgressHeading" data-i18n="clearProgressAsk"></div>
@@ -6438,6 +6509,7 @@
     }
 
     function setPreviewControlsReady(ready) {
+      $('pieceMenuBtn').disabled = !ready;
       for (const id of ['pvRenameBtn', 'pvTitleInput', 'pvOpenBtn', 'pvArchiveToggleBtn', 'pvExportFileBtn',
         'pvRawBtn', 'pvRevealLogsBtn', 'pvDeleteBtn', 'tagInput', 'noteInput', 'pvCollapseAllBtn', 'pvScrollTopBtn', 'pvScrollBottomBtn']) {
         $(id).disabled = !ready;
@@ -6741,6 +6813,7 @@
       const name = b.label || (msg ? readerText(msg) : !inPreview && temporaryNames.get(b.id)) || role + ' · #' + b.stepIndex;
       const meta = inPreview && !msg ? t('markStale') : [role, formatTimestamp(b.timestamp)].filter(Boolean).join(' · ');
       return `<div class="bookmark-row" data-mark-id="${escapeHtml(b.id)}">
+        ${catalogPicking && !inPreview ? '<input class="piece-input" type="checkbox" data-check-mark="' + escapeHtml(bookmarkKey(b)) + '" aria-label="' + escapeHtml(name) + '">' : ''}
         <button class="mark-jump" type="button" data-mark-action="jump" title="${escapeHtml(t('markJump'))}">
           <small>${escapeHtml(meta)}</small><span>${escapeHtml(name)}</span>
           ${b.note ? '<span>' + escapeHtml(b.note) + '</span>' : ''}</button>
@@ -6749,10 +6822,8 @@
     }
 
     function renderBookmarkList() {
-      const query = ($('bookmarkSearch').value || '').trim().toLowerCase();
       const groups = new Map();
-      const visible = state.bookmarks.filter(b => !query || [b.label, b.note, b.title]
-        .some(value => value?.toLowerCase().includes(query)));
+      const visible = visibleBookmarks();
       for (const b of visible.sort((a,b) => b.createdAt - a.createdAt)) {
         if (!groups.has(b.conversationId)) groups.set(b.conversationId, []);
         groups.get(b.conversationId).push(b);
@@ -6761,9 +6832,10 @@
         const d = state.previewData?.id === group[0].conversationId ? state.previewData : null;
         const map = new Map((d?.messages || []).filter(m => m.bookmark).map(m => [m.bookmark.id,m]));
         return `<details open class="bookmark-group">
-          <summary>${escapeHtml(group[0].title || group[0].conversationId)} · ${number(group.length)}</summary>
+          <summary>${catalogPicking ? '<input class="piece-input" type="checkbox" data-check-group="' + escapeHtml(group[0].conversationId) + '" aria-label="' + escapeHtml(group[0].title || group[0].conversationId) + '">' : ''}${escapeHtml(group[0].title || group[0].conversationId)} · ${number(group.length)}</summary>
           ${group.map(b => markRow(b, map.get(b.id))).join('')}</details>`;
       }).join('') || `<div class="empty-state">${escapeHtml(t('markEmpty'))}</div>`;
+      syncCatalogPick();
     }
 
     async function loadBookmarkList() {
@@ -6792,6 +6864,8 @@
       $('showStars').setAttribute('aria-pressed', !marks);
       $('bookmarkSearch').hidden = $('bookmarkPane').hidden = !marks;
       $('libraryFilters').hidden = $('listPane').hidden = marks;
+      if (!marks) { catalogPicking = false; catalogChoice.clear(); }
+      syncCatalogPick();
       if (changed) {
         ++bookmarkRequest;
         clearTimeout(searchTimer);
@@ -7225,6 +7299,8 @@
     }
 
     function resetReader() {
+      changePickMode(false,false);
+      closePieceMenu();
       flushProgress();
       closeTimeline();
       timelineOverride = null;
@@ -7267,6 +7343,7 @@
       $('readRole').value = state.readRole;
       $('readerBack').hidden = !state.readerHistory.length;
       $('readerDrawer').hidden = !state.reader;
+      $('drawerExport').hidden = state.reader !== 'marks' || !d?.bookmarks?.length || !mayPick(d);
       layoutTimeline();
       if (!state.reader) return;
       const outline = state.reader === 'outline';
@@ -7466,6 +7543,7 @@
 
         blk.innerHTML = `
           <div class="msg-head">
+            ${pieceControls(m,index)}
             <span class="msg-role">${escapeHtml(roleLabel)}</span>
             ${messageMarkButton(m)}
             <span class="msg-ts">${escapeHtml(tsLabel)}</span>
@@ -7479,6 +7557,16 @@
         `;
         box.appendChild(blk);
 
+        if (picking) {
+          blk.querySelector('[data-piece-index]').addEventListener('click', event => {
+            event.stopPropagation();
+            togglePiece(index,event.target.checked,event.shiftKey);
+          });
+          blk.querySelector('[data-pick-turn]').addEventListener('click',event=>{
+            event.stopPropagation();
+            startPieces('turn',index);
+          });
+        }
         if (canBookmark(m)) blk.querySelector('.msg-mark').addEventListener('click', event => {
           event.stopPropagation();
           if (m.bookmark) editBookmark(m.bookmark);
@@ -7507,6 +7595,7 @@
         });
       }
       if (!box.children.length) box.innerHTML = '<div class="empty-state">' + escapeHtml(t('readerEmpty')) + '</div>';
+      syncPieces();
       box.scrollTop = 0;
       rebuildTimeline();
       syncCollapseAllBtn();
@@ -7574,6 +7663,327 @@
         showToast(() => t('noteFailed', err.message));
       }
     }
+
+    let picking = false, lastPiece = null, catalogPicking = false;
+    const pieceSelection = new Map(), catalogChoice = new Map();
+    const messageKey = m => JSON.stringify([m.locator.stepIndex,m.locator.role,m.locator.timestamp,m.locator.contentHash]);
+    const bookmarkKey = b => b.conversationId + '/' + b.id;
+    function mayPick(d = state.previewData) {
+      return d && !d.isSubagent && d.trashedAt == null && state.tab !== 'trash' && d.source !== 'fts';
+    }
+    function pickable(msg) { return Boolean(msg?.locator && !msg.emptyPrompt && msg.content?.trim()); }
+    function visiblePiece(m) { return pickable(m) && (state.readRole === 'all' || state.readRole === m.role); }
+    function selectedMessages() {
+      return (state.previewData?.messages || []).filter(m => pickable(m) && pieceSelection.has(messageKey(m)));
+    }
+    function pieceCount() {
+      const turns = new Set();
+      let hidden = pieceSelection.size;
+      for (const [i,m] of (state.previewData?.messages || []).entries()) {
+        if (!pickable(m) || !pieceSelection.has(messageKey(m))) continue;
+        if (visiblePiece(m)) hidden--;
+        if (turnIndex.byMessage[i] >= 0) turns.add(turnIndex.byMessage[i]);
+      }
+      return {hidden,turns:turns.size};
+    }
+    function setPiece(msg, checked) {
+      if (!pickable(msg)) return;
+      const key = messageKey(msg);
+      if (checked) pieceSelection.set(key,msg.locator);
+      else pieceSelection.delete(key);
+    }
+    function togglePiece(index, checked, shift) {
+      const messages = state.previewData.messages;
+      if (shift && lastPiece != null) {
+        const a = Math.min(index,lastPiece), b = Math.max(index,lastPiece);
+        for (let i=a; i<=b; i++) if (visiblePiece(messages[i])) setPiece(messages[i],checked);
+      } else setPiece(messages[index],checked);
+      lastPiece = index;
+      syncPieces();
+    }
+    function bulkPieces(mode) {
+      if (mode === 'clear') pieceSelection.clear();
+      else for (const m of state.previewData.messages) {
+        if (visiblePiece(m)) setPiece(m,mode === 'all' || !pieceSelection.has(messageKey(m)));
+      }
+      lastPiece = null;
+      syncPieces();
+    }
+    function syncPieces() {
+      $('pieceBar').hidden = !picking;
+      if (!picking || !state.previewData) return;
+      const {hidden,turns} = pieceCount();
+      $('pieceCount').textContent = t('pieceChosen') + ' ' + number(pieceSelection.size) + ' · ' +
+        t('turnNumber') + ' ' + number(turns) + (hidden ? ' · '+t('pieceHidden')+' '+number(hidden) : '');
+      $('pieceExport').disabled = !pieceSelection.size;
+      for (const control of $('pvMessages').querySelectorAll('[data-piece-index]')) {
+        const m = state.previewData.messages[Number(control.dataset.pieceIndex)];
+        control.checked = pickable(m) && pieceSelection.has(messageKey(m));
+        control.closest('.msg-block').classList.toggle('is-picked',control.checked);
+      }
+    }
+    function pieceControls(m,index) {
+      if (!picking) return '';
+      const label = pickable(m) ? 'pieceOne' : 'pieceUnavailable';
+      return '<input class="piece-input" type="checkbox" data-piece-index="' + index +
+        '" aria-label="' + escapeHtml(t(label)) + '" title="' + escapeHtml(t(label)) + '"' +
+        (pickable(m) ? '' : ' disabled') + '><button class="turn-pick" type="button" data-pick-turn="' +
+        index + '" title="' + escapeHtml(t('pieceTurn')) + '">' + escapeHtml(t('pieceTurn')) + '</button>';
+    }
+    function changePickMode(active, repaint = true) {
+      const anchor = repaint && visibleAnchor();
+      picking = active;
+      pieceSelection.clear();
+      lastPiece = null;
+      if (repaint) { renderPreview(false); restoreAnchor(anchor); }
+      syncPieces();
+    }
+    function startPieces(mode, index = 0) {
+      const d = state.previewData;
+      if (!mayPick(d) || !d.messages.some(pickable)) return showToast('pieceUnavailable');
+      if (!picking) changePickMode(true);
+      const list = d.messages;
+      if (mode === 'one') setPiece(list[index],true);
+      if (mode === 'turn') for (const m of collectConversationTurn(list,index).items) setPiece(m,true);
+      if (['tail','user','assistant'].includes(mode)) {
+        pieceSelection.clear();
+        for (const m of mode === 'tail' ? list.slice(index) : list.filter(m=>m.role === mode)) setPiece(m,true);
+        syncPieces();
+        return exportPieces();
+      }
+      syncPieces();
+    }
+    function exportPieces() {
+      if (!pieceSelection.size) return showToast('pieceUnavailable');
+      return openExcerpt([{conversationId:state.previewData.id,locators:[...pieceSelection.values()]}]);
+    }
+    function closePieceMenu() {
+      $('pieceMenu').hidden = true;
+      $('pieceMenuBtn').setAttribute('aria-expanded','false');
+    }
+    $('pieceMenuBtn').addEventListener('click', () => {
+      const menu = $('pieceMenu'), d = state.previewData;
+      if (!d || !menu.hidden) return closePieceMenu();
+      const ok = mayPick(d) && d.messages?.some(pickable);
+      for (const btn of menu.querySelectorAll('[data-piece]')) {
+        const mode = btn.dataset.piece;
+        btn.disabled = mode !== 'full' && (!ok || (mode === 'marks' && !d.bookmarks?.length) ||
+          (['user','assistant'].includes(mode) && !d.messages.some(m => m.role === mode && pickable(m))));
+        btn.title = btn.disabled ? t('pieceUnavailable') : '';
+      }
+      menu.hidden = false;
+      const rect = $('pieceMenuBtn').getBoundingClientRect();
+      menu.style.left = Math.max(6, Math.min(rect.left,window.innerWidth-menu.offsetWidth-6))+'px';
+      menu.style.top = Math.max(6,Math.min(rect.bottom+4,window.innerHeight-menu.offsetHeight-6))+'px';
+      $('pieceMenuBtn').setAttribute('aria-expanded','true');
+      menu.querySelector('button').focus();
+    });
+    document.addEventListener?.('pointerdown', e => {
+      if (!e.target.closest('#pieceMenu,#pieceMenuBtn')) closePieceMenu();
+    });
+    $('pieceMenu').addEventListener('click',e=>{
+      const button = e.target.closest('[data-piece]');
+      if (!button || button.disabled || !state.previewData) return;
+      closePieceMenu();
+      const mode = button.dataset.piece;
+      if (mode === 'full') return exportConversationToFile(state.previewData.id);
+      if (mode === 'marks') return exportCurrentMarks();
+      return startPieces(mode);
+    });
+    for (const [id,mode] of [['pieceAll','all'],['pieceInvert','invert'],['pieceClear','clear']]) {
+      $(id).addEventListener('click',()=>bulkPieces(mode));
+    }
+    $('pieceCancel').addEventListener('click',()=>changePickMode(false));
+    $('pieceExport').addEventListener('click',exportPieces);
+    $('drawerExport').addEventListener('click',exportCurrentMarks);
+    function exportCurrentMarks() {
+      const marks = state.previewData?.bookmarks;
+      if (!marks?.length) return showToast('markEmpty');
+      return openExcerpt(bookmarkGroups(marks),marks);
+    }
+
+    function bookmarkGroups(records) {
+      const groups = new Map();
+      for (const {conversationId,id} of records) {
+        if (!groups.has(conversationId)) groups.set(conversationId,{conversationId,bookmarkIds:[]});
+        groups.get(conversationId).bookmarkIds.push(id);
+      }
+      return [...groups.values()];
+    }
+    function visibleBookmarks() {
+      const q = ($('bookmarkSearch').value || '').trim().toLowerCase();
+      return state.bookmarks.filter(b => !q || [b.label,b.note,b.title].some(x=>x?.toLowerCase().includes(q)));
+    }
+    function toggleCatalogPick(active) {
+      catalogPicking = active;
+      catalogChoice.clear();
+      renderBookmarkList();
+    }
+    function chooseMark(b, checked) {
+      const key = bookmarkKey(b);
+      if (checked) catalogChoice.set(key,b);
+      else catalogChoice.delete(key);
+    }
+    function chooseVisibleMarks(checked, group) {
+      for (const b of visibleBookmarks()) if (!group || b.conversationId === group) chooseMark(b,checked);
+      syncCatalogPick();
+    }
+    function syncCatalogPick() {
+      $('markPickStart').hidden = !showingBookmarks() || catalogPicking;
+      $('markPickBar').hidden = !showingBookmarks() || !catalogPicking;
+      if (!catalogPicking) return;
+      const counts = new Map();
+      let hidden = catalogChoice.size;
+      for (const b of visibleBookmarks()) {
+        if (!counts.has(b.conversationId)) counts.set(b.conversationId,{total:0,chosen:0});
+        const c = counts.get(b.conversationId);
+        c.total++;
+        if (catalogChoice.has(bookmarkKey(b))) { hidden--; c.chosen++; }
+      }
+      for (const input of $('bookmarkPane').querySelectorAll('[data-check-mark]')) {
+        input.checked = catalogChoice.has(input.dataset.checkMark);
+      }
+      for (const input of $('bookmarkPane').querySelectorAll('[data-check-group]')) {
+        const c = counts.get(input.dataset.checkGroup);
+        if (!c) continue;
+        input.checked = c.total === c.chosen;
+        input.indeterminate = c.chosen > 0 && !input.checked;
+      }
+      $('markPickExport').disabled = !catalogChoice.size;
+      $('markPickCount').textContent = t('pieceChosen') + ' ' + number(catalogChoice.size) + ' · ' +
+        t('pieceChats') + ' ' + number(bookmarkGroups(catalogChoice.values()).length) +
+        (hidden ? ' · '+t('pieceHidden')+' '+number(hidden) : '');
+    }
+    $('bookmarkPane').addEventListener('change',e=>{
+      const {checkGroup,checkMark} = e.target.dataset;
+      if (checkGroup) return chooseVisibleMarks(e.target.checked,checkGroup);
+      const b = state.bookmarks.find(record=>bookmarkKey(record) === checkMark);
+      if (b) { chooseMark(b,e.target.checked); syncCatalogPick(); }
+    });
+    $('markPickStart').addEventListener('click',()=>toggleCatalogPick(true));
+    $('markPickCancel').addEventListener('click',()=>toggleCatalogPick(false));
+    $('markPickAll').addEventListener('click',()=>chooseVisibleMarks(true));
+    $('markPickClear').addEventListener('click',()=>{ catalogChoice.clear(); syncCatalogPick(); });
+    $('markPickExport').addEventListener('click',()=>{
+      const ordered = new Map();
+      for (const b of [...state.bookmarks,...catalogChoice.values()]) {
+        if (catalogChoice.has(bookmarkKey(b))) ordered.set(bookmarkKey(b),b);
+      }
+      return openExcerpt(bookmarkGroups(ordered.values()));
+    });
+
+    let excerptGroups = [], excerptReview = null, excerptVersion = 0, excerptBusy = false, excerptTimer;
+    let localMarkChoices = null;
+    const exportToggles = {
+      wholeTurns:'excerptWhole', includeNotes:'excerptNotes', redactSecrets:'excerptRedact',
+      includeFrontmatter:'excerptYaml', includeActivity:'excerptActivity',
+    };
+    function openExcerpt(groups, marks = null) {
+      if (!groups.length) return;
+      excerptGroups = groups;
+      localMarkChoices = marks ? [...marks] : null;
+      const bookmarkMode = Boolean(groups[0].bookmarkIds);
+      $('excerptWholeRow').hidden = $('excerptNotesRow').hidden = !bookmarkMode;
+      $('excerptEdit').hidden = bookmarkMode;
+      $('excerptMarksList').hidden = !marks;
+      $('excerptMarksList').innerHTML = (marks || []).map((b,i) => {
+        const msg = state.previewData?.messages?.find(m=>m.bookmark?.id === b.id);
+        return '<label><input type="checkbox" checked data-export-mark="' + i + '"><span>' +
+          escapeHtml(b.label || (msg ? readerText(msg) : getMessageRoleLabel(b.role)+' · #'+b.stepIndex)) + '</span></label>';
+      }).join('');
+      const name = groups.length === 1 && state.previewData?.id === groups[0].conversationId ? state.previewData.title : '';
+      $('excerptName').value = [new Date().toISOString().slice(0,10),name,t('excerpt')].filter(Boolean).join('_')
+        .replace(/[<>:"/\\|?*\u0000-\u001f]/g,'_').slice(0,80).trim();
+      const prefs = state.preferences;
+      $('excerptWhole').checked = $('excerptNotes').checked = false;
+      $('excerptRedact').checked = prefs.exportRedactSecrets === true;
+      $('excerptYaml').checked = prefs.exportFrontmatter === true;
+      $('excerptActivity').checked = prefs.exportIncludeActivity === true;
+      $('excerptDir').textContent = prefs.exportDir || '';
+      $('excerptDialog').showModal();
+      return reviewExcerpt();
+    }
+    function excerptInput() {
+      const title = $('excerptName').value.trim().replace(/\.md$/i,'');
+      const options = Object.fromEntries(Object.entries(exportToggles).map(([k,id])=>[k,Boolean($(id).checked)]));
+      return {title,groups:excerptGroups,...options};
+    }
+    function renderReview(review) {
+      excerptReview = review;
+      $('excerptSubmit').disabled = !review?.messageCount || excerptBusy;
+      $('excerptSubmit').textContent = t(review?.skipped ? 'piecePartial' : 'pieceConfirm');
+      $('excerptStats').textContent = review ? [t('pieceChats')+' '+number(review.conversationCount),
+        review.bookmarkCount ? t('readerMarks')+' '+number(review.bookmarkCount) : '',
+        t('pieceMessages')+' '+number(review.messageCount),
+        review.skipped ? t('pieceSkipped')+' '+number(review.skipped) : ''].filter(Boolean).join(' · ') : t('loading');
+      $('excerptErrors').textContent = [review?.message,...(review?.failed || []).map(f=>{
+        const id = excerptGroups[f.group]?.conversationId;
+        const title = state.bookmarks.find(b=>b.conversationId === id)?.title || id;
+        return title+' × '+number(f.count)+' · '+f.reason;
+      })].filter(Boolean).join('\n');
+      if (review?.exportDir) $('excerptDir').textContent = review.exportDir;
+    }
+    async function reviewExcerpt() {
+      const version = ++excerptVersion;
+      clearTimeout(excerptTimer);
+      renderReview(null);
+      if (!excerptGroups.length) return renderReview({messageCount:0,conversationCount:0});
+      try {
+        const result = await apiPost('/api/export-selection/preview',excerptInput());
+        if (version === excerptVersion) renderReview(result);
+      } catch (err) {
+        if (version !== excerptVersion) return;
+        $('excerptStats').textContent = '';
+        $('excerptErrors').textContent = err.message;
+      }
+    }
+    async function confirmExcerpt() {
+      if (!excerptReview?.messageCount || excerptBusy) return;
+      excerptBusy = true;
+      const dialog = $('excerptDialog');
+      for (const el of dialog.querySelectorAll('button,input')) el.disabled = true;
+      try {
+        const result = await apiPost('/api/export-selection',{...excerptInput(),token:excerptReview.token});
+        if (result.changed) return renderReview(result);
+        if (!result.ok) throw new Error(result.message || t('pieceUnavailable'));
+        dialog.close();
+        if (!excerptGroups[0].bookmarkIds && picking) changePickMode(false);
+        if (catalogPicking && !localMarkChoices) toggleCatalogPick(false);
+        showToast(() => t('exported',result.filename),'revealFile',async()=>{
+          try { await apiPost('/api/reveal-file',{path:result.savedPath,isFile:true}); }
+          catch (err) { showToast(()=>t('revealFailed',err.message)); }
+        });
+      } catch (err) {
+        $('excerptErrors').textContent = err.message;
+      } finally {
+        excerptBusy = false;
+        for (const el of dialog.querySelectorAll('button,input')) el.disabled = false;
+        $('excerptSubmit').disabled = !excerptReview?.messageCount;
+      }
+    }
+    $('excerptMarksList').addEventListener('change',()=>{
+      const marks = [...$('excerptMarksList').querySelectorAll('input:checked')].map(el=>localMarkChoices[el.dataset.exportMark]);
+      excerptGroups = bookmarkGroups(marks);
+      return reviewExcerpt();
+    });
+    $('excerptName').addEventListener('input',()=>{
+      ++excerptVersion;
+      clearTimeout(excerptTimer);
+      renderReview(null);
+      excerptTimer = setTimeout(reviewExcerpt,350);
+    });
+    for (const id of Object.values(exportToggles)) $(id).addEventListener('change',reviewExcerpt);
+    $('excerptSubmit').addEventListener('click',confirmExcerpt);
+    for (const id of ['excerptCancel','excerptEdit']) $(id).addEventListener('click',()=>$('excerptDialog').close());
+    $('excerptDialog').addEventListener('cancel',event=>{ if (excerptBusy) event.preventDefault(); });
+    $('excerptDialog').addEventListener('close',()=>{
+      ++excerptVersion;
+      clearTimeout(excerptTimer);
+      excerptReview = null;
+      excerptGroups = [];
+      localMarkChoices = null;
+      $('excerptMarksList').innerHTML = '';
+    });
 
     async function exportConversationToFile(convId) {
       try {
@@ -8365,6 +8775,7 @@
     });
 
     function showSurface(surface) {
+      closePieceMenu();
       flushProgress();
       closeTimeline();
       closeMsgContextMenu();
@@ -9140,6 +9551,10 @@
       const search = $(showingBookmarks() ? 'bookmarkSearch' : 'searchInput');
       if (key === 'Escape') {
         if ($('msgContextMenu').hidden === false) closeMsgContextMenu(true);
+        else if ($('pieceMenu').hidden === false) { closePieceMenu(); $('pieceMenuBtn').focus(); }
+        else if ($('turnPopup').hidden === false) closeTimeline();
+        else if (picking) changePickMode(false);
+        else if (catalogPicking) toggleCatalogPick(false);
         else if ($('pvTitleInput').style.display === 'block') exitTitleEdit();
         else if (state.reader && state.previewTab === 'content') closeReader();
         else if (state.batchMode && (!isEditableTarget(target) || target === search)) exitBatchMode();
@@ -9363,6 +9778,11 @@
         disabled: ctx => !ctx.turnMessages.items.some(item => item.content),
         action: ctx => copyMessageText(formatTurnPlainText(ctx.turnMessages.items), 'copiedTurnText'),
       },
+      { type:'separator', visible:ctx=>mayPick(ctx.conversation) && pickable(ctx.message) },
+      ...[['pieceOne','one'],['pieceTurn','turn'],['pieceTail','tail']].map(([label,mode])=>({
+        icon:'☑', label, visible:ctx=>mayPick(ctx.conversation) && pickable(ctx.message),
+        action:ctx=>startPieces(mode,ctx.index),
+      })),
       { type: 'separator', visible: ctx => canBookmark(ctx.message) },
       { icon: '🔖', label: 'markAdd', visible: ctx => canBookmark(ctx.message) && !ctx.message.bookmark,
         action: ctx => addBookmark(ctx.message) },

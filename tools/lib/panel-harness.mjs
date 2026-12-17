@@ -313,7 +313,21 @@ export function buildMockScript({ version, turns = 1 }) {
             terms.some(word => m.content.toLowerCase().includes(word)))
           .map(m => ({ ...m, snippet: m.content.slice(0, 135) }));
       }
+      function reviewExcerpts({ groups,wholeTurns }) {
+        let messageCount=0,bookmarkCount=0;
+        for (const group of groups) {
+          if (group.locators) { messageCount += group.locators.length; continue; }
+          const marked = bookmarks.filter(b => b.conversationId === group.conversationId && group.bookmarkIds.includes(b.id));
+          const unique = new Set(marked.map(b=>Math.floor((Number(b.contentHash)-1)/2)));
+          messageCount += wholeTurns ? 2*unique.size : marked.length;
+          bookmarkCount += marked.length;
+        }
+        return { token:'demo', failed:[], skipped:0, conversationCount:groups.length, messageCount, bookmarkCount,
+          exportDir:preferences.exportDir };
+      }
       const api = {
+        '/api/export-selection/preview': reviewExcerpts,
+        '/api/export-selection': ({title}) => ({ ok:true, filename:title+'.md', savedPath:preferences.exportDir+'/'+title+'.md' }),
         '/api/reading-position': ({ conversationId }) => progress(conversationId),
         '/api/reading-position/save': ({conversationId,locator,offsetRatio}) => {
           positions.set(conversationId, {revision:String(++revision), position:{locator,offsetRatio}});
