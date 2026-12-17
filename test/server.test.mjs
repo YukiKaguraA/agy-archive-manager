@@ -151,7 +151,7 @@ beforeEach(() => {
   explorerCalls.length = 0;
   commandOutput = '';
   onProjectOrder?.([]);
-  for (const file of [metaFile, preferencesFile, dbFile, join(dataDir, 'meta.json.tmp')]) {
+  for (const file of [metaFile, preferencesFile, dbFile, join(dataDir, 'reading-positions.json'), join(dataDir, 'meta.json.tmp')]) {
     rmSync(file, { force: true });
   }
 });
@@ -2598,4 +2598,46 @@ test('custom dates end at the next local midnight across 23- and 25-hour days', 
     if (previous === undefined) delete process.env.TZ;
     else process.env.TZ = previous;
   }
+});
+
+test('reading progress is independent of metadata, opt-out preserves it and clearing revokes late writes', async () => {
+  const conversationId = 'reading-local';
+  addConversation(conversationId);
+  writeTranscript(conversationId,'transcript_full.jsonl',[user(590,'first question'),user(590,'second question')]);
+  const prefs = await call('preferences',{});
+  assert.equal(prefs.rememberReadingPosition,true);
+  assert.equal(prefs.showConversationTimeline,true);
+  await assert.rejects(call('preferences',{showConversationTimeline:0}));
+  const {messages,reading} = await call('preview',{conversationId});
+  const input = {conversationId, revision:reading.revision, locator:messages[1].locator,offsetRatio:0.41};
+  await assert.rejects(call('reading-position/save',{...input,locator:{...input.locator,contentHash:'a'.repeat(64)}}));
+  const saved = await call('reading-position/save',input);
+  assert.equal(saved.position.offsetRatio,0.41);
+  assert.equal(existsSync(metaFile),false);
+  assert.equal((await call('reading-position',{conversationId})).revision,saved.revision);
+  assert.equal((await call('reading-position/save',input)).conflict,true);
+  await call('preferences',{rememberReadingPosition:false,showConversationTimeline:false});
+  assert.equal((await call('preview',{conversationId})).reading,null);
+  await assert.rejects(call('reading-position/save',{...input,revision:saved.revision}));
+  await call('preferences',{rememberReadingPosition:true});
+  assert.equal((await call('preview',{conversationId})).reading.position.locator.contentHash,input.locator.contentHash);
+  await call('reading-position/clear',{all:true});
+  assert.equal((await call('reading-position/save',{...input,revision:saved.revision})).conflict,true);
+  assert.equal((await call('preferences',{})).readingPositionCount,0);
+});
+test('reading progress stays hidden through Trash, returns on restore and disappears after confirmed purge',async()=>{
+  const conversationId='reading-purge', ids={conversationIds:[conversationId]};
+  addConversation(conversationId);
+  writeTranscript(conversationId,'transcript_full.jsonl',[user(1,'read me')]);
+  const {messages,reading}=await call('preview',{conversationId});
+  const input={conversationId,revision:reading.revision,locator:messages[0].locator,offsetRatio:0.3};
+  await call('reading-position/save',input);
+  await call('trash',ids);
+  assert.equal((await call('preview',{conversationId})).reading,null);
+  await assert.rejects(call('reading-position/save',input));
+  await call('restore-trash',ids);
+  assert.ok((await call('preview',{conversationId})).reading.position);
+  await call('trash',ids);
+  await call('purge-trash',ids);
+  assert.equal((await call('preferences',{})).readingPositionCount,0);
 });

@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { SidecarApp } from 'sidecar_sdk';
 import { createTranslator, DEFAULT_LANGUAGE, getRequestLanguage, isSupportedLanguage, runWithLocale, t, UNASSIGNED_PROJECT, withRequestLocale } from './server-locale.mjs';
+import { createReadingPositions } from './reading-positions.mjs';
 import { bookmarkList, bookmarkMutation, replaceBookmarks } from './bookmarks.mjs';
 import { indexMessages, matchingMessages, SYNTHETIC_STEP } from './message-locator.mjs';
 import { filterSearch, beginSearch } from './search.mjs';
@@ -38,6 +39,8 @@ const SUMMARIES_DB = join(AGY_DIR, 'conversation_summaries.db');
 const BRAIN_DIR = join(AGY_DIR, 'brain');
 const PROJECTS_DIR = join(HOME, '.gemini', 'config', 'projects');
 const DATA_DIR = resolveDataDir();
+const positions = createReadingPositions(join(DATA_DIR, 'reading-positions.json'), writeSidecarJson);
+const READING_FIELDS = ['rememberReadingPosition', 'showConversationTimeline'];
 const META_FILE = join(DATA_DIR, 'meta.json');
 const PREFERENCES_FILE = join(DATA_DIR, 'preferences.json');
 const DEFAULT_EXPORT_DIR = join(HOME, 'Documents', 'Antigravity-Exports');
@@ -291,7 +294,7 @@ function readPreferences() {
       (store.themeAccent !== undefined && !VALID_THEME_ACCENTS.has(store.themeAccent)) ||
       (store.fontScale !== undefined && !VALID_FONT_SCALES.has(store.fontScale)) ||
       (store.pluginUpdateMode !== undefined && !VALID_UPDATE_MODES.has(store.pluginUpdateMode)) ||
-      [...EXPORT_BOOLEAN_FIELDS, ...AI_HISTORY_BOOLEAN_FIELDS, HANDOFF_FORK_FIELD, 'subscribePrerelease'].some(field => Object.hasOwn(store, field) && typeof store[field] !== 'boolean') ||
+      [...READING_FIELDS, ...EXPORT_BOOLEAN_FIELDS, ...AI_HISTORY_BOOLEAN_FIELDS, HANDOFF_FORK_FIELD, 'subscribePrerelease'].some(field => Object.hasOwn(store, field) && typeof store[field] !== 'boolean') ||
       contextPreferenceError(store) ||
       ROLE_NAME_FIELDS.some(field => normalizeRoleDisplayName(store[field]) === null)) {
     throw new Error(t('preferencesInvalid'));
@@ -1080,6 +1083,9 @@ function preferenceResponse(store) {
     themeAccent: store.themeAccent ?? 'host',
     fontScale: store.fontScale ?? 'md',
     pluginUpdateMode: store.pluginUpdateMode ?? 'manual',
+    rememberReadingPosition: store.rememberReadingPosition !== false,
+    showConversationTimeline: store.showConversationTimeline !== false,
+    readingPositionCount: readingCount(),
     subscribePrerelease: store.subscribePrerelease === true,
     userDisplayName: normalizeRoleDisplayName(store.userDisplayName),
     assistantDisplayName: normalizeRoleDisplayName(store.assistantDisplayName),
@@ -1103,10 +1109,12 @@ registerApi('/api/preferences', serializeMutation(async data => {
     .map(field => [field, normalizeRoleDisplayName(data[field])]);
   const contextPatch = ['defaultNewSessionModel', ...Object.keys(CONTEXT_GUARD_DEFAULTS)]
     .filter(field => Object.hasOwn(data, field)).map(field => [field, data[field]]);
+  const readingPatch = READING_FIELDS.filter(key => Object.hasOwn(data,key)).map(key => [key, data[key]]);
+  if (readingPatch.some(([, value]) => typeof value !== 'boolean')) throw new Error(t('readingInvalid'));
   const exportPatch = EXPORT_BOOLEAN_FIELDS.filter(field => Object.hasOwn(data, field)).map(field => [field, data[field]]);
   const historyPatch = AI_HISTORY_BOOLEAN_FIELDS.filter(field => Object.hasOwn(data, field)).map(field => [field, data[field]]);
   if (!writesLanguage && !writesExport && !writesRetention && !writesAccent && !writesFont && !writesUpdateMode &&
-      !writesSubscription && !writesHandoffFork && !rolePatch.length && !contextPatch.length && !exportPatch.length && !historyPatch.length) {
+      !readingPatch.length && !writesSubscription && !writesHandoffFork && !rolePatch.length && !contextPatch.length && !exportPatch.length && !historyPatch.length) {
     return preferenceResponse(readPreferences());
   }
 
@@ -1125,7 +1133,7 @@ registerApi('/api/preferences', serializeMutation(async data => {
     throw new Error(t('invalidExportDirectory'));
   }
   const previous = readPreferencesForUpdate();
-  const next = { ...previous, ...Object.fromEntries([...contextPatch, ...exportPatch, ...historyPatch]) };
+  const next = { ...previous, ...Object.fromEntries([...readingPatch, ...contextPatch, ...exportPatch, ...historyPatch]) };
   const contextError = contextPreferenceError(next);
   if (contextError) throw new Error(t(contextError));
   if (writesLanguage) next.language = language;
@@ -1390,6 +1398,8 @@ function hasTranscript(preview) {
   return ['transcript', 'transcript_full', 'transcript_full+transcript'].includes(preview.source);
 }
 
+// Cache only locator indices issued by verified previews, never the transcript bodies.
+const readingIndices = new Map();
 registerApi('/api/preview', async (data) => {
   const id = String(data.conversationId || '').trim();
   if (!isSafeConversationId(id)) throw new Error(t('missingConversationId'));
@@ -1401,8 +1411,18 @@ registerApi('/api/preview', async (data) => {
   const eligible = navigable && !entry?.trash;
   delete preview.verifiedTarget;
   preview.bookmarks = eligible ? displayBookmarks(preview, entry) : [];
+  preview.reading = null;
+  if (eligible && hasTranscript(preview) && readPreferencesOrDefault().rememberReadingPosition !== false) {
+    try { preview.reading = positions.get(id); }
+    catch { preview.warnings.push(t('readingFailed')); }
+  }
   if (navigable && hasTranscript(preview)) {
     const index = indexMessages(preview.messages);
+    if (eligible) {
+      readingIndices.delete(id);
+      readingIndices.set(id,index);
+      if (readingIndices.size > 12) readingIndices.delete(readingIndices.keys().next().value);
+    }
     const matches = new Map();
     for (const record of preview.bookmarks) {
       const i = index.resolve(record);
@@ -1430,6 +1450,32 @@ async function checkedMessageSession(id, allowTrash = false) {
   }
   return { item, store };
 }
+
+function readingCount() {
+  try { return positions.count(); } catch { return null; }
+}
+async function checkReading(id) {
+  if (readPreferences().rememberReadingPosition === false) throw new Error(t('readingInvalid'));
+  await checkedMessageSession(id);
+}
+registerApi('/api/reading-position', async ({conversationId}) => {
+  await checkReading(conversationId);
+  try { return positions.get(conversationId); } catch { throw new Error(t('readingFailed')); }
+});
+registerApi('/api/reading-position/save', serializeMutation(async data => {
+  await checkReading(data.conversationId);
+  const index = readingIndices.get(data.conversationId);
+  const locator = index?.locators[index.resolve(data.locator)];
+  if (!locator) throw new Error(t('readingInvalid'));
+  try { return positions.save(data.conversationId, { ...data, locator }); } catch { throw new Error(t('readingFailed')); }
+}));
+registerApi('/api/reading-position/clear', serializeMutation(async ({all, conversationId}) => {
+  if (all === true ? conversationId !== undefined : !isSafeConversationId(conversationId)) throw new Error(t('readingInvalid'));
+  try {
+    positions.clear(conversationId);
+    return { readingPositionCount: positions.count() };
+  } catch { throw new Error(t('readingFailed')); }
+}));
 
 registerApi('/api/search-hits', async data => {
   const id = data.conversationId;
@@ -2319,6 +2365,9 @@ async function purgeTrashed(id, warnings) {
 
   delete store.conversations[id];
   writeMetaStore(store);
+  readingIndices.delete(id);
+  try { if (positions.get(id).position) positions.clear(id); }
+  catch { warnings.push(t('readingFailed')); }
   invalidateTrashViews();
   return wasPresent;
 }
