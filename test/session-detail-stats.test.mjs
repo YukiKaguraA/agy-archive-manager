@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, symlink, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -318,6 +318,9 @@ test('prefers the remote catalog, applies time-bound phases and models, and conv
   assert.equal(telemetry.models[1].costCurrency, null);
 
   await writeFile(settings, JSON.stringify({ displayCurrency: 'EUR' }));
+  // The EUR and USD fixtures have equal byte lengths. Keep their file generations
+  // distinct even when Windows coalesces consecutive timestamps.
+  await utimes(settings, boundary / 1000, boundary / 1000);
   assert.equal((await stats(id, { locale: 'ja' })).telemetry.costCurrency.code, 'EUR');
   await writeFile(settings, JSON.stringify({ displayCurrency: 'USD' }));
   assert.equal((await stats(id, { locale: 'zh-CN' })).telemetry.costCurrency.code, 'USD');
