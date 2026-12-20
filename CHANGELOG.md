@@ -6,14 +6,16 @@ All notable changes to **Session Manager (`archive-manager`)** are documented he
 
 ## [Unreleased]
 
-## [2.6.1-rc1] - 2026-12-19（预发布 / Pre-release）
+## [2.6.1] - 2026-12-20
 
 ### 修复 / Fixed
 
 - 改进 Antigravity 2.40 及以上版本的侧栏快捷入口。优先切回已打开的会话管理页签，也可识别内联插件行和概览入口，保留用户折叠的插件分组。
 - 「日志目录」支持 Windows 上通过 Junction 迁移的 Antigravity 根目录。缺少日志和会话目录时，按顺序尝试定位数据库、旧版会话文件或注释文件。
+- 统一预览消息右键菜单与更多操作菜单中「展开全部 / 全部折叠」的独立图标渲染，消除菜单项缩进偏差。
 - The sidebar shortcut now recognizes existing panel tabs, inline plugin rows and Overview entries in Antigravity 2.40 and later. Collapsed plugin groups stay closed.
 - The Logs command now supports a Windows junction at the Antigravity storage root. If the log and session folders are missing, the file manager selects the database, legacy session file or annotation file when available.
+- Separated the expand/collapse icon from localized labels so preview message and overflow menus align cleanly across all five languages.
 
 ### 变更 / Changed
 
@@ -254,7 +256,8 @@ All notable changes to **Session Manager (`archive-manager`)** are documented he
 - 首个公开版本：五大视图浏览、全文检索、免恢复预览、原地归档与恢复、置顶 / 星标 / 重命名 / 删除、标签与备注、Markdown 导出，以及可选的左侧栏快捷入口。
 - First public release: five-tab browsing, full-text search, preview without restoring, in-place archive and restore, pin / star / rename / delete, tags and notes, Markdown export, and an optional left-sidebar quick entry.
 
-[Unreleased]: https://github.com/YukiKaguraA/agy-archive-manager/compare/v2.6.0...HEAD
+[Unreleased]: https://github.com/YukiKaguraA/agy-archive-manager/compare/v2.6.1...HEAD
+[2.6.1]: https://github.com/YukiKaguraA/agy-archive-manager/compare/v2.6.0...v2.6.1
 [2.6.0]: https://github.com/YukiKaguraA/agy-archive-manager/compare/v2.5.1...v2.6.0
 [2.5.1]: https://github.com/YukiKaguraA/agy-archive-manager/compare/v2.5.0...v2.5.1
 [2.5.0]: https://github.com/YukiKaguraA/agy-archive-manager/compare/v2.4.3...v2.5.0

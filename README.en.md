@@ -65,7 +65,7 @@ Workspaces and assistant activity summary, search highlights, `F3` match jump, S
 
 ### 2. Workspace list, preview, and assistant activity summary
 
-Use `+ New` in the top bar or `↪ Transfer / Continue` in the preview toolbar. Long replies collapse automatically, and assistant messages include an expandable summary of tool calls, changed files, and redacted commands.
+Use `+ New` in the top bar or `↪ Transfer / Continue` from the preview `⋯` menu (or a conversation card's context menu). Long replies collapse automatically, and assistant messages include an expandable summary of tool calls, changed files, and redacted commands.
 
 <p align="center">
   <img src="docs/screenshots/preview-main.png" width="100%" alt="Active sessions grouped by workspace with card statistics and an expanded assistant activity summary" />
@@ -226,12 +226,12 @@ This plugin has **zero third-party npm runtime dependencies** (no `package.json`
 
 ---
 
-## 🆕 What's New in v2.6.0
+## 🆕 What's New in v2.6.1
 
-- **Dual read-only ledger support (`AGY-Context` & `Usage Monitor`)**: The Statistics tab reads both local ledgers automatically, picks the source with more valid steps, labels the active source, surfaces transcript-only peak context and compactions when present, and adds one-click Copy Markdown Summary.
-- **Scoped search, two-way fork lineage & keyboard shortcuts**: Scope search to titles/notes/tags, your messages, or assistant replies, filter by local date ranges, and expand up to 3 jumpable body excerpts; navigate bidirectionally between parent and child forks, filter by **Forks only**, sort by **Largest size**, and navigate the library with `/`, `j`/`k`, `1`/`2`, and `Esc`.
-- **Responsive question timeline, reading memory & message bookmarks**: Navigate long chats with a right-side question timeline, question outline, return-to-position, speaker filter, and persistent reading anchors (stores no message text; toggleable and clearable in Settings); bookmark individual messages with labels and notes and jump across conversations from Favorites.
-- **Verified excerpt export, Storage Top-10 reveal & Pre-release channel**: Export selected messages, whole turns, one speaker, or combined cross-conversation bookmarks to Markdown with pre-save verification of skipped items, plus opt-in assistant activity summaries in regular exports; locate files for top-ten entries in Storage health; and opt into a separate Pre-release update channel in Settings (off by default, explicit confirmation required).
+- **Antigravity 2.40+ sidebar shortcut fix**: Focuses an existing Session Manager tab first, recognizes inline Plugins rows and Overview entries in redesigned sidebars, ignores similarly named conversations, and never expands collapsed Plugins groups.
+- **Logs command fix for Windows junctions & legacy chats**: Supports Antigravity storage roots relocated via Windows junctions and safely falls back to `.db`, `.pb`, or `.pbtxt` files when log or session directories are missing.
+- **Compact library navigation & combined sort menu**: The Library button displays the active view and live count with a click/hover popover for all six views (without shifting content height), and **Forks only** now lives inside the sort menu so it combines with any sort order.
+- **Single-row preview header & richer context menus**: Preview tabs, single-line title, export (`📥 ▾`), and overflow (`⋯`) actions share one row, while top/bottom scroll controls move to the reading bar; right-click messages to toggle Raw/Markdown or expand/collapse all, or right-click conversation cards to manage, rename in place or via dialog, export/select excerpts, or reveal Logs.
 
 [See the full changelog](./CHANGELOG.md)
 
