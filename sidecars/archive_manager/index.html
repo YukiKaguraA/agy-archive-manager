@@ -584,23 +584,6 @@
       background: var(--am-surface);
     }
 
-    .preview-nav-row {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      min-width: 0;
-    }
-
-    .pv-view-tabs {
-      max-width: 100%;
-    }
-
-    .preview-title-row {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-    }
-
     .preview-title {
       font-weight: 600;
       font-size: var(--am-fs-lg);
@@ -618,13 +601,6 @@
       font-size: 13.5px;
       font-weight: 600;
       outline: none;
-    }
-
-    .preview-toolbar {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 6px;
     }
 
     .data-status {
@@ -1467,8 +1443,6 @@
     .fork-children-menu { max-width:100%; }
     .fork-children-list { display:grid; gap:4px; padding:4px 0; max-height:min(220px, 35vh); overflow:auto; }
     .fork-children-list button { justify-self:start; max-width:100%; white-space:normal; text-align:start; }
-    .fork-filter-btn[aria-pressed="true"] { color:var(--am-accent); border-color:var(--am-accent); }
-    #pvForkOrigin { margin:4px 0; min-width:0; }
     .telemetry-head { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-bottom:8px; }
     .telemetry-pill.is-enhanced {
       background: color-mix(in srgb, #16a34a 14%, transparent);
@@ -1561,7 +1535,7 @@
     .reader-tools .btn[aria-pressed="true"], .reader-tools .btn[aria-expanded="true"] {
       background:var(--am-selected-bg); color:var(--am-fg); border-color:var(--am-sub-border);
     }
-    .reader-tools .ctrl-select { max-width:46%; height:26px; }
+    .reader-tools .ctrl-select { max-width:46%; height:26px; padding-block:1px; }
     .bookmark-search { flex:1 1 180px; font-size:var(--am-fs-sm); padding:5px 8px; }
     #readerBody { container-type:inline-size; display:flex; position:relative; min-height:0; flex:1; }
     #pvMessages { min-width:0; }
@@ -1643,6 +1617,70 @@
       .msg-head:has(.piece-input) .msg-mark { grid-column:3; grid-row:1; }
       .msg-head:has(.piece-input) .msg-ts { grid-row:3; grid-column:2 / -1; font-size:11px; }
     }
+    @container (max-width:400px) {
+      .msg-head:not(:has(.piece-input)) { flex-wrap:wrap; gap:3px 6px; }
+      .msg-head:not(:has(.piece-input)) .msg-role { flex:0 0 auto; max-width:100%; }
+      .msg-head:not(:has(.piece-input)) .msg-ts { margin-inline-start:auto; max-width:100%; font-size:11px; }
+    }
+    /* Compact library and conversation controls */
+    #libraryBtn, #primaryNav { min-width:0; max-width:100%; }
+    #libraryView, #sortMenuBtn { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+    #libraryBtn { gap:5px; }
+    #libraryCount, #libraryViewMenu .tab-count { flex:none; }
+    #libraryViewMenu .tab-count { margin-inline-start:auto; }
+    #libraryViewMenu .tab-btn { justify-content:flex-start; flex:none; }
+    #sortMenuBtn { max-width:100%; display:block; height:30px; }
+    #sortMenuBtn.is-filtered { color:var(--am-accent); border-color:var(--am-accent); }
+    #sortMenu [aria-checked]::before { content:''; width:14px; }
+    #sortMenu [aria-checked="true"]::before { content:'✓'; color:var(--am-accent); }
+    #sortMenu [aria-checked="true"] { font-weight:600; }
+    .context-menu > * { flex-shrink:0; }
+    .context-menu-item.danger { color:var(--am-danger-fg); }
+    .context-menu button:focus-visible { outline:2px solid var(--am-accent); outline-offset:-2px; }
+    #previewContent { container:preview / inline-size; }
+    .preview-top-row { display:flex; align-items:center; gap:6px; min-width:0; }
+    .preview-top-row .pv-view-tabs, .preview-top-row .export-split, #pvMoreBtn, #backBtn { flex:none; }
+    .preview-title, .title-edit-input { min-width:0; }
+    .preview-title { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+    .preview-top-row .tab-btn { padding:4px 7px; gap:4px; }
+    .preview-top-row .btn { padding-inline:7px; }
+    #pvMoreBtn { font-size:17px; line-height:1; min-height:25px; }
+    #pvForkOrigin:not([hidden]) { display:flex; gap:5px; align-items:center; flex-wrap:wrap; }
+    #pvForkOrigin .fork-children-menu[open] { flex-basis:100%; }
+    .preview-meta { display:flex; align-items:center; flex-wrap:wrap; border-bottom:1px solid var(--am-border); }
+    .preview-meta:has(#pvMetaEditor[hidden]):has(#pvForkOrigin[hidden]) { display:none; }
+    #pvMetaEditor { flex:1 1 140px; min-width:0; border:0; }
+    #pvMetaEditor.is-expanded { flex-basis:100%; }
+    #pvForkOrigin { min-width:0; max-width:100%; padding:3px 10px; }
+    #pvForkOrigin:has(details[open]) { flex-basis:100%; }
+    #pvMetaToggleBtn { padding-block:4px; }
+    .reader-scroll { display:inline-flex; margin-inline-start:auto; gap:3px; }
+    .reader-scroll .btn { padding-inline:6px; }
+    @media (max-width:600px) {
+      #libraryPrefix, #libraryBtn > svg { display:none; }
+      .primary-nav .nav-btn { padding-inline:8px; gap:4px; }
+    }
+    @media (max-width:410px) {
+      .primary-nav .nav-btn > svg { display:none; }
+      #primaryNav, #libraryBtn { flex-shrink:1; }
+      #primaryNav .nav-btn { padding-inline:6px; font-size:12px; }
+    }
+    @container preview (max-width:540px) {
+      .preview-header { padding:6px; }
+      .preview-top-row { gap:4px; }
+      .preview-top-row .btn { padding-inline:5px; }
+      .preview-top-row .tab-btn { padding:4px 5px; font-size:12px; }
+      #readerTools { gap:4px; padding-inline:6px; }
+      #readerTools .btn { padding-inline:5px; }
+    }
+    @container preview (max-width:445px) {
+      #pvContentTabBtn [data-i18n], #pvStatsTabBtn span, #backBtn span { display:none; }
+      #pvContentTabBtn::before { content:'☷'; }
+      #pvStatsTabBtn::before { content:'▥'; }
+      #backBtn::before { content:'←'; }
+      .preview-top-row .tab-btn, #backBtn { font-size:14px; }
+      .preview-top-row:has(#pvTitleSave:not([hidden])) #pvViewNav { display:none; }
+    }
   </style>
 </head>
 <body>
@@ -1652,13 +1690,14 @@
         <div class="header-identity">
           <nav id="primaryNav" class="primary-nav" data-i18n-label="brand">
             <div id="primaryGlider" class="nav-glider" aria-hidden="true"></div>
-            <button type="button" id="libraryBtn" class="nav-btn" aria-pressed="true" aria-controls="mainSplit">
+            <button type="button" id="libraryBtn" class="nav-btn" aria-pressed="true" aria-haspopup="menu" aria-controls="libraryViewMenu" aria-expanded="false" data-i18n-title="viewMenu">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <rect x="2" y="3" width="20" height="5" rx="1.5"/>
                 <path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"/>
                 <line x1="10" y1="13" x2="14" y2="13"/>
               </svg>
-              <span data-i18n="library">会话库</span>
+              <span id="libraryPrefix"><span data-i18n="library">会话库</span> ·</span>
+              <span id="libraryView"></span><span id="libraryCount" class="tab-count">0</span><span id="libraryArrow" aria-hidden="true">▾</span>
             </button>
             <button type="button" id="tagsBtn" class="nav-btn" aria-pressed="false" aria-controls="tagsPane">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -1689,16 +1728,6 @@
       </div>
 
       <div id="libraryTools">
-        <nav class="tabs" id="tabs" data-i18n-label="library">
-          <div id="tabsGlider" class="nav-glider tabs-glider" aria-hidden="true"></div>
-          <button class="tab-btn active" data-tab="active" aria-current="true"><span data-i18n="activeTab">💬 活跃</span><span class="tab-count" id="cnt-active">0</span></button>
-          <button class="tab-btn" data-tab="archived"><span data-i18n="archivedTab">📦 已归档</span><span class="tab-count" id="cnt-archived">0</span></button>
-          <button class="tab-btn" data-tab="starred"><span data-i18n="starredTab">⭐ 收藏</span><span class="tab-count" id="cnt-starred">0</span></button>
-          <button class="tab-btn" data-tab="all"><span data-i18n="allTab">📚 全部</span><span class="tab-count" id="cnt-all">0</span></button>
-          <button class="tab-btn" data-tab="stale"><span data-i18n="staleTab">🧹 闲置</span><span class="tab-count" id="cnt-stale">0</span></button>
-          <button class="tab-btn" data-tab="trash"><span aria-hidden="true">🗑️</span><span data-i18n="trashTab">回收站</span><span class="tab-count" id="cnt-trash">0</span></button>
-        </nav>
-
         <div class="reader-tools" id="savedSwitch" hidden>
         <button class="btn btn-sm" type="button" id="showStars" data-i18n="savedSessions" aria-pressed="true"></button>
         <button class="btn btn-sm" type="button" id="showMarks" data-i18n="savedMarks" aria-pressed="false"></button>
@@ -1748,14 +1777,8 @@
           <option value="custom" id="customPreset" data-i18n="customDates"></option>
           </select>
           <button id="editRange" type="button" class="btn btn-sm" hidden></button>
-        <button id="forkOnlyBtn" type="button" class="btn btn-sm fork-filter-btn" aria-pressed="false" data-i18n="forkOnlyFilter">🌿 仅分叉</button>
-          <select id="sortSelect" class="ctrl-select" data-i18n-title="sortBy" data-i18n-label="sortBy">
-            <option value="updated" data-i18n="recent">最近更新</option>
-            <option value="steps" data-i18n="mostSteps">步数最多</option>
-            <option value="title" data-i18n="byTitle">按标题</option>
-            <option value="size" data-i18n="largestSize">体积最大</option>
-          </select>
-          <button id="batchToggleBtn" class="btn batch-toggle-btn" data-i18n="batch" data-i18n-title="batchHelp">☑ 批量</button>
+        <button id="sortMenuBtn" type="button" class="btn btn-sm" aria-haspopup="menu" aria-controls="sortMenu" aria-expanded="false" data-i18n-title="sortFilter"></button>
+        <button id="batchToggleBtn" class="btn batch-toggle-btn" data-i18n="batch" data-i18n-title="batchHelp">☑ 批量</button>
         </div>
 
         <!-- Stale quick cleanup bar -->
@@ -2159,66 +2182,57 @@
 
         <div id="previewContent" style="display:none;flex:1;flex-direction:column;min-height:0;">
           <div class="preview-header">
-            <div class="preview-nav-row">
-              <button id="backBtn" class="btn btn-sm back-btn" data-i18n="back">← 返回</button>
+            <div class="preview-top-row">
+              <button id="backBtn" class="btn btn-sm back-btn" data-i18n-label="back" data-i18n-title="back"><span data-i18n="back">← 返回</span></button>
               <nav id="pvViewNav" class="tabs pv-view-tabs" role="tablist" data-i18n-label="previewViews">
                 <div class="nav-glider tabs-glider" id="pvViewGlider" aria-hidden="true"></div>
-                <button type="button" class="tab-btn active" role="tab" aria-selected="true" aria-controls="pvContentView" data-pv-tab="content" id="pvContentTabBtn" data-i18n-title="contentShortcut">
+                <button type="button" class="tab-btn active" role="tab" aria-selected="true" aria-controls="pvContentView" data-pv-tab="content" id="pvContentTabBtn" data-i18n-label="pvContent" data-i18n-title="contentShortcut">
                   <span data-i18n="pvContent">会话正文</span>
                   <span class="tab-count" id="pvMsgBadge" hidden></span>
                 </button>
-                <button type="button" class="tab-btn" role="tab" aria-selected="false" aria-controls="pvStatsView" data-pv-tab="stats" id="pvStatsTabBtn" data-i18n="pvStats" data-i18n-title="statsShortcut">详情统计</button>
+                <button type="button" class="tab-btn" role="tab" aria-selected="false" aria-controls="pvStatsView" data-pv-tab="stats" id="pvStatsTabBtn" data-i18n-label="pvStats" data-i18n-title="statsShortcut"><span data-i18n="pvStats">详情统计</span></button>
               </nav>
-            </div>
-            <div class="preview-title-row">
               <div id="pvTitle" class="preview-title"></div>
               <input id="pvTitleInput" class="title-edit-input" style="display:none;" data-i18n-label="conversationTitle" />
-              <button id="pvRenameBtn" class="btn btn-sm" data-i18n-title="renameHelp">✏️ 重命名</button>
-            </div>
-            <div id="pvForkOrigin" hidden></div>
-            <div id="pvToolbar" class="preview-toolbar">
-              <button id="pvOpenBtn" class="btn btn-sm btn-primary" data-i18n="openChat">↗ 打开对话</button>
-              <button id="pvTransferBtn" class="btn btn-sm" type="button" data-i18n="transferSession" disabled hidden>↪ 转移 / 续聊</button>
-              <button id="pvArchiveToggleBtn" class="btn btn-sm btn-restore">♻️ 恢复</button>
+              <button id="pvTitleSave" class="btn btn-sm" data-i18n-title="save" data-i18n-label="save" hidden>✓</button>
+              <button id="pvTitleCancel" class="btn btn-sm" data-i18n-title="cancel" data-i18n-label="cancel" hidden>×</button>
               <span class="export-split">
-                <button id="pvExportFileBtn" class="btn btn-sm" data-i18n="exportMarkdown">📥 导出 .md</button>
+                <button id="pvExportFileBtn" class="btn btn-sm" data-i18n-label="exportMarkdown" data-i18n-title="exportMarkdown">📥</button>
                 <button id="pieceMenuBtn" type="button" class="btn btn-sm" aria-controls="pieceMenu" aria-expanded="false" data-i18n-label="pieceMenu" data-i18n-title="pieceMenu">▾</button>
               </span>
-              <button id="pvRevealLogsBtn" class="btn btn-sm" type="button" data-i18n="revealLogs" disabled>📄 日志目录</button>
-              <button id="pvRawBtn" class="btn btn-sm" data-i18n-title="rawHelp">原文</button>
-              <button id="pvCollapseAllBtn" class="btn btn-sm" disabled>⊞ 展开全部</button>
-              <button id="pvScrollTopBtn" class="btn btn-sm" data-i18n="top" data-i18n-title="topHelp" disabled>⬆ 顶部</button>
-              <button id="pvScrollBottomBtn" class="btn btn-sm" data-i18n="bottom" data-i18n-title="bottomHelp" disabled>⬇ 底部</button>
-              <button id="pvDeleteBtn" class="btn btn-sm btn-danger" disabled>移入回收站</button>
+              <button id="pvMoreBtn" class="btn btn-sm" type="button" aria-haspopup="menu" aria-controls="pvMoreMenu" aria-expanded="false" data-i18n-label="moreActions" data-i18n-title="moreActions">⋯</button>
             </div>
           </div>
 
           <div id="pvContentView" role="tabpanel" aria-labelledby="pvContentTabBtn">
-            <div id="pvMetaEditor" class="meta-editor">
-              <button type="button" id="pvMetaToggleBtn" class="meta-toggle-btn" aria-expanded="false" aria-controls="pvMetaBody">
-                <svg class="meta-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <polyline points="9 18 15 12 9 6"/>
-                </svg>
-                <span class="meta-toggle-label" data-i18n="metaEditorToggle">标签与备注</span>
-                <span id="pvMetaSummary" class="meta-summary"></span>
-              </button>
-              <div id="pvMetaBody" class="meta-editor-body" hidden>
-                <div class="tag-resolution" id="tagConflictBox" hidden>
-                  <span id="tagConflictText"></span>
-                  <button class="btn btn-sm" id="useNativeTags" data-i18n="useNative">采用宿主标签</button>
-                  <button class="btn btn-sm" id="useLocalTags" data-i18n="useLocal">将本地标签同步到宿主</button>
+            <div class="preview-meta">
+              <div id="pvForkOrigin" hidden></div>
+              <div id="pvMetaEditor" class="meta-editor">
+                <button type="button" id="pvMetaToggleBtn" class="meta-toggle-btn" aria-expanded="false" aria-controls="pvMetaBody">
+                  <svg class="meta-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <polyline points="9 18 15 12 9 6"/>
+                  </svg>
+                  <span class="meta-toggle-label" data-i18n="metaEditorToggle">标签与备注</span>
+                  <span id="pvMetaSummary" class="meta-summary"></span>
+                </button>
+                <div id="pvMetaBody" class="meta-editor-body" hidden>
+                  <div class="tag-resolution" id="tagConflictBox" hidden>
+                    <span id="tagConflictText"></span>
+                    <button class="btn btn-sm" id="useNativeTags" data-i18n="useNative">采用宿主标签</button>
+                    <button class="btn btn-sm" id="useLocalTags" data-i18n="useLocal">将本地标签同步到宿主</button>
+                  </div>
+                  <div class="tags-row" id="pvTagsRow">
+                    <input id="tagInput" class="inline-input" style="width:128px;" data-i18n-placeholder="tagPlaceholder" data-i18n-label="addTag" />
+                  </div>
+                  <div id="pvTagSuggestions" class="tag-suggestions" hidden>
+                    <span class="tag-suggestions-label" data-i18n="existingTags">选用已有标签</span>
+                    <div id="pvTagSuggestionList" class="tag-suggestions-list"></div>
+                  </div>
+                  <input id="noteInput" class="inline-input" style="width:100%;" data-i18n-placeholder="notePlaceholder" data-i18n-label="note" />
                 </div>
-                <div class="tags-row" id="pvTagsRow">
-                  <input id="tagInput" class="inline-input" style="width:128px;" data-i18n-placeholder="tagPlaceholder" data-i18n-label="addTag" />
-                </div>
-                <div id="pvTagSuggestions" class="tag-suggestions" hidden>
-                  <span class="tag-suggestions-label" data-i18n="existingTags">选用已有标签</span>
-                  <div id="pvTagSuggestionList" class="tag-suggestions-list"></div>
-                </div>
-                <input id="noteInput" class="inline-input" style="width:100%;" data-i18n-placeholder="notePlaceholder" data-i18n-label="note" />
               </div>
-            </div>
 
+            </div>
             <div id="pvTrashInfo" class="data-status" hidden></div>
             <div id="pvSource" class="data-status" role="status" hidden></div>
             <div id="pvMatchNav" class="match-nav" hidden>
@@ -2236,6 +2250,10 @@
                 <button id="readerMarks" class="btn btn-sm" type="button" aria-controls="readerDrawer"><span aria-hidden="true">🔖 </span><span data-i18n="readerMarks"></span></button>
                 <button id="timelineToggle" type="button" class="btn btn-sm" aria-controls="turnRail" data-i18n="timelineLabel"></button>
                 <button id="readerBack" type="button" class="btn btn-sm" data-i18n="readerBack" hidden></button>
+              <span class="reader-scroll">
+                <button id="pvScrollTopBtn" class="btn btn-sm" data-i18n-label="top" data-i18n-title="topHelp" disabled>↑</button>
+                <button id="pvScrollBottomBtn" class="btn btn-sm" data-i18n-label="bottom" data-i18n-title="bottomHelp" disabled>↓</button>
+              </span>
               </div>
               <div id="pieceBar" class="reader-tools piece-tools" hidden>
                 <span id="pieceCount" role="status"></span>
@@ -2357,6 +2375,26 @@
     </div>
   </div>
 
+  <div id="sortMenu" class="context-menu" role="menu" data-i18n-label="sortFilter" hidden>
+    <button class="context-menu-item" role="menuitemradio" data-sort="updated" data-i18n="recent"></button>
+    <button class="context-menu-item" role="menuitemradio" data-sort="steps" data-i18n="mostSteps"></button>
+    <button class="context-menu-item" role="menuitemradio" data-sort="title" data-i18n="byTitle"></button>
+    <button class="context-menu-item" role="menuitemradio" data-sort="size" data-i18n="largestSize"></button>
+    <div role="separator" class="context-menu-sep"></div>
+    <button class="context-menu-item" role="menuitemcheckbox" data-fork-only="true" data-i18n="forkOnlyFilter"></button>
+  </div>
+  <div id="pvMoreMenu" class="context-menu" role="menu" data-i18n-label="moreActions" hidden></div>
+  <div id="cardContextMenu" class="context-menu" role="menu" data-i18n-label="moreActions" hidden></div>
+  <dialog id="renameDialog" class="modal-box session-dialog" aria-labelledby="renameHeading">
+    <form id="renameForm">
+      <label class="modal-title" id="renameHeading" for="renameInput" data-i18n="renameChat"></label>
+      <input id="renameInput" class="inline-input" autocomplete="off" required>
+      <div class="modal-actions">
+        <button id="renameCancel" type="button" class="btn" data-i18n="cancel"></button>
+        <button type="submit" class="btn btn-primary" data-i18n="save"></button>
+      </div>
+    </form>
+  </dialog>
   <div id="pieceMenu" role="group" data-i18n-label="pieceMenu" hidden>
     <button class="reader-entry" data-piece="full" data-i18n="pieceAll"></button>
     <button class="reader-entry" data-piece="pick" data-i18n="piecePick"></button>
@@ -2444,6 +2482,14 @@
     <button id="toastAction" class="toast-link" style="display:none;"></button>
   </div>
 
+  <div id="libraryViewMenu" class="context-menu" role="menu" data-i18n-label="viewMenu" hidden>
+    <button role="menuitem" class="tab-btn active" data-tab="active" aria-current="true"><span data-i18n="activeTab">💬 活跃</span><span class="tab-count" id="cnt-active">0</span></button>
+    <button role="menuitem" class="tab-btn" data-tab="archived"><span data-i18n="archivedTab">📦 已归档</span><span class="tab-count" id="cnt-archived">0</span></button>
+    <button role="menuitem" class="tab-btn" data-tab="starred"><span data-i18n="starredTab">⭐ 收藏</span><span class="tab-count" id="cnt-starred">0</span></button>
+    <button role="menuitem" class="tab-btn" data-tab="all"><span data-i18n="allTab">📚 全部</span><span class="tab-count" id="cnt-all">0</span></button>
+    <button role="menuitem" class="tab-btn" data-tab="stale"><span data-i18n="staleTab">🧹 闲置</span><span class="tab-count" id="cnt-stale">0</span></button>
+    <button role="menuitem" class="tab-btn" data-tab="trash"><span aria-hidden="true">🗑️</span><span data-i18n="trashTab">回收站</span><span class="tab-count" id="cnt-trash">0</span></button>
+  </div>
   <div id="msgContextMenu" class="context-menu" role="menu" tabindex="-1" data-i18n-label="msgContextMenuLabel" hidden aria-hidden="true"></div>
 
   <script>
@@ -2670,6 +2716,10 @@
         hitNumber: "命中",
         lastRead: "上次阅读",
         excerpt: "会话摘录",
+        viewMenu: "切换会话视图",
+        sortFilter: "排序与筛选",
+        moreActions: "更多操作",
+        renameChat: "重命名会话",
         piecePick: "选择消息导出",
         pieceAll: "导出完整会话",
         pieceMenu: "更多导出选项",
@@ -3058,6 +3108,10 @@
         hitNumber: "Matches",
         lastRead: "Last read",
         excerpt: "Conversation excerpts",
+        viewMenu: "Switch library view",
+        sortFilter: "Sort and filter",
+        moreActions: "More actions",
+        renameChat: "Rename conversation",
         piecePick: "Select messages",
         pieceAll: "Export full chat",
         pieceMenu: "More export options",
@@ -3446,6 +3500,10 @@
         hitNumber: "符合項目",
         lastRead: "上次閱讀",
         excerpt: "對話摘錄",
+        viewMenu: "切換工作階段檢視",
+        sortFilter: "排序與篩選",
+        moreActions: "更多操作",
+        renameChat: "重新命名對話",
         piecePick: "選取訊息匯出",
         pieceAll: "匯出完整對話",
         pieceMenu: "更多匯出選項",
@@ -3834,6 +3892,10 @@
         hitNumber: "一致",
         lastRead: "前回の位置",
         excerpt: "会話の抜粋",
+        viewMenu: "会話ビューを切り替え",
+        sortFilter: "並べ替えと絞り込み",
+        moreActions: "その他の操作",
+        renameChat: "会話名を変更",
         piecePick: "メッセージを選択",
         pieceAll: "会話全体を出力",
         pieceMenu: "その他の出力方法",
@@ -4223,6 +4285,10 @@
         hitNumber: "일치",
         lastRead: "마지막 읽기 위치",
         excerpt: "대화 발췌",
+        viewMenu: "대화 보기 전환",
+        sortFilter: "정렬 및 필터",
+        moreActions: "추가 작업",
+        renameChat: "대화 이름 변경",
         piecePick: "메시지 선택",
         pieceAll: "전체 대화 내보내기",
         pieceMenu: "추가 내보내기 옵션",
@@ -5039,8 +5105,6 @@
     function syncAllGliders() {
       syncGlider($('primaryNav'), $('primaryGlider'), $(state.surface + 'Btn'));
       syncGlider($('pvViewNav'), $('pvViewGlider'), $(state.previewTab === 'stats' ? 'pvStatsTabBtn' : 'pvContentTabBtn'));
-      const tabsEl = $('tabs');
-      syncGlider(tabsEl, $('tabsGlider'), tabsEl?.querySelector?.('.tab-btn.active'));
       const fontEl = $('fontScaleControl');
       syncGlider(fontEl, $('fontScaleGlider'), fontEl?.querySelector?.('.seg-btn.is-active'));
     }
@@ -5051,7 +5115,6 @@
     if (navGliderObserver) {
       navGliderObserver.observe($('primaryNav'));
       if ($('pvViewNav')) navGliderObserver.observe($('pvViewNav'));
-      navGliderObserver.observe($('tabs'));
       navGliderObserver.observe($('fontScaleControl'));
     }
 
@@ -5099,8 +5162,9 @@
       updateBatchBar();
       updateDeleteDialog();
       renderDeleteReport();
-      $('pvRawBtn').textContent = t(state.rawMode ? 'formatted' : 'raw');
-      updatePreviewArchiveButton();
+      closeFloatingMenu();
+      closePieceMenu();
+      syncLibraryControls();
       closeMsgContextMenu();
       refreshPreviewMessageLocale();
       if (state.previewData) { updateMetaSummary(state.previewData); renderTagSuggestions(); }
@@ -5248,7 +5312,7 @@
       if (state.previewMatchIndex >= 0 && marks?.length) {
         $('pvMatchCount').textContent = t('matchCount', state.previewMatchIndex + 1, marks.length);
       }
-      syncCollapseAllBtn();
+      syncReaderScrollButtons();
     }
 
     function updateToastText() {
@@ -5667,7 +5731,7 @@
     $('createTagsInput').addEventListener('input', () => {
       if (state.sessionDialog?.kind === 'create') renderCreateTagSuggestions(state.sessionDialog);
     });
-    $('pvTransferBtn').addEventListener('click', () => openSessionDialog('transfer', { source: state.previewData }));
+
     $('transferWorkspaceSelect').addEventListener('change', () => refreshHandoffPrompt(state.sessionDialog));
     $('regenerateHandoffBtn').addEventListener('click', () => refreshHandoffPrompt(state.sessionDialog, true));
     for (const kind of ['create', 'transfer']) {
@@ -5805,6 +5869,7 @@
     function paintTabCount(key) {
       const el = $(`cnt-${key}`);
       if (el) el.textContent = number(state.counts[key] ?? 0);
+      if (key === state.tab) $('libraryCount').textContent = number(state.counts[key] ?? 0);
     }
 
     function fillTagSelect(tags) {
@@ -6523,8 +6588,7 @@
         if (triggerBtn) {
           delete triggerBtn.dataset.pendingAction;
           triggerBtn.textContent = t(triggerBtn.dataset.i18n ?? `${verb}Button`);
-          if (triggerBtn === $('pvArchiveToggleBtn')) updatePreviewArchiveButton();
-          else triggerBtn.disabled = false;
+          triggerBtn.disabled = false;
         }
         updateBatchBar();
       }
@@ -6532,13 +6596,10 @@
 
     function setPreviewControlsReady(ready) {
       $('pieceMenuBtn').disabled = !ready;
-      for (const id of ['pvRenameBtn', 'pvTitleInput', 'pvOpenBtn', 'pvArchiveToggleBtn', 'pvExportFileBtn',
-        'pvRawBtn', 'pvRevealLogsBtn', 'pvDeleteBtn', 'tagInput', 'noteInput', 'pvCollapseAllBtn', 'pvScrollTopBtn', 'pvScrollBottomBtn']) {
-        $(id).disabled = !ready;
-      }
+      for (const id of ['pvTitleInput','pvTitleSave','pvTitleCancel','pvMoreBtn','pvExportFileBtn',
+        'tagInput','noteInput','pvScrollTopBtn','pvScrollBottomBtn']) $(id).disabled = !ready;
       $('pvMetaEditor').style.display = ready ? '' : 'none';
-      $('pvTransferBtn').disabled = !ready;
-      $('pvTransferBtn').hidden = !ready;
+      if (!ready) { closeFloatingMenu(); closePieceMenu(); }
     }
 
     function closeDeleteModal() {
@@ -6570,20 +6631,19 @@
       $('pvForkOrigin').hidden = true;
       if (!previous) setMetaEditorExpanded(false);
       if (!state.pendingBatch || (state.pendingDeleteId && state.pendingDeleteId !== convId)) closeDeleteModal();
-      if (previous && $('pvTitleInput').style.display !== 'none') $('pvRenameBtn').textContent = t('save');
-      else exitTitleEdit();
+      if (!previous) exitTitleEdit();
       updatePreviewTabs();
       setPreviewControlsReady(false);
       if (!keepMessagesWhileLoading) showDataStatus('pvSource', '');
       if (!refreshLocale) $('mainSplit').classList.add('show-preview');
       $('previewEmpty').style.display = 'none';
       $('previewContent').style.display = 'flex';
-      $('pvTitle').textContent = t('loading');
+      $('pvTitle').textContent = $('pvTitle').title = t('loading');
       if (!keepMessagesWhileLoading) {
         resetPreviewMatches();
         $('pvMessages').innerHTML = `<div class="empty-state">${escapeHtml(t('loadingMessages'))}</div>`;
       }
-      syncCollapseAllBtn();
+      syncReaderScrollButtons();
       for (const [card, { id }] of observedCards) card.classList.toggle('selected', id === convId);
 
       try {
@@ -6647,7 +6707,7 @@
         setPreviewControlsReady(false);
         showDataStatus('pvSource', '');
         exitTitleEdit();
-        $('pvTitle').textContent = t('previewFailed');
+        $('pvTitle').textContent = $('pvTitle').title = t('previewFailed');
         $('pvMessages').innerHTML = `<div class="empty-state">${escapeHtml(err.message)}</div>`;
       }
     }
@@ -6655,37 +6715,18 @@
     function exitTitleEdit() {
       $('pvTitle').style.display = '';
       $('pvTitleInput').style.display = 'none';
-      $('pvRenameBtn').textContent = t('rename');
-    }
-
-    function updatePreviewArchiveButton() {
-      const archBtn = $('pvArchiveToggleBtn');
-      const d = state.previewData;
-      const pending = archBtn.dataset.pendingAction;
-      const trash = d && (d.trashedAt != null || state.tab === 'trash');
-      const action = trash || d?.archived ? 'restore' : 'archive';
-      archBtn.disabled = Boolean(!d || pending || (d.isRunning && !d.archived));
-      archBtn.textContent = pending ? t('working', t(pending)) : t(trash ? 'trashRestore' : `${action}Button`);
-      archBtn.title = t(trash ? 'trashRestore' : d?.isRunning && !d.archived ? 'runningHelp' : `${action}Help`);
-      archBtn.classList.toggle('btn-restore', Boolean(trash || d?.archived));
-      archBtn.classList.toggle('btn-archive', !trash && !d?.archived);
+      $('pvTitleSave').hidden = $('pvTitleCancel').hidden = true;
     }
 
     function updatePreviewHeaderState() {
       const d = state.previewData;
       if (!d) return;
-      $('pvTitle').textContent = d.title;
+      $('pvTitle').textContent = $('pvTitle').title = d.title;
       const lineage = forkOriginHtml(d) + forkChildrenHtml(d);
       $('pvForkOrigin').innerHTML = lineage;
       $('pvForkOrigin').hidden = !lineage;
-      updatePreviewArchiveButton();
-      $('pvRawBtn').textContent = t(state.rawMode ? 'formatted' : 'raw');
       const trash = d.trashedAt != null || state.tab === 'trash';
-      $('pvTransferBtn').disabled = !mayTransfer(d);
-      $('pvTransferBtn').hidden = $('pvTransferBtn').disabled;
-      $('pvDeleteBtn').disabled = Boolean(d.isRunning || state.deleteBusy);
-      $('pvDeleteBtn').textContent = t(trash ? 'trashPurge' : 'trashMove');
-      for (const id of ['pvRenameBtn', 'pvOpenBtn', 'pvMetaEditor']) $(id).hidden = trash;
+      $('pvMetaEditor').hidden = trash;
       showDataStatus('pvTrashInfo', trash ? formatTrashInfo(d) : '');
       const sourceLabels = {
         transcript_full: 'fullLog',
@@ -6729,31 +6770,11 @@
       renderTagSuggestions();
     }
 
-    function syncCollapseAllBtn() {
-      const box = $('pvMessages');
-      const allBlocks = box.querySelectorAll('.msg-block');
-      const longBlocks = box.querySelectorAll('.msg-block.is-long');
-      const btn = $('pvCollapseAllBtn');
-      const hasMsgs = allBlocks.length > 0;
-      btn.disabled = !hasMsgs || state.previewTab === 'stats';
-      $('pvScrollTopBtn').disabled = state.previewTab === 'stats' ? !state.previewData : !hasMsgs;
-      $('pvScrollBottomBtn').disabled = $('pvScrollTopBtn').disabled;
-      if (!hasMsgs) {
-        btn.textContent = t('expandAll');
-        btn.title = t('expandAllHelp');
-        return;
-      }
-      if (longBlocks.length > 0) {
-        const hasCollapsed = Boolean(box.querySelector('.msg-block.is-collapsed, .msg-block.is-folded'));
-        btn.textContent = t(hasCollapsed ? 'expandAll' : 'foldAll');
-        btn.title = t(hasCollapsed ? 'expandLongHelp' : 'foldLongHelp');
-      } else {
-        const hasFolded = Boolean(box.querySelector('.msg-block.is-folded'));
-        btn.textContent = t(hasFolded ? 'expandAll' : 'foldAll');
-        btn.title = t(hasFolded ? 'expandAllHelp' : 'foldAllHelp');
-      }
+    function syncReaderScrollButtons() {
+      const disabled = !state.previewData || state.previewTab === 'stats' ||
+        !$('pvMessages').querySelector('.msg-block');
+      $('pvScrollTopBtn').disabled = $('pvScrollBottomBtn').disabled = disabled;
     }
-
     function toggleCollapseAllMessages() {
       const box = $('pvMessages');
       const allBlocks = [...box.querySelectorAll('.msg-block')];
@@ -6772,7 +6793,7 @@
           blk.classList.toggle('is-folded', !shouldExpand);
         }
       }
-      syncCollapseAllBtn();
+      syncReaderScrollButtons();
     }
 
     function scrollWithin(container, target, center = false) {
@@ -7042,7 +7063,7 @@
         block.classList.remove('is-folded','is-collapsed');
         const button = block.querySelector('.msg-expand-btn');
         if (button) button.textContent = t('foldMessage');
-        syncCollapseAllBtn();
+        syncReaderScrollButtons();
       }
       const rect = block.getBoundingClientRect();
       pane.scrollTop += rect.top - pane.getBoundingClientRect().top + rect.height * anchor.offsetRatio;
@@ -7436,7 +7457,7 @@
       block.classList.remove('is-folded', 'is-collapsed');
       const expand = block.querySelector('.msg-expand-btn');
       if (expand) expand.textContent = t('foldMessage');
-      syncCollapseAllBtn();
+      syncReaderScrollButtons();
       const mark = highlight && block.querySelector('mark');
       if (mark) {
         const marks = Array.from(pane.querySelectorAll('mark'));
@@ -7510,7 +7531,7 @@
         block.classList.remove('is-folded', 'is-collapsed');
         const button = block.querySelector('.msg-expand-btn');
         if (button) button.textContent = t('foldMessage');
-        syncCollapseAllBtn();
+        syncReaderScrollButtons();
       }
       mark.classList.add('is-current-match');
       $('pvMatchNav').hidden = false;
@@ -7551,7 +7572,7 @@
       const box = $('pvMessages');
       if (!d.messages || !d.messages.length) {
         box.innerHTML = `<div class="empty-state">${escapeHtml(t('noMessages'))}</div>`;
-        syncCollapseAllBtn();
+        syncReaderScrollButtons();
         return;
       }
 
@@ -7613,12 +7634,12 @@
           if (willCollapse && blk.getBoundingClientRect().top < box.getBoundingClientRect().top) {
             blk.scrollIntoView({ block: 'nearest' });
           }
-          syncCollapseAllBtn();
+          syncReaderScrollButtons();
         });
         blk.querySelector('.msg-head').addEventListener('click', () => {
           if (blk.classList.contains('is-folded')) {
             blk.classList.remove('is-folded');
-            syncCollapseAllBtn();
+            syncReaderScrollButtons();
           }
         });
       }
@@ -7626,7 +7647,7 @@
       syncPieces();
       box.scrollTop = 0;
       rebuildTimeline();
-      syncCollapseAllBtn();
+      syncReaderScrollButtons();
       stepPreviewMatch(1, autoJump);
       syncOutline();
     }
@@ -7799,6 +7820,8 @@
       $('pieceMenuBtn').setAttribute('aria-expanded','false');
     }
     $('pieceMenuBtn').addEventListener('click', () => {
+      closeFloatingMenu();
+      closeMsgContextMenu();
       const menu = $('pieceMenu'), d = state.previewData;
       if (!d || !menu.hidden) return closePieceMenu();
       const ok = mayPick(d) && d.messages?.some(pickable);
@@ -7824,6 +7847,7 @@
       closePieceMenu();
       const mode = button.dataset.piece;
       if (mode === 'full') return exportConversationToFile(state.previewData.id);
+      if (state.previewTab === 'stats') selectPreviewTab('content');
       if (mode === 'marks') return exportCurrentMarks();
       return startPieces(mode);
     });
@@ -8816,6 +8840,7 @@
     });
 
     function showSurface(surface) {
+      closeFloatingMenu();
       closePieceMenu();
       flushProgress();
       closeTimeline();
@@ -8933,9 +8958,8 @@
         badge.textContent = state.previewData ? number(state.previewData.messages?.length ?? 0) : '';
         badge.hidden = !state.previewData;
       }
-      if ($('pvToolbar')) $('pvToolbar').hidden = stats;
-      $('pvRawBtn').disabled = stats || !state.previewData;
-      syncCollapseAllBtn();
+      closeFloatingMenu();
+      syncReaderScrollButtons();
       syncAllGliders();
     }
 
@@ -9365,7 +9389,143 @@
     $('tagDialogCancel')?.addEventListener('click', () => { if (!state.tagAction?.busy) $('tagDialog').close?.(); });
 
 
-    $('libraryBtn').addEventListener('click', () => showSurface('library'));
+    let floatingMenu = null, hoverOpen, hoverClose;
+    function closeFloatingMenu(restore = false) {
+      clearTimeout(hoverOpen);
+      clearTimeout(hoverClose);
+      if (!floatingMenu) return;
+      const { menu, trigger } = floatingMenu;
+      floatingMenu = null;
+      menu.hidden = true;
+      if (menu !== $('cardContextMenu')) trigger?.setAttribute('aria-expanded','false');
+      if (restore) trigger?.focus?.({ preventScroll:true });
+    }
+    function placeMenu(menu, x, y) {
+      menu.hidden = false;
+      menu.scrollTop = 0;
+      menu.style.left = menu.style.top = '0px';
+      const bounds = menu.getBoundingClientRect();
+      const width = window.innerWidth || document.documentElement.clientWidth || Infinity;
+      const height = window.innerHeight || document.documentElement.clientHeight || Infinity;
+      menu.style.left = Math.max(8, Math.min(x, width - (bounds.width || 0) - 8)) + 'px';
+      menu.style.top = Math.max(8, Math.min(y, height - (bounds.height || 0) - 8)) + 'px';
+    }
+    function openFloatingMenu(menu, trigger, point, focus = true) {
+      closeFloatingMenu();
+      closeMsgContextMenu();
+      closePieceMenu();
+      closeTimeline();
+      const rect = trigger?.getBoundingClientRect?.();
+      floatingMenu = {menu,trigger};
+      if (menu !== $('cardContextMenu')) trigger?.setAttribute('aria-expanded','true');
+      placeMenu(menu,point?.x ?? rect?.left ?? 8, point?.y ?? (rect?.bottom || 4) + 4);
+      if (focus) menu.querySelector('button:not(:disabled)')?.focus?.({preventScroll:true});
+    }
+    function dismissFloatingMenu(event) {
+      if (!floatingMenu) return;
+      const { menu, trigger } = floatingMenu;
+      if (!menu.contains?.(event.target) && (menu === $('cardContextMenu') || !trigger?.contains?.(event.target))) closeFloatingMenu();
+    }
+    function menuKeys(event) {
+      const { key, currentTarget:menu } = event;
+      if (!['Escape','Tab','ArrowDown','ArrowUp','Home','End','Enter',' '].includes(key)) return;
+      event.stopPropagation?.();
+      if (key !== 'Tab') event.preventDefault();
+      if (key === 'Escape' || key === 'Tab') return closeFloatingMenu(true);
+      if (key === 'Enter' || key === ' ') return document.activeElement?.click?.();
+      const buttons = [...menu.querySelectorAll('button:not(:disabled)')];
+      const at = buttons.indexOf(document.activeElement);
+      const next = key === 'Home' ? 0 : key === 'End' ? buttons.length-1 :
+        (at + (key === 'ArrowDown' ? 1 : -1) + buttons.length) % buttons.length;
+      buttons[next]?.focus();
+    }
+    for (const id of ['libraryViewMenu','sortMenu','pvMoreMenu','cardContextMenu']) {
+      $(id).addEventListener('keydown', menuKeys);
+    }
+    for (const id of ['libraryBtn','sortMenuBtn','pvMoreBtn']) {
+      const btn = $(id);
+      btn.addEventListener('keydown', event => {
+        if (!['ArrowUp','ArrowDown'].includes(event.key)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (floatingMenu?.trigger !== btn) {
+          if (id === 'libraryBtn') openFloatingMenu(libraryMenu,btn);
+          else btn.click();
+        }
+        const items = floatingMenu?.menu.querySelectorAll('button:not(:disabled)');
+        items?.[event.key === 'ArrowDown' ? 0 : items.length-1]?.focus();
+      });
+    }
+    document.addEventListener?.('pointerdown', dismissFloatingMenu, true);
+    document.addEventListener?.('click', dismissFloatingMenu, true);
+    document.addEventListener?.('scroll', e => {
+      if (floatingMenu && !floatingMenu.menu.contains?.(e.target)) closeFloatingMenu();
+    },true);
+    for (const event of ['blur','resize']) window.addEventListener(event, () => {
+      closeFloatingMenu();
+      closePieceMenu();
+    });
+
+    const sortLabels = {updated:'recent', steps:'mostSteps', title:'byTitle', size:'largestSize'};
+    function syncLibraryControls() {
+      $('libraryView').textContent = t(state.tab + 'Tab');
+      $('libraryCount').textContent = number(state.counts[state.tab] ?? 0);
+      const btn = $('sortMenuBtn');
+      btn.textContent = t(sortLabels[state.sort]) + (state.forkOnly ? ' · 🌿' : '') + ' ▾';
+      btn.classList.toggle('is-filtered',state.forkOnly);
+      btn.setAttribute('aria-label', [t('sortFilter'),t(sortLabels[state.sort]),
+        state.forkOnly ? t('forkOnlyFilter') : ''].filter(Boolean).join(' · '));
+      for (const item of $('sortMenu').querySelectorAll('button')) {
+        item.setAttribute('aria-checked',String(item.dataset.sort ? state.sort === item.dataset.sort : state.forkOnly));
+      }
+    }
+    $('sortMenuBtn').addEventListener('click', () => {
+      if (floatingMenu?.menu === $('sortMenu')) return closeFloatingMenu();
+      openFloatingMenu($('sortMenu'),$('sortMenuBtn'));
+    });
+    $('sortMenu').addEventListener('click', event => {
+      const btn = event.target.closest('button');
+      if (!btn) return;
+      if (btn.dataset.forkOnly) state.forkOnly = !state.forkOnly;
+      else if (Object.hasOwn(sortLabels,btn.dataset.sort)) state.sort = btn.dataset.sort;
+      else return;
+      closeFloatingMenu(true);
+      clearTimeout(searchTimer);
+      syncLibraryControls();
+      resetFilters();
+      return loadList();
+    });
+
+    const libraryMenu = $('libraryViewMenu'), libraryBtn = $('libraryBtn');
+    libraryBtn.addEventListener('click', event => {
+      if (state.surface !== 'library' && event?.target !== $('libraryArrow')) return showSurface('library');
+      if (floatingMenu?.menu === libraryMenu) return closeFloatingMenu();
+      openFloatingMenu(libraryMenu,libraryBtn);
+    });
+    libraryBtn.addEventListener('pointerenter', e => {
+      clearTimeout(hoverClose);
+      if (e.pointerType === 'touch' || floatingMenu || state.surface !== 'library') return;
+      hoverOpen = setTimeout(() => {
+        if (!floatingMenu && !hasOpenDialog() && $('msgContextMenu').hidden && $('pieceMenu').hidden) {
+          openFloatingMenu(libraryMenu,libraryBtn,null,false);
+        }
+      },150);
+    });
+    libraryMenu.addEventListener('pointerenter', () => clearTimeout(hoverClose));
+    for (const el of [libraryBtn,libraryMenu]) el.addEventListener('pointerleave', () => {
+      clearTimeout(hoverOpen);
+      hoverClose = setTimeout(() => {
+        if (floatingMenu?.menu === libraryMenu && !libraryMenu.contains(document.activeElement)) closeFloatingMenu();
+      },180);
+    });
+    libraryMenu.addEventListener('click', e => {
+      const btn = e.target.closest('[data-tab]');
+      if (!btn) return;
+      closeFloatingMenu(true);
+      if (state.surface !== 'library') showSurface('library');
+      return switchTab(btn.dataset.tab);
+    });
+
     $('settingsBtn').addEventListener('click', () => showSurface('settings'));
 
     // Tabs & Filter events
@@ -9376,7 +9536,8 @@
       state.tab = tab;
       setSavedView('stars');
       resetFilters();
-      document.querySelectorAll('.tab-btn').forEach((b) => {
+      syncLibraryControls();
+      libraryMenu.querySelectorAll('[data-tab]').forEach((b) => {
         b.classList.toggle('active', b.dataset.tab === tab);
         if (b.dataset.tab === tab) b.setAttribute('aria-current', 'true');
         else b.removeAttribute('aria-current');
@@ -9386,10 +9547,6 @@
       if (reload) return loadList();
     }
 
-    $('tabs').addEventListener('click', e => {
-      const btn = e.target.closest('.tab-btn');
-      if (btn) return switchTab(btn.dataset.tab);
-    });
     $('viewTrashBtn').addEventListener('click', () => {
       showSurface('library');
       $('libraryBtn').focus();
@@ -9421,14 +9578,6 @@
     }
     $('clearSearchBtn').addEventListener('click', clearLibrarySearch);
 
-    $('forkOnlyBtn').addEventListener('click', () => {
-      clearTimeout(searchTimer);
-      state.forkOnly = !state.forkOnly;
-      $('forkOnlyBtn').setAttribute('aria-pressed', String(state.forkOnly));
-      resetFilters();
-      return loadList();
-    });
-
     function editDates() {
       $('timePresetSelect').value = state.timePreset;
       $('dateFrom').value = state.dateFrom;
@@ -9457,7 +9606,7 @@
     $('dateClear').addEventListener('click', () => applyDates(true));
 
     for (const [id, key] of [['groupSelect', 'groupKey'], ['searchModeSelect', 'searchMode'], ['searchScopeSelect', 'searchScope'],
-      ['tagSelect', 'tag'], ['timePresetSelect', 'timePreset'], ['sortSelect', 'sort'], ['staleDaysSelect', 'staleDays']]) {
+      ['tagSelect', 'tag'], ['timePresetSelect', 'timePreset'], ['staleDaysSelect', 'staleDays']]) {
       $(id).addEventListener('change', e => {
         if (key === 'timePreset' && e.target.value === 'custom') return editDates();
         clearTimeout(searchTimer);
@@ -9530,7 +9679,7 @@
       return setConversationsArchived(state.staleIds, true, e.currentTarget, state.staleDays);
     });
 
-    // Preview toolbar events
+    // Preview navigation and shared conversation actions
     $('backBtn').addEventListener('click', () => {
       flushProgress();
       $('mainSplit').classList.remove('show-preview');
@@ -9538,13 +9687,116 @@
         if (id === state.selectedId) card.querySelector('.card-title-button').focus();
       }
     });
-    $('pvOpenBtn').addEventListener('click', () => {
-      if (state.previewData) openConversationInHost(state.previewData.id);
+    function viewActions() {
+      const box = $('pvMessages');
+      const collapsed = box.querySelector('.msg-block.is-collapsed, .msg-block.is-folded');
+      const stats = state.previewTab === 'stats';
+      return [
+        { id:'raw', label:state.rawMode ? 'formatted' : 'raw', run:toggleRawMode, disabled:stats, icon:'📝' },
+        { id:'collapse', label:collapsed ? 'expandAll' : 'foldAll', run:toggleCollapseAllMessages,
+          disabled:stats || !box.querySelector('.msg-block') },
+      ];
+    }
+    async function pickFromCard(item) {
+      if (state.previewData?.id !== item.id) await openPreview(item.id);
+      const d = state.previewData;
+      if (d?.id !== item.id || state.surface !== 'library') return;
+      if (!mayPick(d) || !d.messages?.some(pickable)) return showToast('pieceUnavailable');
+      $('mainSplit').classList.add('show-preview');
+      if (state.previewTab !== 'content') selectPreviewTab('content');
+      startPieces('pick');
+    }
+    let renameTarget;
+    function renameCard(item) {
+      renameTarget = {id:item.id,title:item.title};
+      $('renameInput').value = item.title || '';
+      $('renameDialog').showModal();
+      $('renameInput').focus();
+      $('renameInput').select?.();
+    }
+    $('renameCancel').addEventListener('click', () => $('renameDialog').close());
+    $('renameDialog').addEventListener('close', () => { renameTarget = null; });
+    $('renameForm').addEventListener('submit', event => {
+      event.preventDefault();
+      const target = renameTarget, title = $('renameInput').value.trim();
+      if (!target || !title) return $('renameInput').focus();
+      $('renameDialog').close();
+      if (target.title !== title) return updateNativeAnnotation(target.id,{title},'renamed');
     });
-    $('pvArchiveToggleBtn').addEventListener('click', (e) => {
-      if (!state.previewData) return;
-      if (state.previewData.trashedAt != null || state.tab === 'trash') return performTrashAction('restore-trash', [state.previewData]);
-      return setConversationsArchived([state.previewData.id], !state.previewData.archived, e.currentTarget);
+
+    // Keep the action target independent from the current preview for card menus.
+    function conversationActions(item, preview) {
+      const {id, archived, pinned, starred, isRunning} = item;
+      const trash = item.trashedAt != null || state.tab === 'trash';
+      const busy = state.deleteBusy || state.archivePending;
+      const logs = {id:'logs',label:'revealLogs',run:()=>revealConversationLogs(id)};
+      const remove = {id:'delete',icon:'🗑',label:trash ? 'trashPurge' : 'trashMove', danger:true,
+        disabled:busy || isRunning, run:()=>confirmTrashAction(trash ? 'purge-trash' : 'trash',[item],preview)};
+      if (trash) return [
+        {id:'archive',icon:'♻',label:'trashRestore',disabled:busy,run:()=>performTrashAction('restore-trash',[item])},
+        remove, null, ...(preview ? [...viewActions(),null] : []), logs,
+      ];
+      const common = [
+        {id:'open',label:'openChat',run:()=>openConversationInHost(id)},
+        ...(mayTransfer(item) ? [{id:'transfer',label:'transferSession',run:()=>openSessionDialog('transfer',{source:item})}] : []),
+        {id:'archive',label:archived ? 'restoreButton' : 'archiveButton',disabled:busy || (isRunning && !archived),
+          run:()=>setConversationsArchived([id],!archived)},
+        null, {id:'rename',label:'rename',run:()=>preview ? beginTitleEdit() : renameCard(item)},
+      ];
+      if (preview) return [...common,...viewActions(),null,logs,null,remove];
+      return [...common,
+        {id:'pin',label:pinned ? 'unpin':'pin',icon:'📌',
+          run:()=>updateNativeAnnotation(id,{pinned:!pinned},pinned ? 'unpinned':'pinned')},
+        {id:'star',label:starred ? 'unstar':'star',icon:'⭐',
+          run:()=>updateNativeAnnotation(id,{starred:!starred},starred ? 'unstarred':'starred')},
+        null,{id:'export',label:'exportMarkdown',run:()=>exportConversationToFile(id)},
+        {id:'pick',label:'piecePick',icon:'✂',run:()=>pickFromCard(item)},
+        null,remove,null,logs,
+      ];
+    }
+    function showConversationMenu(item, preview, point, focusTarget) {
+      const menu = $(preview ? 'pvMoreMenu' : 'cardContextMenu');
+      if (preview && floatingMenu?.menu === menu) return closeFloatingMenu();
+      if (!item) return;
+      menu.innerHTML = '';
+      for (const action of conversationActions(item,preview)) {
+        if (!action) {
+          const separator = document.createElement('div');
+          separator.className = 'context-menu-sep';
+          separator.setAttribute('role','separator');
+          menu.appendChild(separator);
+          continue;
+        }
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.tabIndex = -1;
+        button.className = 'context-menu-item' + (action.danger ? ' danger' : '');
+        button.dataset.action = action.id;
+        button.setAttribute('role','menuitem');
+        button.disabled = Boolean(action.disabled);
+        if (button.disabled && item.isRunning) button.title = t('runningHelp');
+        button.textContent = (action.icon ? action.icon + ' ' : '') + t(action.label);
+        button.addEventListener('click', () => {
+          closeFloatingMenu(true);
+          if (button.disabled || (preview && state.previewData !== item)) return;
+          return action.run();
+        });
+        menu.appendChild(button);
+      }
+      openFloatingMenu(menu,preview ? $('pvMoreBtn') : focusTarget,point);
+    }
+    $('pvMoreBtn').addEventListener('click', () => showConversationMenu(state.previewData,true));
+    $('listPane').addEventListener('contextmenu', event => {
+      closeFloatingMenu();
+      const card = event.target.closest('.conv-card[data-conversation-id]');
+      if (!card || state.batchMode || window.getSelection?.()?.toString().trim() ||
+          event.target.closest('a,input,textarea,select,button.js-card-tag,[contenteditable="true"]')) return;
+      const item = findListItem(card.dataset.conversationId);
+      if (!item) return;
+      event.preventDefault();
+      const rect = card.getBoundingClientRect?.();
+      showConversationMenu(item,false,{x:event.clientX || rect?.left,y:event.clientY || rect?.top},
+        card.querySelector?.('.card-title-button'));
     });
     $('pvExportFileBtn').addEventListener('click', () => {
       if (state.previewData) exportConversationToFile(state.previewData.id);
@@ -9557,14 +9809,13 @@
         showToast(() => err.message);
       }
     }
-    $('pvRevealLogsBtn').addEventListener('click', () => revealConversationLogs(state.previewData?.id));
-    $('pvRawBtn').addEventListener('click', () => {
+    function toggleRawMode() {
       const anchor = visibleAnchor();
       flushProgress();
       state.rawMode = !state.rawMode;
       renderPreview(false);
       restoreAnchor(anchor);
-    });
+    }
     $('pvPrevMatchBtn').addEventListener('click', () => stepPreviewMatch(-1));
     $('pvNextMatchBtn').addEventListener('click', () => stepPreviewMatch(1));
     function hasOpenDialog() {
@@ -9588,6 +9839,13 @@
     }
 
     window.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && floatingMenu && !event.isComposing) {
+        closeFloatingMenu(true);
+        event.preventDefault();
+        event.stopPropagation?.();
+        return;
+      }
+      if (floatingMenu && floatingMenu.menu.contains?.(event.target)) return;
       if (event.defaultPrevented || event.isComposing || event.ctrlKey || event.altKey || event.metaKey || hasOpenDialog() ||
           state.surface !== 'library') return;
       const { key, target } = event;
@@ -9632,7 +9890,6 @@
         return selectPreviewTab(key === '1' ? 'content' : 'stats');
       }
     });
-    $('pvCollapseAllBtn').addEventListener('click', toggleCollapseAllMessages);
     $('pvScrollTopBtn').addEventListener('click', () => {
       previewScrollBox().scrollTo({ top: 0, behavior: 'smooth' });
     });
@@ -9652,21 +9909,20 @@
         await updateNativeAnnotation(state.previewData.id, { title: nextTitle }, 'renamed');
       }
     }
-    $('pvRenameBtn').addEventListener('click', () => {
+    $('pvTitleSave').addEventListener('click', commitTitleEdit);
+    $('pvTitleCancel').addEventListener('click', exitTitleEdit);
+    function beginTitleEdit() {
       if (!state.previewData) return;
       const input = $('pvTitleInput');
-      if (input.style.display !== 'none') {
-        commitTitleEdit();
-        return;
-      }
+      $('pvTitleSave').hidden = $('pvTitleCancel').hidden = false;
       $('pvTitle').style.display = 'none';
       input.style.display = 'block';
       input.value = state.previewData.title || '';
-      $('pvRenameBtn').textContent = t('save');
       input.focus();
-      input.select();
-    });
+      input.select?.();
+    }
     $('pvTitleInput').addEventListener('keydown', (e) => {
+      if (e.isComposing) return;
       if (e.key === 'Enter') { e.preventDefault(); commitTitleEdit(); }
       if (e.key === 'Escape') { e.preventDefault(); exitTitleEdit(); }
     });
@@ -9848,6 +10104,7 @@
         disabled: ctx => !canForkAtMessage(ctx),
         action: openForkFromMessage,
       },
+      { type:'separator' },
     ];
 
     let msgMenuPreviousFocus;
@@ -9862,11 +10119,17 @@
     }
 
     function showMsgContextMenu(menu, context, x, y) {
+      closeTimeline();
       closeMsgContextMenu(true);
+      closeFloatingMenu();
+      closePieceMenu();
       msgMenuPreviousFocus = document.activeElement;
       menu.innerHTML = '';
       let firstEnabled;
-      for (const item of MSG_CONTEXT_MENU_ITEMS) {
+      const views = viewActions().map(view => ({
+        label:view.label, icon:view.icon, action:view.run, disabled:() => view.disabled,
+      }));
+      for (const item of [...MSG_CONTEXT_MENU_ITEMS, ...views]) {
         if (item.visible && !item.visible(context)) continue;
         if (item.type === 'separator') {
           const separator = document.createElement('div');
@@ -9881,7 +10144,7 @@
         button.setAttribute('role', 'menuitem');
         button.tabIndex = -1;
         button.disabled = Boolean(item.disabled?.(context));
-        button.innerHTML = `<span class="context-menu-icon" aria-hidden="true">${escapeHtml(item.icon)}</span><span class="context-menu-label">${escapeHtml(t(item.label))}</span>`;
+        button.innerHTML = `<span class="context-menu-icon" aria-hidden="true">${escapeHtml(item.icon || '')}</span><span class="context-menu-label">${escapeHtml(t(item.label))}</span>`;
         button.addEventListener('click', () => {
           closeMsgContextMenu(true);
           return item.action(context);
@@ -9890,13 +10153,8 @@
         if (!button.disabled) firstEnabled ??= button;
       }
 
-      menu.hidden = false;
       menu.setAttribute('aria-hidden', 'false');
-      const bounds = menu.getBoundingClientRect?.();
-      const viewportWidth = window.innerWidth || document.documentElement.clientWidth || Infinity;
-      const viewportHeight = window.innerHeight || document.documentElement.clientHeight || Infinity;
-      menu.style.left = Math.max(8, Math.min(x, viewportWidth - (bounds?.width || 0) - 8)) + 'px';
-      menu.style.top = Math.max(8, Math.min(y, viewportHeight - (bounds?.height || 0) - 8)) + 'px';
+      placeMenu(menu,x,y);
       (firstEnabled || menu).focus?.({ preventScroll: true });
     }
 
@@ -10020,11 +10278,6 @@
         const cancel = $('deleteCancelBtn');
         (document.activeElement === cancel ? confirm : cancel).focus();
       }
-    });
-    $('pvDeleteBtn').addEventListener('click', () => {
-      const preview = state.previewData;
-      if (!preview || preview.isRunning) return;
-      confirmTrashAction(preview.trashedAt != null || state.tab === 'trash' ? 'purge-trash' : 'trash', [preview], true);
     });
     $('deleteCancelBtn').addEventListener('click', closeDeleteModal);
     $('deleteConfirmBtn').addEventListener('click', () => {

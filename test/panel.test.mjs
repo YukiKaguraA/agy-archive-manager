@@ -74,6 +74,12 @@ function createPanel(fetch, language, { renderCards = false, renderMessages = fa
   return { element, run, windowHandlers };
 }
 
+function previewAction(element, action) {
+  const menu = element('pvMoreMenu');
+  if (menu.hidden !== false) element('pvMoreBtn').handlers.click();
+  return menu.children.find(child => child.dataset.action === action);
+}
+
 function deferred() {
   let resolve;
   let reject;
@@ -139,7 +145,7 @@ test('handoff starts in the source workspace, updates its heading while preservi
     return { groups: [], items: [] };
   }, 'en');
   run("applyLocale('en'); state.previewData = { id: 'source' }; updatePreviewHeaderState()");
-  await element('pvTransferBtn').handlers.click();
+  await previewAction(element,'transfer').handlers.click();
   assert.equal(element('transferSessionDialog').open, true);
   assert.equal(element('transferWorkspaceSelect').value, 'p1');
   assert.match(element('transferWorkspaceSelect').children[0].textContent, /First project.*current workspace/i);
@@ -160,10 +166,10 @@ test('handoff starts in the source workspace, updates its heading while preservi
     archiveSource: true, locale: 'en',
   });
   assert.match(run('toast.message'), /still running/);
-  run("state.previewData = { id: 'source', isSubagent: true }; updatePreviewHeaderState()");
-  assert.equal(element('pvTransferBtn').disabled, true);
-  run("state.tab = 'trash'; state.previewData = { id: 'source' }; updatePreviewHeaderState()");
-  assert.equal(element('pvTransferBtn').hidden, true);
+  run("closeFloatingMenu();state.previewData = { id: 'source', isSubagent: true }; updatePreviewHeaderState()");
+  assert.equal(previewAction(element,'transfer'), undefined);
+  run("closeFloatingMenu();state.tab = 'trash'; state.previewData = { id: 'source' }; updatePreviewHeaderState()");
+  assert.equal(previewAction(element,'transfer'), undefined);
 });
 
 test('handoff requires a destination choice when the original workspace is no longer available', async () => {
@@ -178,7 +184,7 @@ test('handoff requires a destination choice when the original workspace is no lo
     return {};
   }, 'en');
   run("applyLocale('en'); state.previewData = { id: 'source' }; updatePreviewHeaderState()");
-  await element('pvTransferBtn').handlers.click();
+  await previewAction(element,'transfer').handlers.click();
   assert.equal(element('transferWorkspaceSelect').value, '');
   assert.equal(element('transferSessionSubmit').disabled, true);
   assert.deepEqual(requested, [undefined]);
@@ -301,14 +307,14 @@ test('opening another preview clears previous data and disables the delete butto
   const response = deferred();
   const { element, run } = createPanel(() => response.promise);
   run("state.previewData = { id: 'old', title: 'old' };");
-  element('pvDeleteBtn').handlers.click();
+  previewAction(element,'delete')?.handlers.click();
   const request = run("openPreview('new')");
   assert.equal(run('state.previewData'), null);
   assert.equal(run('state.pendingDeleteId'), null);
-  assert.equal(element('pvDeleteBtn').disabled, true);
+  assert.equal(element('pvMoreBtn').disabled, true);
   response.resolve({ id: 'new', title: 'new' });
   await request;
-  assert.equal(element('pvDeleteBtn').disabled, false);
+  assert.equal(element('pvMoreBtn').disabled, false);
 });
 
 test('a late preview response cannot replace the most recently selected session', async () => {
@@ -328,8 +334,8 @@ test('failed preview stays disabled and cannot target the previous session', asy
   run("state.previewData = { id: 'old', title: 'old' };");
   await run("openPreview('new')");
   assert.equal(run('state.previewData'), null);
-  assert.equal(element('pvDeleteBtn').disabled, true);
-  element('pvDeleteBtn').handlers.click();
+  assert.equal(element('pvMoreBtn').disabled, true);
+  previewAction(element,'delete')?.handlers.click();
   assert.equal(run('state.pendingDeleteId'), null);
 });
 
@@ -615,19 +621,19 @@ test('switching language keeps a pending deletion locked until the request finis
   });
 
   await run("openPreview('A')");
-  element('pvDeleteBtn').handlers.click();
+  previewAction(element,'delete')?.handlers.click();
   const pending = element('deleteConfirmBtn').handlers.click();
   try {
     element('languageSelect').value = 'en';
     await element('languageSelect').handlers.change();
     assert.equal(requests.some(([path, body]) => path === '/api/preview' && body.locale === 'en'), false);
-    assert.equal(element('pvDeleteBtn').disabled, true);
+    assert.equal(element('pvMoreBtn').disabled, true);
     assert.equal(run('state.previewData'), null);
   } finally {
     deletion.reject(new Error('Delete request failed'));
     await pending;
   }
-  assert.equal(element('pvDeleteBtn').disabled, false);
+  assert.equal(element('pvMoreBtn').disabled, false);
   assert.match(element('pvSource').textContent, /Index only\./);
   assert.equal(requests.filter(([path]) => path === '/api/trash').length, 1);
 });
@@ -917,15 +923,15 @@ test('trash only exposes restore and permanent delete and displays a failing ite
   }, 'zh-CN');
   run("state.tab = 'trash'");
   await run("openPreview('A')");
-  assert.equal(element('pvOpenBtn').hidden, true);
-  assert.equal(element('pvRenameBtn').hidden, true);
+  assert.equal(previewAction(element,'open'), undefined);
+  assert.equal(previewAction(element,'rename'), undefined);
   assert.match(element('pvTrashInfo').textContent, /自动清理时间/);
-  element('pvDeleteBtn').handlers.click();
+  previewAction(element,'delete')?.handlers.click();
   assert.match(element('deleteModalDesc').textContent, /彻底删除.*1.*条/);
   await element('deleteConfirmBtn').handlers.click();
   assert.deepEqual(actions[0], ['/api/purge-trash', ['A']]);
   assert.match(element('batchDetails').textContent, /A.*Still running/);
-  await element('pvArchiveToggleBtn').handlers.click({});
+  await previewAction(element,'archive').handlers.click();
   assert.deepEqual(actions[1], ['/api/restore-trash', ['A']]);
 });
 
@@ -1268,9 +1274,10 @@ test('fork children navigate from both the preview and card, while the list send
   });
   assert.equal(stopped, true);
   assert.deepEqual(requests.filter(([path]) => path === '/api/preview').map(([, { conversationId }]) => conversationId), ['one']);
-  await element('forkOnlyBtn').handlers.click();
-  await element('sortSelect').handlers.change({ target: { value: 'size' } });
-  assert.equal(element('forkOnlyBtn')['aria-pressed'], 'true');
+  const choose = dataset => element('sortMenu').handlers.click({target:{closest:()=>({dataset})}});
+  await choose({forkOnly:'true'});
+  await choose({sort:'size'});
+  assert.match(element('sortMenuBtn').textContent,/🌿/);
   const filters = requests.filter(([path]) => path === '/api/conversations').at(-1)[1];
   assert.equal(filters.forkOnly, true);
   assert.equal(filters.sort, 'size');
@@ -1513,7 +1520,14 @@ test('message menu copies untouched card content and adjacent replies using the 
   assert.equal(menu.hidden, false);
   assert.equal(menu.style.left, '122px');
   assert.equal(menu.style.top, '148px');
-  assert.equal(menu.children.length, 2);
+  assert.equal(menu.children.length, 5);
+  run("globalThis.viewCalls=[];toggleCollapseAllMessages=()=>viewCalls.push('collapse')");
+  await menu.children.at(-2).handlers.click();
+  assert.equal(run('state.rawMode'),true);
+  open(2);
+  await menu.children.at(-1).handlers.click();
+  assert.equal(run('viewCalls[0]'),'collapse');
+  open(2);
   await menu.children[0].handlers.click();
   assert.equal(run('globalThis.copied'), '  `code`\n\nComplete answer  ');
   assert.equal(run('toast.message'), 'Copied message text');
@@ -1521,12 +1535,12 @@ test('message menu copies untouched card content and adjacent replies using the 
   await menu.children[1].handlers.click();
   assert.equal(run('globalThis.copied'), 'Reader\n\n**Question**\n\n---\n\nGuide\n\n  `code`\n\nComplete answer  \n\n---\n\nGuide\n\nFollow-up');
   assert.equal(open(0), true);
-  assert.equal(menu.children.length, 1);
+  assert.equal(menu.children.length, 4);
   messages.handlers.scroll();
   assert.equal(menu.hidden, true);
   focus.focus();
   assert.equal(open(4), true);
-  assert.equal(menu.children.length, 1);
+  assert.equal(menu.children.length, 4);
   menu.handlers.keydown({ key: 'Escape', preventDefault() {} });
   assert.equal(menu.hidden, true);
   assert.equal(focus, run('document.activeElement'));
@@ -1596,8 +1610,8 @@ test('logs are enabled for either kind of preview and target the loaded conversa
   }, 'en');
   for (const tab of ['active', 'trash']) {
     await run(`state.tab = '${tab}'; openPreview('${tab}')`);
-    assert.equal(element('pvRevealLogsBtn').disabled, false);
-    await element('pvRevealLogsBtn').handlers.click();
+    assert.equal(previewAction(element,'logs').disabled, false);
+    await previewAction(element,'logs').handlers.click();
     assert.deepEqual(requests.at(-1), ['/api/reveal-logs', { conversationId: tab, locale: 'en' }]);
   }
 });
@@ -1671,7 +1685,7 @@ test('manual sweep reads a fresh count, requires confirmation, and bounds the re
 test('gliders, icon-only refresh button, flat dot status badges, and reveal-logs error toast work cleanly', async () => {
   assert.equal(html.includes('class="brand"'), false);
   assert.ok(html.includes('id="primaryGlider"'));
-  assert.ok(html.includes('id="tabsGlider"'));
+  assert.ok(!html.includes('id="tabsGlider"'));
   assert.equal(/id="refreshBtn"[^>]*data-i18n="refresh"/.test(html), false);
 
   const { element, run } = createPanel(async (path, body) => {
@@ -1681,7 +1695,7 @@ test('gliders, icon-only refresh button, flat dot status badges, and reveal-logs
   }, 'en', { renderCards: true });
 
   await run("openPreview('c1')");
-  await element('pvRevealLogsBtn').handlers.click();
+  await previewAction(element,'logs').handlers.click();
   assert.equal(run('globalThis.toast?.message'), 'Raw log directory not found');
 
   const pane = element('listPane');
@@ -1773,8 +1787,8 @@ test('statistics load lazily, discard superseded responses, remember the subview
   await run("openPreview('A')");
   assert.deepEqual(requests, [['/api/preview', 'A']]);
   const pending = run("selectPreviewTab('stats')");
-  assert.equal(element('pvRawBtn').disabled, true);
-  assert.equal(element('pvCollapseAllBtn').disabled, true);
+  assert.equal(previewAction(element,'raw').disabled, true);
+  assert.equal(previewAction(element,'collapse').disabled, true);
   const key = { key: 'F3', target: {}, preventDefault() { throw Error('unexpected shortcut'); } };
   element('pvMatchNav').hidden = false;
   windowHandlers.keydown(key);
@@ -1785,7 +1799,7 @@ test('statistics load lazily, discard superseded responses, remember the subview
   assert.equal(run('state.detailStats.conversationId'), 'B');
   assert.equal(run('state.previewTab'), 'stats');
   await run("selectPreviewTab('content')");
-  assert.equal(element('pvRawBtn').disabled, false);
+  assert.equal(previewAction(element,'raw').disabled, false);
   await run("selectPreviewTab('stats')");
   assert.equal(requests.filter(([path,id]) => path.endsWith('detail-stats') && id === 'B').length, 1);
   await run("invalidateDetailCache()");
@@ -1909,7 +1923,8 @@ test('preview navigation sits at the top of preview-header using compact tabs ma
   const headerStart = html.indexOf('<div class="preview-header">');
   const navIdx = html.indexOf('id="pvViewNav"');
   const titleIdx = html.indexOf('id="pvTitle"');
-  const toolbarIdx = html.indexOf('id="pvToolbar"');
+  assert.doesNotMatch(html, /id="(?:pvToolbar|sortSelect|forkOnlyBtn|pvTransferBtn|pvDeleteBtn)"/);
+  const toolbarIdx = html.indexOf('id="pvMoreBtn"');
   assert.ok(headerStart >= 0 && navIdx > headerStart && titleIdx > navIdx && toolbarIdx > titleIdx);
   assert.match(html, /<nav id="pvViewNav" class="tabs pv-view-tabs"/);
   assert.match(html, /class="tab-btn active"[^>]*id="pvContentTabBtn"/);
@@ -2009,11 +2024,11 @@ test('stats tab hides preview-toolbar, rapid tag picks serialize without clobber
   });
 
   await run("openPreview('s1')");
-  assert.equal(element('pvToolbar').hidden, false);
+  assert.equal(element('pvContentView').hidden, false);
   await run("selectPreviewTab('stats')");
-  assert.equal(element('pvToolbar').hidden, true);
+  assert.equal(element('pvContentView').hidden, true);
   await run("selectPreviewTab('content')");
-  assert.equal(element('pvToolbar').hidden, false);
+  assert.equal(element('pvContentView').hidden, false);
 
   const click1 = element('pvTagSuggestionList').handlers.click({
     target: { closest: selector => selector === '[data-add-tag]' ? { dataset: { addTag: 'beta' }, disabled: false } : null },
@@ -2350,4 +2365,86 @@ test('bulk selection counts unavailable messages locally without submitting plac
   await run("$('excerptDialog').close(); bulkPieces('clear'); togglePiece(1,true,false); exportPieces()");
   assert.doesNotMatch(element('excerptStats').textContent,/Skipped/);
   assert.equal(element('excerptErrors').textContent,'');
+});
+
+test('library popover retains six live counts and closes on Escape or outside interaction', async () => {
+  const {run,element,windowHandlers}=createPanel(()=>({}),'en');
+  run("applyLocale('en'); loadList=()=>{}");
+  for (const [index,tab] of ['active','archived','starred','all','stale','trash'].entries()) {
+    assert.ok(html.includes('data-tab="'+tab+'"'));
+    element('libraryBtn').handlers.click({});
+    assert.equal(element('libraryViewMenu').hidden,false);
+    await element('libraryViewMenu').handlers.click({target:{closest:()=>({dataset:{tab}})}});
+    run(`state.counts['${tab}']=${index+3}; paintTabCount('${tab}')`);
+    assert.equal(run('state.tab'),tab);
+    assert.equal(element('libraryCount').textContent,String(index+3));
+    assert.equal(element('libraryViewMenu').hidden,true);
+  }
+  element('libraryBtn').handlers.click({});
+  windowHandlers.keydown({key:'Escape',preventDefault(){}});
+  assert.equal(element('libraryViewMenu').hidden,true);
+  element('libraryBtn').handlers.click({});
+  run("dismissFloatingMenu({target:document.body})");
+  assert.equal(element('libraryViewMenu').hidden,true);
+});
+
+test('compact preview preserves scroll actions and running or trashed menu restrictions', () => {
+  const {run,element}=createPanel(()=>({}),'en');
+  assert.match(html,/id="readerTools"[\s\S]*?id="pvScrollTopBtn"[\s\S]*?id="pvScrollBottomBtn"[\s\S]*?id="pieceBar"/);
+  run("window.innerWidth=320; state.previewData={id:'a',isRunning:true,messages:[]}");
+  assert.equal(previewAction(element,'delete').disabled,true);
+  assert.equal(previewAction(element,'archive').disabled,true);
+  run("closeFloatingMenu(); state.tab='trash';state.previewData.isRunning=false");
+  const menu=element('pvMoreMenu');
+  assert.equal(previewAction(element,'archive').disabled,false);
+  assert.deepEqual(menu.children.map(b=>b.dataset.action).filter(Boolean),['archive','delete','raw','collapse','logs']);
+  const box=element('pvMessages');
+  box.scrollHeight=808;
+  box.scrollTo=({top})=>{box.scrollTop=top};
+  element('pvScrollBottomBtn').handlers.click();
+  assert.equal(box.scrollTop,808);
+  element('pvScrollTopBtn').handlers.click();
+  assert.equal(box.scrollTop,0);
+});
+
+test('card menu targets the right conversation without replacing the preview on rename and respects text selection', async()=>{
+  const {run,element}=createPanel(()=>({}),'en');
+  run(`state.previewData={id:'other'}; state.items=[{id:'target',title:'Original'}];
+    globalThis.calls=[];updateNativeAnnotation=(...args)=>calls.push(args);
+    exportConversationToFile=id=>calls.push(id);revealConversationLogs=id=>calls.push(id);`);
+  const menu=element('cardContextMenu');
+  const open=()=>{
+    let prevented=false;
+    element('listPane').handlers.contextmenu({target:{closest:q=>q.startsWith('.conv-card')?{dataset:{conversationId:'target'}}:null},
+      preventDefault(){prevented=true}});
+    return prevented;
+  };
+  const choose=id=>menu.children.find(b=>b.dataset.action===id).handlers.click();
+  assert.ok(open());
+  assert.equal(menu.children.at(-1).dataset.action,'logs');
+  choose('rename');
+  element('renameInput').value=' Updated ';
+  await element('renameForm').handlers.submit({preventDefault(){}});
+  assert.equal(run('state.previewData.id'),'other');
+  assert.equal(run('JSON.stringify(calls[0])'),'["target",{"title":"Updated"},"renamed"]');
+  open(); await choose('export'); open(); await choose('logs');
+  assert.deepEqual([...run('calls.slice(1)')],['target','target']);
+  open(); choose('delete');
+  assert.equal(run('state.pendingBatch[0].id'),'target');
+  run("closeDeleteModal();state.tab='trash'");
+  open();
+  assert.deepEqual(menu.children.map(b=>b.dataset.action).filter(Boolean),['archive','delete','logs']);
+  run('state.batchMode=true'); assert.equal(open(),false);
+  run("state.batchMode=false;window.getSelection=()=> 'selected'");assert.equal(open(),false);
+});
+
+test('card excerpt waits for the intended preview and never starts picking in a different session', async()=>{
+  const {run}=createPanel(()=>({}),'en');
+  run(`globalThis.picked=[]; startPieces=mode=>picked.push([state.previewData.id,mode]);
+    openPreview=async id=>{state.previewData={id,source:'transcript',messages:[{content:'text',locator:{}}]}};
+    const pick=()=>conversationActions({id:'target'},false).find(a=>a?.id==='pick').run()`);
+  await run('pick()');
+  assert.equal(run("JSON.stringify(picked)"),'[["target","pick"]]');
+  await run("state.previewData=null;openPreview=async()=>{state.previewData={id:'other'}};pick()");
+  assert.equal(run('picked.length'),1);
 });

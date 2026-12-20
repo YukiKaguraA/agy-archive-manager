@@ -317,8 +317,9 @@ async function recordStoryboard({ browser, pagePath, scale, quality }) {
     await client.waitFor(`document.querySelector('#pvStatsView').hidden === true`);
 
     // Scene 4b: Transfer / continue dialog with an editable redacted handoff (1800ms)
-    await client.waitFor(`!document.querySelector('#pvTransferBtn').hidden && !document.querySelector('#pvTransferBtn').disabled`);
-    await client.eval(`document.querySelector('#pvTransferBtn').click()`);
+    await client.eval(`document.querySelector('#pvMoreBtn').click()`);
+    await client.waitFor(`document.querySelector('#pvMoreMenu [data-action=transfer]:enabled') !== null`);
+    await client.eval(`document.querySelector('#pvMoreMenu [data-action=transfer]').click()`);
     await client.waitFor(`document.querySelector('#transferSessionDialog').open && document.querySelector('#transferPromptInput').value.length > 0`);
     await delay(200);
     await snap('scene-4b-transfer-dialog', 1800);
@@ -327,7 +328,7 @@ async function recordStoryboard({ browser, pagePath, scale, quality }) {
     await delay(120);
 
     // Scene 5: Click Archive -> Undo toast -> click Undo (1800ms)
-    await client.eval(`document.querySelector('#pvArchiveToggleBtn').click()`);
+    await client.eval(`document.querySelector('#pvMoreBtn').click(); document.querySelector('#pvMoreMenu [data-action=archive]').click()`);
     await client.waitFor(`document.querySelector('#toast.show') !== null && getComputedStyle(document.querySelector('#toastAction')).display !== 'none'`);
     await delay(120);
     await snap('scene-5-archive-toast', 950);
@@ -361,7 +362,7 @@ async function recordStoryboard({ browser, pagePath, scale, quality }) {
       sel.value = 'en';
       sel.dispatchEvent(new Event('change', { bubbles: true }));
     })()`);
-    await client.waitFor(`document.querySelector('#libraryBtn span')?.textContent === 'Library'`);
+    await client.waitFor(`document.querySelector('#libraryPrefix [data-i18n=library]')?.textContent === 'Library'`);
     await client.eval(`document.querySelector('#toast')?.classList.remove('show')`);
     await delay(150);
     await snap('scene-6-settings-en', 1050);

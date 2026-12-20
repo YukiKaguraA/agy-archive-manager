@@ -376,6 +376,15 @@ export function buildMockScript({ version, turns = 1 }) {
           };
         },
         '/api/storage-health': scanStorage,
+        '/api/reveal-logs': ({ conversationId }) => ({ ok:true, path:'/demo/brain/' + conversationId }),
+        '/api/export': ({ conversationId }) => ({ ok:true, filename:conversationId+'.md', savedPath:'/demo/'+conversationId+'.md' }),
+        '/api/meta/update': ({ conversationId, title, pinned, starred }) => {
+          const item = itemById(conversationId);
+          if (title != null) item.title = title;
+          if (pinned != null) item.pinned = pinned;
+          if (starred != null) item.starred = starred;
+          return { ok:true };
+        },
         '/api/reveal-storage': ({ conversationId }) => ({ ok: true, path: '/demo/conversations/' + conversationId + '.db' }),
         '/api/update-status': () => updateStatus(now - 3600_000),
         '/api/check-update': () => updateStatus(now),

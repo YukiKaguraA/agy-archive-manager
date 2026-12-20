@@ -29,7 +29,10 @@ const version = loadPluginVersion();
 function buildViewScript(view) {
   if (view === 'archived') {
     return `<script>
-      setTimeout(() => document.querySelector('[data-tab=archived]').click(), 250);
+      setTimeout(() => {
+        document.querySelector('#libraryBtn').click();
+        document.querySelector('#libraryViewMenu [data-tab=archived]').click();
+      }, 250);
       setTimeout(() => {
         const search = document.querySelector('#searchInput');
         search.value = 'Sidecar';
