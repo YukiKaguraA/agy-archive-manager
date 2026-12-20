@@ -2643,19 +2643,6 @@ function isLocalDirectory(path) {
   try { return lstatSync(path).isDirectory(); } catch { return false; }
 }
 
-registerApi('/api/reveal-logs', async ({ conversationId }) => {
-  if (!isSafeConversationId(conversationId)) throw new Error(t('invalidLogConversation'));
-  const directory = join(BRAIN_DIR, conversationId);
-  if (!isLocalDirectory(AGY_DIR) || !isLocalDirectory(BRAIN_DIR) || !isLocalDirectory(directory)) {
-    throw new Error(t('rawLogDirectoryMissing'));
-  }
-  const generated = join(directory, '.system_generated');
-  const logs = join(generated, 'logs');
-  const target = isLocalDirectory(generated) && isLocalDirectory(logs) ? logs : directory;
-  await openInSystemExplorer(target, false);
-  return { ok: true, path: target };
-});
-
 function checkedStorageLocation(root, segments, isFile) {
   let target = root;
   try {
@@ -2673,12 +2660,12 @@ function checkedStorageLocation(root, segments, isFile) {
   }
 }
 
-registerApi('/api/reveal-storage', async ({ conversationId }) => {
+async function resolveConversationStorageTarget(conversationId) {
   if (!isSafeConversationId(conversationId)) throw new Error(t('invalidLogConversation'));
   const configuredRoot = await resolveStorageRoot(AGY_DIR);
   let root;
   try { if (configuredRoot && isLocalDirectory(configuredRoot)) root = realpathSync(configuredRoot); } catch {}
-  if (!root || !isLocalDirectory(configuredRoot)) throw new Error(t('storageLocationMissing'));
+  if (!root || !isLocalDirectory(configuredRoot)) return null;
 
   const candidates = [
     { segments: ['brain', conversationId, '.system_generated', 'logs'], isFile: false },
@@ -2689,12 +2676,19 @@ registerApi('/api/reveal-storage', async ({ conversationId }) => {
   ];
   for (const { segments, isFile } of candidates) {
     const path = checkedStorageLocation(root, segments, isFile);
-    if (!path) continue;
-    await openInSystemExplorer(path, isFile);
-    return { ok: true, path };
+    if (path) return { path, isFile };
   }
-  throw new Error(t('storageLocationMissing'));
-});
+  return null;
+}
+
+for (const [route, missing] of [['/api/reveal-logs', 'rawLogDirectoryMissing'], ['/api/reveal-storage', 'storageLocationMissing']]) {
+  registerApi(route, async ({ conversationId }) => {
+    const target = await resolveConversationStorageTarget(conversationId);
+    if (!target) throw new Error(t(missing));
+    await openInSystemExplorer(target.path, target.isFile);
+    return { ok: true, path: target.path };
+  });
+}
 
 const windowsDirectoryDialog = `
   $ErrorActionPreference = 'Stop'

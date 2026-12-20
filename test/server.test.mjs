@@ -4,7 +4,7 @@ import { once } from 'node:events';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmdirSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { createInterface } from 'node:readline';
 import { DatabaseSync } from 'node:sqlite';
 import { after, beforeEach, test } from 'node:test';
@@ -1798,6 +1798,7 @@ test('reveal-storage prefers logs, then brain, database and annotations and neve
   ]) {
     const path = realpathSync(fixture);
     assert.equal((await call('reveal-storage', params)).path, path);
+    assert.equal((await call('reveal-logs', params)).path, path);
     const args = explorerCalls.at(-1).args;
     if (process.platform === 'win32') assert.deepEqual(args, [isFile ? `/select,"${path}"` : `"${path}"`]);
     if (process.platform === 'darwin') assert.deepEqual(args, isFile ? ['-R', path] : [path]);
@@ -1808,7 +1809,8 @@ test('reveal-storage prefers logs, then brain, database and annotations and neve
   linkedBrain = true;
   await assert.rejects(call('reveal-storage', params), /No storage location/u);
   await assert.rejects(call('reveal-storage', { ...params, conversationId: '../outside' }), /valid conversation ID/u);
-  assert.equal(explorerCalls.length, 5);
+  await assert.rejects(call('reveal-logs', params));
+  assert.equal(explorerCalls.length, 10);
 });
 
 test('a tag export truncates to the 100 most recently updated sessions and reports the full match count', async () => {
@@ -2718,4 +2720,24 @@ test('an older preview can save after locator cache eviction and still rejects s
   const input={conversationId,revision:reading.revision,locator:messages[0].locator,offsetRatio:0.5};
   await assert.rejects(call('reading-position/save',{...input,locator:{...input.locator,contentHash:'b'.repeat(64)}}));
   assert.equal((await call('reading-position/save',input)).position.offsetRatio,0.5);
+});
+
+test('log reveal resolves a redirected Windows storage root without following linked children', async () => {
+  const actual = join(home, 'redirected-root');
+  mkdirSync(agyDir, { recursive:true });
+  renameSync(agyDir, actual);
+  try {
+    symlinkSync(actual, agyDir, process.platform === 'win32' ? 'junction' : 'dir');
+    const file = join(actual, 'conversations', 'junction-case.pb');
+    mkdirSync(dirname(file), {recursive:true});
+    writeFileSync(file,'sample');
+    const open = id => call('reveal-logs', {conversationId:id});
+    if (process.platform === 'win32') {
+      assert.equal(relative(realpathSync(file), (await open('junction-case')).path), '');
+    } else await assert.rejects(open('junction-case'));
+    await assert.rejects(open('../junction-case'));
+  } finally {
+    if (existsSync(agyDir)) rmSync(agyDir);
+    renameSync(actual, agyDir);
+  }
 });

@@ -156,7 +156,7 @@ function mountLeftSidebarButton(payload) {
 
   const { buttonLabel, badgeTitle } = payload;
   let btn = document.getElementById(buttonId);
-  if (btn && (btn.getAttribute('data-ver') !== '6' || btn.parentElement !== navContainer)) {
+  if (btn && (btn.getAttribute('data-ver') !== '7' || btn.parentElement !== navContainer)) {
     btn.remove();
     btn = null;
   }
@@ -165,7 +165,7 @@ function mountLeftSidebarButton(payload) {
     btn = document.createElement('button');
     btn.id = buttonId;
     btn.type = 'button';
-    btn.setAttribute('data-ver', '6');
+    btn.setAttribute('data-ver', '7');
     btn.setAttribute('aria-label', buttonLabel);
     btn.title = buttonLabel;
     btn.setAttribute('data-testid', 'archive-manager-nav-button');
@@ -198,136 +198,114 @@ function mountLeftSidebarButton(payload) {
 
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-    function findMenuItemByText(keywords) {
-      const candidates = [
-        ...document.querySelectorAll('[role="menuitem"], [role="option"], [data-radix-collection-item], [cmdk-item], button'),
-      ];
-      for (const el of candidates) {
-        if (el.id === 'ag-archive-nav-btn' || el.closest?.('#ag-archive-nav-btn')) continue;
-        const r = el.getBoundingClientRect();
-        if (r.width === 0 || r.height === 0) continue;
-        const txt = (el.innerText || '').trim();
-        if (!txt || txt.length > 40) continue;
-        for (const kw of keywords) {
-          if (txt === kw || txt.includes(kw)) return el;
-        }
-      }
-      return null;
+    const sidebarSelector = '[data-testid="sidebar-split"], [data-testid="sidebar-navigation-items"]';
+    const hidden = '[hidden], [inert], [aria-hidden="true"], [data-state="closed"], details:not([open])';
+    const conversations = '[data-testid="conversation-list-sidebar"], [data-cascade-id], [role="listitem"], [data-testid="conversation-view"]';
+    const pluginLabels = ['Plugins', '插件', '外掛', 'プラグイン', '플러그인'];
+    const link = 'a[href^="sidecar://archive-manager/"]';
+    const actions = 'button, [role="button"], [role="menuitem"], a';
+    const normalize = text => text?.trim().replace(/\s+/gu, ' ');
+    function matches(el, labels) {
+      return [el.innerText, el.getAttribute('aria-label'), el.getAttribute('title')].some(text =>
+        text && (labels.includes(normalize(text)) || labels.includes(normalize(text.trim().split(/\r?\n/u)[0]))));
     }
-
+    function visible(el) {
+      if (!el || el.disabled || el.id === buttonId || el.getAttribute('aria-disabled') === 'true' ||
+          el.closest?.('#ag-archive-nav-btn, ' + hidden) || !el.getClientRects().length) return false;
+      const rect = el.getBoundingClientRect();
+      return rect.width > 0 && rect.height > 0 && getComputedStyle(el).visibility === 'visible';
+    }
+    function panelEntry(el) {
+      if (!visible(el) || el.hasAttribute?.('aria-expanded') || el.getAttribute('data-testid') === 'plugins-button') return false;
+      const href = el.getAttribute('href') || '';
+      const id = el.getAttribute('data-plugin-id');
+      if ((id && id !== 'archive-manager') || (href.startsWith('sidecar:') && !href.startsWith('sidecar://archive-manager/'))) return false;
+      const explicit = href.startsWith('sidecar://archive-manager/') || id === 'archive-manager' ||
+        el.getAttribute('data-testid')?.includes('archive-manager');
+      return explicit || (!el.closest?.(conversations) && matches(el, PANEL_LABELS));
+    }
     function findExistingPanelTab() {
-      const btns = [...document.querySelectorAll('button, [role="tab"]')];
-      for (const el of btns) {
-        if (el.id === 'ag-archive-nav-btn' || el.closest?.('#ag-archive-nav-btn')) continue;
-        if (navContainer.contains?.(el) || el.closest?.(pluginSection)) continue;
+      for (const el of document.querySelectorAll('button, [role="tab"]')) {
+        if (navContainer.contains?.(el) || el.closest?.(sidebarSelector + ', ' + pluginSection) || !panelEntry(el)) continue;
         const r = el.getBoundingClientRect();
-        if (r.width === 0 || r.height === 0) continue;
-        const txt = (el.innerText || el.getAttribute?.('title') || el.getAttribute?.('aria-label') || '').trim();
-        if (!txt || txt.length > 48) continue;
-        const isTab = el.getAttribute?.('role') === 'tab' || Boolean(el.closest?.('[role="tablist"]'));
-        if (isTab ? (r.y < 0 || r.y > 180) : (r.y < 0 || r.y > 160 || r.x < 180)) continue;
-        if (PANEL_LABELS.includes(txt) || PANEL_LABELS.some((kw) => txt.includes(kw))) return el;
+        const isTab = el.getAttribute('role') === 'tab' || el.closest?.('[role="tablist"]');
+        if (r.y >= 0 && (isTab ? r.y <= 180 : r.y <= 160 && r.x >= 180)) return el;
       }
-      return null;
     }
-
     function findNativePluginEntry() {
-      const sidebar = document.querySelector('[data-testid="sidebar-split"]');
-      if (!sidebar) return null;
-      const pluginGroupLabels = ['Plugins', '插件', '外掛', 'プラグイン', '플러그인'];
+      const sidebar = document.querySelector('[data-testid="sidebar-split"]') ??
+        document.querySelector('[data-testid="sidebar-navigation-items"]');
+      if (!sidebar) return;
       const sections = new Set(sidebar.querySelectorAll(pluginSection));
       for (const details of sidebar.querySelectorAll('details[open]')) {
-        const label = details.querySelector(':scope > summary')?.innerText?.trim();
-        if (pluginGroupLabels.includes(label)) sections.add(details);
+        const summary = details.querySelector(':scope > summary');
+        if (summary && pluginLabels.includes(normalize(summary.innerText))) sections.add(details);
       }
-      for (const toggle of sidebar.querySelectorAll('[aria-expanded="true"][aria-controls]')) {
-        const label = (toggle.innerText || toggle.getAttribute('aria-label') || '').trim();
-        const section = document.getElementById(toggle.getAttribute('aria-controls'));
-        if (pluginGroupLabels.includes(label) && section && sidebar.contains?.(section)) sections.add(section);
+      for (const toggle of sidebar.querySelectorAll('[aria-expanded], [data-testid="plugins-button"], [data-state="closed"]')) {
+        if (toggle.getAttribute('data-testid') !== 'plugins-button' && !matches(toggle, pluginLabels)) continue;
+        if (toggle.getAttribute('aria-expanded') === 'false' || toggle.getAttribute('data-state') === 'closed') return;
+        const controls = toggle.getAttribute('aria-controls');
+        const section = controls && document.getElementById(controls);
+        if (section && sidebar.contains?.(section)) sections.add(section);
       }
+      sections.add(sidebar);
       for (const section of sections) {
-        if (section.closest?.(rightPane + ', [hidden], [inert], [aria-hidden="true"], [data-state="closed"]')) continue;
-        for (const entry of section.querySelectorAll('button, [role="button"], [role="menuitem"]')) {
-          if (entry.id === buttonId || entry.closest?.('#ag-archive-nav-btn') || entry.disabled ||
-              entry.getAttribute('aria-disabled') === 'true') continue;
-          if (!entry.getClientRects().length || getComputedStyle(entry).visibility !== 'visible') continue;
-          const labels = [entry.innerText, entry.getAttribute('aria-label'), entry.getAttribute('title')];
-          if (labels.some(label => PANEL_LABELS.includes(label?.trim()))) return entry;
+        if (section.closest?.(rightPane + ', ' + hidden)) continue;
+        for (const entry of section.querySelectorAll(actions)) {
+          if (!entry.closest?.(rightPane + ', [aria-expanded="false"]') && panelEntry(entry)) return entry;
         }
       }
-      return null;
     }
-
-    btn.addEventListener('click', async () => {
-      const existingTab = findExistingPanelTab();
-      if (existingTab) {
-        existingTab.click();
-        return;
-      }
-
-      const pluginEntry = findNativePluginEntry();
-      if (pluginEntry) {
-        pluginEntry.click();
-        return;
-      }
-
-      let plusBtn = document.querySelector('[data-testid="side-panel-new-tab-button"]');
-      if (!plusBtn || plusBtn.getBoundingClientRect().width === 0) {
-        const toggleBtn = document.querySelector('[data-testid="toggle-aux-sidebar"]');
-        if (toggleBtn) {
-          toggleBtn.click();
+    // A fallback must never click the sidebar's Plugins disclosure or a conversation.
+    function outsideNav(el) {
+      return el && !navContainer.contains?.(el) && !el.closest?.(sidebarSelector + ', ' + pluginSection);
+    }
+    function findOverviewEntry() {
+      const items = document.querySelectorAll(link);
+      const candidates = document.querySelectorAll('[role="menuitem"], [role="option"], [data-radix-collection-item], [cmdk-item], ' + actions);
+      return [...items, ...candidates].find(el => outsideNav(el) && panelEntry(el));
+    }
+    async function tryMenu(trigger) {
+      if (!visible(trigger)) return false;
+      trigger.click();
+      await sleep(160);
+      let item = findOverviewEntry();
+      if (!item) {
+        const sub = document.querySelector('[data-testid="plugins-submenu-trigger"]') ??
+          [...document.querySelectorAll('[role="menuitem"], [role="option"], [cmdk-item], [role="menu"] button')]
+            .find(el => visible(el) && matches(el, [...pluginLabels, '扩展', 'Extensions']));
+        if (outsideNav(sub) && visible(sub) && !sub.closest?.(conversations)) {
+          sub.dispatchEvent(new PointerEvent('pointermove', { bubbles: true }));
+          sub.dispatchEvent(new MouseEvent('mouseenter', { bubbles: true }));
+          sub.click();
           await sleep(180);
-        }
-        const tabAfterOpen = findExistingPanelTab();
-        if (tabAfterOpen) {
-          tabAfterOpen.click();
-          return;
-        }
-        plusBtn = document.querySelector('[data-testid="side-panel-new-tab-button"]');
-      }
-
-      if (plusBtn && plusBtn.getBoundingClientRect().width > 0) {
-        plusBtn.click();
-        await sleep(140);
-        let item = findMenuItemByText(PANEL_LABELS);
-        if (!item) {
-          const subTrigger =
-            document.querySelector('[data-testid="plugins-submenu-trigger"]') ||
-            findMenuItemByText(['插件', 'Plugins', '扩展', 'Extensions']);
-          if (subTrigger) {
-            subTrigger.dispatchEvent(new PointerEvent('pointermove', { bubbles: true }));
-            subTrigger.dispatchEvent(new MouseEvent('mouseenter', { bubbles: true }));
-            subTrigger.click();
-            await sleep(160);
-            item = findMenuItemByText(PANEL_LABELS);
-          }
-        }
-        if (item) {
-          item.click();
-          return;
+          item = findOverviewEntry();
         }
       }
-
-      const moreBtn = document.querySelector('[data-testid="titlebar-more-actions"]');
-      if (moreBtn) {
-        moreBtn.click();
-        await sleep(160);
-        let item = findMenuItemByText(PANEL_LABELS);
-        if (!item) {
-          const sub =
-            document.querySelector('[data-testid="plugins-submenu-trigger"]') ||
-            findMenuItemByText(['插件', 'Plugins', '扩展', 'Extensions']);
-          if (sub) {
-            sub.dispatchEvent(new PointerEvent('pointermove', { bubbles: true }));
-            sub.click();
+      item?.click();
+      return Boolean(item);
+    }
+    let opening = false;
+    btn.addEventListener('click', async () => {
+      if (opening) return;
+      opening = true;
+      try {
+        const entry = findExistingPanelTab() || findNativePluginEntry() || findOverviewEntry();
+        if (entry) return entry.click();
+        const plus = () => document.querySelector('[data-testid="side-panel-new-tab-button"]');
+        if (!visible(plus())) {
+          const toggle = document.querySelector('[data-testid="toggle-aux-sidebar"]');
+          if (visible(toggle) && toggle.getAttribute('aria-expanded') !== 'true') {
+            toggle.click();
             await sleep(180);
-            item = findMenuItemByText(PANEL_LABELS);
+            const tab = findExistingPanelTab() || findOverviewEntry();
+            if (tab) return tab.click();
           }
         }
-        if (item) {
-          item.click();
-          return;
-        }
+        if (await tryMenu(plus())) return;
+        await tryMenu(document.querySelector('[data-testid="titlebar-more-actions"]'));
+      } finally {
+        opening = false;
       }
     });
 

@@ -344,6 +344,7 @@ function mockMountedSidebar(t) {
     onMount: (expression) => runInNewContext(expression, {
       window: {},
       document: pageDocument,
+      setTimeout: fn => fn(),
       getComputedStyle: () => ({ visibility: 'visible' }),
     }),
   });
@@ -395,7 +396,7 @@ test('falls back to Customizations or Skills when the Automations anchor is miss
   startSidebarInjector(async () => 4);
   await advance(500);
   assert.equal(nav.children[0]?.id, 'ag-archive-nav-btn');
-  assert.equal(nav.children[0]?.getAttribute('data-ver'), '6');
+  assert.equal(nav.children[0]?.getAttribute('data-ver'), '7');
   assert.equal(nav.children[0]?.className, anchor.className);
 });
 
@@ -472,4 +473,47 @@ test('a collapsed Plugins group is never expanded and its hidden rows are not ac
   assert.equal(row.click.mock.callCount(), 0);
   assert.equal(anchor.click.mock.callCount(), 0);
   assert.equal(anchor.getAttribute('aria-expanded'), 'false');
+});
+
+test('inline Plugins rows accept normalized first lines and ignore similarly named conversations', async t => {
+  const { advance, elements, makeButton, nav } = mockMountedSidebar(t);
+  const anchor = makeButton('Automations');
+  anchor.parentElement = nav;
+  const row = makeButton('  Session   Manager  \n 12 archived');
+  const conversation = makeButton('会话管理', { x: 230 });
+  conversation.closest = selector => selector.includes('data-cascade-id') ? {} : null;
+  const hidden = makeButton('会话管理');
+  hidden.getClientRects = () => [];
+  const other = makeButton('A discussion about Session Manager');
+  const rows = [conversation, hidden, other, row];
+  elements.set('[data-testid="automations-button"]', [anchor]);
+  elements.set('button, [role="tab"]', [conversation]);
+  elements.set('[data-testid="sidebar-split"]', [{
+    querySelectorAll: selector => selector.startsWith('button,') ? rows : [],
+  }]);
+  startSidebarInjector(async () => 1);
+  await advance(500);
+  await nav.children[0].handlers.click();
+  assert.deepEqual(rows.map(r=>r.click.mock.callCount()),[0,0,0,1]);
+});
+
+test('Overview fallback skips collapsed sidebar toggles and only activates the matching sidecar link', async t => {
+  const { advance, elements, makeButton, nav } = mockMountedSidebar(t);
+  const anchor = makeButton('Plugins', {testId:'plugins-button'});
+  anchor.parentElement = nav;
+  anchor.setAttribute('aria-expanded','false');
+  const plus = makeButton('New tab');
+  const row = makeButton('会话管理');
+  const link = makeButton('Overview link');
+  link.setAttribute('href','sidecar://archive-manager/home');
+  elements.set('[data-testid="sidebar-navigation-items"] > [data-testid="plugins-button"]',[anchor]);
+  elements.set('[data-testid="sidebar-split"]',[{
+    querySelectorAll: selector => selector.startsWith('button,') ? [anchor,row] : selector.includes('plugins-button') ? [anchor] : [],
+  }]);
+  elements.set('[data-testid="side-panel-new-tab-button"]',[plus]);
+  plus.click = t.mock.fn(() => elements.set('a[href^="sidecar://archive-manager/"]',[link]));
+  startSidebarInjector(async () => 1);
+  await advance(500);
+  await nav.children[0].handlers.click();
+  assert.deepEqual([anchor,row,plus,link].map(b=>b.click.mock.callCount()),[0,0,1,1]);
 });
