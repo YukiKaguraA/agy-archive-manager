@@ -6,6 +6,22 @@ All notable changes to **Session Manager (`archive-manager`)** are documented he
 
 ## [Unreleased]
 
+## [2.6.1-rc1] - 2026-12-19（预发布 / Pre-release）
+
+### 修复 / Fixed
+
+- 改进 Antigravity 2.40 及以上版本的侧栏快捷入口。优先切回已打开的会话管理页签，也可识别内联插件行和概览入口，保留用户折叠的插件分组。
+- 「日志目录」支持 Windows 上通过 Junction 迁移的 Antigravity 根目录。缺少日志和会话目录时，按顺序尝试定位数据库、旧版会话文件或注释文件。
+- The sidebar shortcut now recognizes existing panel tabs, inline plugin rows and Overview entries in Antigravity 2.40 and later. Collapsed plugin groups stay closed.
+- The Logs command now supports a Windows junction at the Antigravity storage root. If the log and session folders are missing, the file manager selects the database, legacy session file or annotation file when available.
+
+### 变更 / Changed
+
+- 会话库按钮显示当前视图和数量，点击或悬停可切换六个视图。「仅分叉」移至排序菜单，可与任意排序方式组合。
+- 预览顶行合并正文与统计切换、标题、导出和更多操作。回到顶部和底部移至阅读工具栏。右键消息可切换原文或折叠状态，右键会话卡片可直接管理、重命名或导出该会话。
+- The Library button shows the current view and count. Click or hover to switch views. The sort menu combines any sort order with the forks-only filter.
+- Preview tabs, title, export and more actions share one row. Jump to the top or bottom from the reading controls. Right-click a message to change formatting or collapse messages, or right-click a conversation to manage, rename or export it.
+
 ## [2.6.0] - 2026-12-17
 
 ### 新增 / Added
