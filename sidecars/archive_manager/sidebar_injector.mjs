@@ -198,7 +198,8 @@ function mountLeftSidebarButton(payload) {
 
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-    const sidebarSelector = '[data-testid="sidebar-split"], [data-testid="sidebar-navigation-items"]';
+    const sidebarNav = '[data-testid="sidebar-navigation-items"]';
+    const tabStrip = '[data-testid="side-panel-tab-strip-scroller"]';
     const hidden = '[hidden], [inert], [aria-hidden="true"], [data-state="closed"], details:not([open])';
     const conversations = '[data-testid="conversation-list-sidebar"], [data-cascade-id], [role="listitem"], [data-testid="conversation-view"]';
     const pluginLabels = ['Plugins', '插件', '外掛', 'プラグイン', '플러그인'];
@@ -226,7 +227,8 @@ function mountLeftSidebarButton(payload) {
     }
     function findExistingPanelTab() {
       for (const el of document.querySelectorAll('button, [role="tab"]')) {
-        if (navContainer.contains?.(el) || el.closest?.(sidebarSelector + ', ' + pluginSection) || !panelEntry(el)) continue;
+        if (!outsideNav(el) || !panelEntry(el)) continue;
+        if (el.closest?.(tabStrip)) return el;
         const r = el.getBoundingClientRect();
         const isTab = el.getAttribute('role') === 'tab' || el.closest?.('[role="tablist"]');
         if (r.y >= 0 && (isTab ? r.y <= 180 : r.y <= 160 && r.x >= 180)) return el;
@@ -242,6 +244,7 @@ function mountLeftSidebarButton(payload) {
         if (summary && pluginLabels.includes(normalize(summary.innerText))) sections.add(details);
       }
       for (const toggle of sidebar.querySelectorAll('[aria-expanded], [data-testid="plugins-button"], [data-state="closed"]')) {
+        if (toggle.closest?.(rightPane + ', ' + conversations)) continue;
         if (toggle.getAttribute('data-testid') !== 'plugins-button' && !matches(toggle, pluginLabels)) continue;
         if (toggle.getAttribute('aria-expanded') === 'false' || toggle.getAttribute('data-state') === 'closed') return;
         const controls = toggle.getAttribute('aria-controls');
@@ -258,7 +261,10 @@ function mountLeftSidebarButton(payload) {
     }
     // A fallback must never click the sidebar's Plugins disclosure or a conversation.
     function outsideNav(el) {
-      return el && !navContainer.contains?.(el) && !el.closest?.(sidebarSelector + ', ' + pluginSection);
+      // In newer hosts sidebar-split wraps both panes, including the tab strip.
+      if (!el || navContainer.contains?.(el) || el.closest?.(sidebarNav + ', ' + pluginSection)) return false;
+      return !el.closest?.('[data-testid="sidebar-split"]') ||
+        Boolean(el.closest?.(rightPane + ', ' + tabStrip + ', [role="menu"], [role="tablist"]'));
     }
     function findOverviewEntry() {
       const items = document.querySelectorAll(link);

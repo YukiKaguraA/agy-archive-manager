@@ -506,6 +506,7 @@ test('Overview fallback skips collapsed sidebar toggles and only activates the m
   const row = makeButton('会话管理');
   const link = makeButton('Overview link');
   link.setAttribute('href','sidecar://archive-manager/home');
+  link.closest = selector => /sidebar-split|aux-pane-split/.test(selector) ? {} : null;
   elements.set('[data-testid="sidebar-navigation-items"] > [data-testid="plugins-button"]',[anchor]);
   elements.set('[data-testid="sidebar-split"]',[{
     querySelectorAll: selector => selector.startsWith('button,') ? [anchor,row] : selector.includes('plugins-button') ? [anchor] : [],
@@ -516,4 +517,25 @@ test('Overview fallback skips collapsed sidebar toggles and only activates the m
   await advance(500);
   await nav.children[0].handlers.click();
   assert.deepEqual([anchor,row,plus,link].map(b=>b.click.mock.callCount()),[0,0,1,1]);
+});
+
+test('the side-panel strip inside sidebar-split wins over an inline plugin, ignoring the tab close button', async t => {
+  const { advance, elements, makeButton, nav } = mockMountedSidebar(t);
+  const anchor = makeButton('Automations');
+  anchor.parentElement = nav;
+  const close = makeButton('', { x:1114, y:15 });
+  close.setAttribute('aria-label','Close 会话管理 (Session Manager)');
+  const tab = makeButton('会话管理 (Session Manager)', { x:926, y:10 });
+  const row = makeButton('会话管理');
+  for (const btn of [tab,close]) btn.closest = selector =>
+    /sidebar-split|aux-pane-split|side-panel-tab-strip-scroller/.test(selector) ? {} : null;
+  elements.set('[data-testid="automations-button"]',[anchor]);
+  elements.set('button, [role="tab"]',[close,tab]);
+  elements.set('[data-testid="sidebar-split"]',[{
+    querySelectorAll: selector => selector.startsWith('button,') ? [row,tab,close] : [],
+  }]);
+  startSidebarInjector(async () => 1);
+  await advance(500);
+  await nav.children[0].handlers.click();
+  assert.deepEqual([tab,close,row].map(b=>b.click.mock.callCount()),[1,0,0]);
 });
