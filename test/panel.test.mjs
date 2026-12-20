@@ -1525,6 +1525,7 @@ test('message menu copies untouched card content and adjacent replies using the 
   await menu.children.at(-2).handlers.click();
   assert.equal(run('state.rawMode'),true);
   open(2);
+  assert.match(menu.children.at(-1).innerHTML, /class="context-menu-icon"[^>]*>⊞<\/span><span class="context-menu-label">Expand all<\/span>/);
   await menu.children.at(-1).handlers.click();
   assert.equal(run('viewCalls[0]'),'collapse');
   open(2);
